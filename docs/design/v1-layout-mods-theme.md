@@ -1,0 +1,920 @@
+# V1.0 design note: custom layout, panels, mods and theme
+
+Author: Ines (Product Designer). Date: 2026-11-23. Step: "spec" of the full Anvil, UX part. Input for gate 1.
+
+The architecture part is the work of Viktor (T-18): the changes to `docs/spec.md` and the contract `docs/ipc-mods.md`. This note says what the operator sees and does. Where the two texts disagree on a name or a file format, `docs/ipc-mods.md` wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
+
+Sources: `.swarm/reports/T-3.md` (UX brainstorm), `.swarm/reports/T-2.md` (architecture brainstorm), the probes `.swarm/reports/T-5.md` to `T-8.md`.
+
+Labels:
+
+- **DECISION (default, operator can change at gate 1)**: the operator did not answer the question. The note uses the recommendation.
+- **NOT TRACED**: not verified. Do not build on it.
+- **PENDING VIKTOR**: I sent the point to Viktor and wrote my default here. See section 13.
+
+Each `path:line` is for the branch `main` at commit `3915a25`. The files in `ui/src` are the same as at `3bb1fc0` (`git diff --stat 3bb1fc0 HEAD -- ui/src` gives no line).
+
+## 0. Decisions
+
+All rows are **DECISION (default, operator can change at gate 1)**.
+
+| # | Decision | Section |
+|---|----------|---------|
+| D1 | The name is "Agent Tower" and the folder is `~/.config/agent-tower/`. A rename must be one edit: each text of this note that holds the name or the path is in the list of section 12.2, item E1. | 12 |
+| D2 | Order: M1 (layout host, with the new default layout), M2 (themes), M3 (third-party mods, read-only), M4 (mods that act). There is no "Day 1" layout fixed in code: the operator decided this on 2026-11-23 (it is not a default). | 10 |
+| D3 | A built-in panel is a compiled Svelte component. The operator can move it, remove it and replace it. The operator cannot edit its files. | 2 |
+| D4 | A third-party mod runs in a sandboxed frame. It has no shell, no file system and no terminal access in V1.0. | 6 |
+| D5 | A new mod is off until the operator approves its capabilities. A local mod stays on when its files change, if its capabilities do not change. | 6.4 |
+| D6 | The attention strip is core: a fixed app bar. No layout and no mod can remove it. | 3 |
+| D7 | Structure changes of the layout need the edit mode. Resize always works. | 4 |
+| D8 | One global set of named layouts. Not one for each floor. | 4.6 |
+| D9 | The operator can remove the building panel. The app bar has a floor menu at all times. | 3.2 |
+| D10 | A theme sets `--tower-*` tokens. An optional `user.css` has no guarantee. Safe mode exists. | 7 |
+| D11 | The pixel art keeps its night palette, in a scene frame. Art packs come later. | 7.5 |
+| D12 | No pop-out window and no floating panel in V1.0. | 2 |
+| D13 | Linux only for V1.0. | — |
+
+The 9 questions of T-3 section 10 map to these decisions: 1 → D6, 2 → D7, 3 → D8, 4 → D5, 5 → D9, 6 → D11, 7 → D10, 8 → D12, 9 → answered by the operator: no Day 1 (D2).
+
+## 1. What the screen is today (verified)
+
+- The page is a grid of 3 columns: building column, work area, task board (`ui/src/routes/+page.svelte:82-104`, `:126`).
+- The work area has 5 rows: top strip, office, tabs, terminal area, debug bar (`+page.svelte:94-102`, `:132`).
+- The office has an info panel at the left and the room at the right (`ui/src/lib/components/Office.svelte:73-108`). The info panel holds `OfficeHeader`, `EmployeeBar`, `Roster` and `TeamActivity` (`Office.svelte:74-81`).
+- The room has 2 tabs, "Floor" and "Hierarchy" (`Office.svelte:44-47`).
+- The building column holds the logo, the "Settings" button, the building, the "Open folder" form and the floors list (`ui/src/lib/components/BuildingColumn.svelte:56-185`).
+- The operator can resize 4 things. No panel can move (`ui/src/lib/layout.svelte.ts:96-114`).
+
+Measured in the mock page (T-3, section 1.2):
+
+| Window | Column | Empty band above the building | Team activity |
+|--------|--------|-------------------------------|---------------|
+| 1280 × 800 | 320 × 800 px | about 300 px | hidden (`Office.svelte:21-27`, `:79-81`) |
+| 1920 × 1080 | 360 × 1080 px | about 360 px | 470 × 316 px, in the info panel |
+
+At 1280 × 800 the info panel is 300 px wide, and the header, the employee bar and the roster with 4 employees are 225 px high together (measured: from y = 30 to y = 255).
+
+## 2. The model that the operator works with
+
+Agreed with Viktor (T-2 sections 3, 6 and 10). Probe P4 chose a hand-written tree (T-8 section 0).
+
+- The layout is a tree. `row` and `column` are splits. `stack` is a set of tabs. `panel` is a leaf.
+- One leaf is the terminal (`{"core": "terminal"}`): the session tabs and the terminal. Each layout has it exactly one time. It can move. The operator cannot remove it.
+- A size of a child is in pixels or a weight. The minimum size of a panel comes from the panel, not from the layout.
+- No floating panel, no pop-out window, no grid.
+
+The 8 built-in panels, with their minimum sizes. The values come from the limits of today where one exists.
+
+| Panel id | Title on screen | Content of today | Min w × h (px) | Source of the minimum |
+|----------|-----------------|------------------|----------------|-----------------------|
+| `builtin/office-header` | Floor | `OfficeHeader` | 200 × 72 | `INFO_MIN`, `sizes.ts:11` |
+| `builtin/agents` | Agents | `Roster` + `EmployeeBar` | 200 × 120 | `INFO_MIN`, `sizes.ts:11` |
+| `builtin/team-activity` | Team activity | `TeamActivity` | 200 × 96 | new |
+| `builtin/building` | Building | `Building` | 200 × 200 | `BUILDING_MIN_W`, `sizes.ts:25` |
+| `builtin/floors` | Floors | the toolbar of `BuildingColumn.svelte:90-183` | 200 × 120 | new |
+| `builtin/office-room` | Floor view | `OfficeRoom`, `EmptyOffice` | 240 × 120 | `OFFICE_MIN`, `sizes.ts:8` |
+| `builtin/hierarchy` | Hierarchy | `HierarchyChart` | 240 × 120 | `OFFICE_MIN`, `sizes.ts:8` |
+| `builtin/task-board` | Tasks | `TaskBoard` + `TaskDetail` | 200 × 160 | `BOARD_MIN`, `sizes.ts:13` |
+| (core) terminal | Terminal | `Tabs` + `TerminalArea` | 320 × 160 | `TERMINAL_MIN`, `sizes.ts:10` |
+
+Each built-in panel has `single: true`: the layout holds it one time at the most.
+
+The tab title of `builtin/office-room` is "Floor view", not "Floor", because the panel `builtin/office-header` has the title "Floor". Inside the default stack the two tabs read "Floor view" and "Hierarchy". This replaces the labels of `Office.svelte:44-47`.
+
+## 3. The app bar (from M1)
+
+### 3.1 Layout
+
+One row, full window width, 30 px high (`--strip-h`, `ui/src/app.css:24`), above the layout host. Background `--panel`, bottom border 1 px `--line`.
+
+```
++------------------------------------------------------------------------------------------+
+| AGENT TOWER | [D] Demo Tower v  /home/demo/tower                 [Layout v] [Mods] [Settings] |
++------------------------------------------------------------------------------------------+
+  12 px pad     floor menu          path, --dim                     8 px gaps, 12 px pad right
+```
+
+| Part | Content | Size and style |
+|------|---------|----------------|
+| Logo | Text "AGENT TOWER" | Font `--display`, 14 px, colour `--accent` (as `BuildingColumn.svelte:57`, `:206-209`). The badge "mock" stays beside it (`BuildingColumn.svelte:59-61`). |
+| Floor menu | Floor logo 18 × 18 px, floor name, `▾` | A ghost button. Section 3.2. |
+| Path | The path of the open floor | Colour `--dim`, cut with an ellipsis. It is the first part that hides when the bar is narrow. |
+| Attention block | The amber and red states of `TopStrip` | Section 3.3. |
+| `Layout ▾` | Menu | Section 4.6. |
+| `Mods` | Opens the Mods window | A dot of 8 px in `--accent` with a count, when a mod waits for a review. The dot comes with M3. In M1 and M2 the button text is `Layouts`, and it opens the window "Layouts and themes" (section 6.2). From M3 the text is `Mods`. |
+| `Settings` | The button of today (`BuildingColumn.svelte:62-80`) | The same icon and text. |
+
+When the window is narrower than 900 px, `Layout`, `Mods` and `Settings` show their icon only, with the text in the tooltip.
+
+### 3.2 The floor menu (D9)
+
+A click on the floor name opens a menu, 320 px wide. It is there in each layout, also when the building panel is in the layout. So the rule is the same at all times.
+
+```
++----------------------------------------+
+| [D] Demo Tower              1 live     |
+|     /home/demo/tower                   |
+| [S] Second Floor     2 live, 1 asks    |
+|     /home/demo/second                  |
+| [G] gone                    missing    |
+| -------------------------------------- |
+|     Open a folder...                   |
++----------------------------------------+
+```
+
+- A row has the name, the path and the count line of the floors list of today (`BuildingColumn.svelte:162-168`). The open floor has a left border of 2 px in `--accent`.
+- A missing floor is dimmed and cannot open (as `BuildingColumn.svelte:157`).
+- "Open a folder..." opens the system folder dialog (the one that `BrowseButton.svelte` uses), then opens the floor. If the folder has no floor, the "Create one?" form of `BuildingColumn.svelte:125-143` shows as a dialog.
+- "forget" is not in this menu. It stays in the panel `builtin/floors`.
+- Keys: `↑` `↓` move, `Enter` opens, `Esc` closes.
+
+### 3.3 The attention block
+
+The states and the texts of `TopStrip` do not change (`ui/src/lib/components/TopStrip.svelte:2-18`). Only the place changes.
+
+| State | Bar |
+|-------|-----|
+| Nothing needs attention | As in 3.1. |
+| One or more questions, or one or more requests | The whole bar turns amber, as the strip does today. The amber rows of today sit between the path and `Layout ▾`. The path hides first. |
+| The folder of the open floor is gone | The whole bar turns red, with "Forget this floor" and "Check again". A question is an amber box in it. |
+| Edit mode, preview, safe mode | The bar shows the mode (sections 5.3, 7.3, 7.6). The attention block stays, left of the buttons of the mode. A question always shows. |
+
+## 4. The default layouts
+
+### 4.1 The layout "Default" (M1)
+
+The operator decided on 2026-11-23: there is no "Day 1" layout that is fixed in code. The new default layout ships in M1, with the layout host.
+
+```
+1280 x 800
+
++------------------------------------------------------------------------------------------+
+| AGENT TOWER | [D] Demo Tower v  /home/demo/tower               [Layout v] [Layouts] [Settings] |  30
++----------------------+--------------------------------------------+----------------------+
+| [D] A demo project   | (Floor view) (Hierarchy)                   | TASKS  4 open  [+New] |
+| with a CEO, a ...    |                                            | [Everyone v] [Search] |
+| [Run setup] [More v] |          room, 700 px wide                 |                      |
++----------------------+          (400 px today)                    | v In progress      1 |
+| AGENTS  4      1 asks|                              [+] [-] [fit] | | T-2 Write the login|
+| Ada, CEO  [start][..]+============================================+                      |
+| o Ada   CEO     ASKS | o Ada   o Lin                    (tabs)    | v Review           1 |
+| o Maya  Project Man. +--------------------------------------------+ | T-3 Check the build|
+| o Lin   Engineer     |                                            |                      |
+| o Sam   Engineer     |   terminal of the active tab               | v Blocked          1 |
+| [+ employee]         |   (core, not a mod)                        | | T-4 Pick the colour|
++----------------------+                                            |                      |
+| TEAM ACTIVITY        |                                            | v To do            1 |
+| 12:41 Ada asks: ...  |                                            | | T-5 Plan the relea.|
+| 12:40 Maya -> Lin: . |                                            |                      |
++----------------------+                                            | v Done             1 |
+| (Building) (Floors)  |                                            | | T-1 Add a hello pa.|
+|    building art      |                                            |                      |
++----------------------+--------------------------------------------+----------------------+
+```
+
+```
+row
+ ├─ column                                  320 px   (min 240, max 50 % of the window)
+ │   ├─ panel  builtin/office-header        104 px
+ │   ├─ panel  builtin/agents               weight 3
+ │   ├─ panel  builtin/team-activity        weight 2
+ │   └─ stack  [ builtin/building | builtin/floors ]   weight 3
+ ├─ column                                  weight 1 (min 480 px: WORK_MIN, sizes.ts:17)
+ │   ├─ stack  [ builtin/office-room | builtin/hierarchy ]   weight 42
+ │   └─ core: terminal                                       weight 58
+ └─ stack  [ builtin/task-board ]           260 px   (BOARD_DEFAULT, sizes.ts:15)
+```
+
+- The left column is 320 px in the file. The rule "25 % of the window, from 260 to 360 px" of today (`ui/src/lib/sizes.ts:50-53`) goes away: a layout file holds pixels or weights.
+- `builtin/office-header` is 104 px high. The description of the floor is cut after 2 lines, with the full text in the tooltip.
+- The 3 weighted children of the left column share the height that the floor header leaves: 666 px at 1280 × 800 (800 less the app bar of 30 px and the 104 px). That gives about 250 px for the agents, 166 px for the team activity and 250 px for the building.
+- The team activity always shows. The rule that hides it today (`Office.svelte:21-27`) goes away.
+- The room has the full centre width: 700 px at 1280 × 800, in place of 400 px. The info panel of the office and its handle go away (`Office.svelte:73-82`, `:109-118`).
+- The stack with the task board can collapse to a strip of 36 px (`BOARD_STRIP`, `sizes.ts:19`), with the button `»` of today.
+- The building has its first floor at the bottom (`BuildingColumn.svelte:33-39`), so it sits at the bottom of the column.
+
+### 4.2 The panel `builtin/floors`
+
+It holds the "Open folder" form and the floors list of today (`BuildingColumn.svelte:90-183`). The list is always open: the `details` element of `BuildingColumn.svelte:145` goes away. When `store.pendingCreate` is set (`BuildingColumn.svelte:125`), the host makes the tab "Floors" the active tab of its stack, so the "Create one?" form shows. If the panel is not in the layout, the form shows as a dialog (section 3.2).
+
+### 4.3 The panel `builtin/agents` from M1
+
+```
++--------------------------------+
+| AGENTS  14              2 ask  |  24 px title row (in the panel, not the edit header)
+| Ada, CEO          [start] [...] |  employee bar: the selected employee, fixed height 56 px
+| -------------------------------|
+| o Ada    CEO              ASKS |
+| o Maya   Project Manager       |  roster, scrolls
+| ...                            |
+| [+ employee]                   |
++--------------------------------+
+```
+
+- The title row is new: 24 px high, padding 0 8 px. Left: "AGENTS" and the number of employees, in the style of the `h3` "Team activity" (`TeamActivity.svelte:32`).
+- Right, only when one or more employees ask or need the operator: `<n> asks` in `--st-question`. A click scrolls the list to the first such row and selects it. Text for one: "1 asks". For more: "3 ask".
+- The employee bar has a fixed height of 56 px. With no selection it shows its hint of today ("Click a character or a tab to select an employee.").
+- The roster of today is under it, with no change (`Roster.svelte:19-`). In a column of 320 px it has one column of rows (the columns are 240 px wide at the least when there is room, `Roster.svelte:60`). The roster scrolls. The title row and the employee bar do not scroll.
+
+**Change against T-3.** In T-3 the employee bar was under the roster. Here it is above the roster, at a fixed place. Reason: under the roster, the bar moves when the number of employees changes, and the list jumps when the selection changes.
+
+### 4.4 The layout "Focus" (M1)
+
+A second built-in layout, for work in the terminal. It has no building and no floor header. The floor menu of the app bar changes the floor (D9).
+
+```
++------------------------------------------------------------------------------------------+
+| AGENT TOWER | [D] Demo Tower v  /home/demo/tower                 [Layout v] [Layouts] [Settings] |
++------------------+---------------------------------------------------+-------------------+
+| AGENTS  4        | o Ada   o Lin                          (tabs)     | (Tasks)(Floor view)(Hierarchy)
+| ...              +---------------------------------------------------+                   |
+|                  |                                                   |                   |
++------------------+   terminal, full height                           |                   |
+| TEAM ACTIVITY    |                                                   |                   |
+| ...              |                                                   |                   |
++------------------+---------------------------------------------------+-------------------+
+```
+
+```
+row
+ ├─ column                                  280 px   (min 200)
+ │   ├─ panel  builtin/agents               weight 3
+ │   └─ panel  builtin/team-activity        weight 2
+ ├─ core: terminal                          weight 1 (min 480 px)
+ └─ stack  [ builtin/task-board | builtin/office-room | builtin/hierarchy ]   320 px
+```
+
+### 4.5 A window that is too small
+
+- Each read of a size clamps it to the minimums, as today (`layout.svelte.ts:5-6`).
+- When the minimum widths of a row do not fit, a stack that touches the right window edge collapses to its strip of 36 px. If that is not sufficient, a stack at the left edge collapses.
+- When the minimum heights of a column do not fit, the column scrolls.
+- The terminal never collapses.
+- A collapsed strip shows the icon of the active panel (16 × 16 px) and, if the panel gives one, a badge. The task board gives its count of open tasks, as today.
+
+### 4.6 The layout menu, save and reset (D8)
+
+`Layout ▾` in the app bar, 260 px wide:
+
+```
++-------------------------------+
+| ● Default             changed |
+|   Focus                       |
+|   Pixel HQ                    |
+| ----------------------------- |
+|   Edit layout    Ctrl+Shift+L |
+|   Save as a new layout...     |
+|   Reset "Default"             |
+| ----------------------------- |
+|   Manage layouts...           |
++-------------------------------+
+```
+
+- The app saves each change to the active layout at once. There is no "Save" button.
+- A built-in layout or an installed layout is a source that the app never changes. The changes of the operator are a changed copy. The row shows `changed` in `--dim`. (PENDING VIKTOR, point 2: where the changed copy is stored.)
+- `Reset "<name>"` deletes the changed copy. The entry is disabled when the layout has no change. The first click changes the text to `Sure? Reset "<name>"` for 3 s; the second click does it. This is the pattern of `ConfirmButton.svelte:7`.
+- `Save as a new layout...` asks for a name in a small dialog (one text field, `Save` and `Cancel`). A name that exists gives the error "A layout with this name exists." under the field. The new layout becomes active. The source layout goes back to its state with no change.
+- A click on a layout name applies it at once. The terminal keeps its session, its text and its scroll position (P2: the terminal moves by a move of its DOM node, T-6 "Answers").
+- If the layout names a theme (the `theme` field of T-2 section 6), a switch in this menu does not change the theme. Only "Apply" in the Mods window offers it. (PENDING VIKTOR, point 1.)
+- `Manage layouts...` opens the Mods window on the tab "Layouts".
+
+## 5. The edit mode (D7)
+
+### 5.1 What works at all times
+
+- Drag of a line between two panels. Double-click on the line resets the two sizes to the values of the layout source (`ResizeHandle.svelte:98`). Arrow keys on a focused line move it 16 px (`KEY_STEP`, `sizes.ts:23`; `ResizeHandle.svelte:72-73`).
+- A click on a tab of a stack.
+- Collapse and open of a stack at a window edge.
+
+Each drag shows a cover layer over the whole window, from the pointer down to the pointer up. Without it a mod frame takes the pointer and the drag stops (P2, T-6 item (d)).
+
+### 5.2 Enter and leave
+
+- Enter: `Layout ▾` → `Edit layout`, or `Ctrl+Shift+L`. The app catches the key in the capture phase, as it does for `Ctrl+Shift+D` (`+page.svelte:65-73`). If not, the terminal sends it to the CLI.
+- `Done`, or `Ctrl+Shift+L` again: keep the changes and leave.
+- `Cancel`, or `Esc` with nothing picked up: put back the layout of the moment that the mode started, and leave.
+- After the mode the keyboard focus goes back to the terminal, if the rule of `mayFocusTerminal` permits it (`ui/src/lib/focus.ts:33`). A move of the terminal removes its focus (T-6, finding 1).
+
+### 5.3 The screen in the mode
+
+```
++------------------------------------------------------------------------------------------+
+| EDIT LAYOUT  Default      [+ Add panel] [Undo] [Reset]                  [Cancel] [Done]    |
++----------------------+--------------------------------------------+----------------------+
+| :: Floor           x | :: Floor view | Hierarchy                x | :: Tasks           x |
+| .................... | .......................................... | .................... |
++----------------------+ .......+----------------------------+..... | .................... |
+| :: Agents          x | .......|  preview of the drop       |..... | .................... |
+| .................... | .......+----------------------------+..... | .................... |
++----------------------+============================================+ .................... |
+| :: Team activity   x | :: Terminal                      (locked)  | .................... |
++----------------------+ .......................................... | .................... |
+| :: Building | Floors x .......................................... | .................... |
++----------------------+--------------------------------------------+----------------------+
+```
+
+- The app bar has a bottom border of 2 px in `--accent`. Left: "EDIT LAYOUT" and the layout name. The floor menu, `Layout`, `Mods` and `Settings` hide. The attention block stays.
+- Each stack shows a header of 24 px: background `--panel-2`, a grip `::` (12 px wide), the tab titles (12 px text), and `×` at the right (24 × 24 px). A stack with one panel shows its header too.
+- `×` removes the active panel of the stack.
+- The header of the terminal shows `(locked)` in `--dim` in place of `×`. Tooltip: "The terminal is part of the app. You can move it. You cannot remove it."
+- The content of each panel has an opacity of 0.4 and is inert (the pattern of `ui/src/lib/modal.ts:7-9`). The terminal is inert too in the mode: a key must not go to the CLI.
+- A panel cannot be smaller than its minimum. A line stops there.
+
+### 5.4 Actions
+
+| Action | Pointer | Keyboard |
+|--------|---------|----------|
+| Move a panel | Drag its tab title. | Focus the tab title (`Tab` goes from header to header). `Enter` or `Space` picks it up. Arrows choose the target stack. `Tab` goes through its 5 zones. `Enter` drops. `Esc` puts it back. |
+| Move a whole stack | Drag the grip `::`. | Focus the grip, then the same keys. |
+| Split | Drop on an edge zone. | The same. |
+| Make tabs | Drop on the centre zone, or on a header. | The same. |
+| Dock to a window edge | Drop on the window edge strip. | `Shift` + arrow while a panel is picked up. |
+| Change the tab order | Drag a tab title in its header. | `Ctrl+←` and `Ctrl+→` on a focused tab title. |
+| Add a panel | `+ Add panel` (section 5.7). | `Enter` on a catalog card. |
+| Remove a panel | `×` | `Delete` on a focused tab title. |
+| Undo | `Undo` | `Ctrl+Z` |
+| Redo | — | `Ctrl+Shift+Z` |
+| Reset | `Reset` | — |
+
+- Remove does not ask. The panel goes back to the catalog. The mod stays installed. `Undo` brings it back.
+- `Undo` holds each step since the mode started. It is disabled when there is none.
+- `Reset` in the bar does the same as `Reset "<name>"` in the menu, with the same "Sure?" step. In the mode, `Undo` can take it back.
+
+### 5.5 Drop zones
+
+For a target stack of width W and height H:
+
+| Zone | Area | Result |
+|------|------|--------|
+| Left | x from 0 to 25 % of W | A new stack at the left of the target, with 50 % of its width. |
+| Right | x from 75 % to 100 % of W | The same, at the right. |
+| Top | y from 0 to 25 % of H, between the left and right zones | A new stack above, with 50 % of its height. |
+| Bottom | y from 75 % to 100 % of H, between the left and right zones | The same, below. |
+| Centre | the remaining area, and the header | A new tab in the target stack, at the end, or at the place of the pointer in the header. It becomes the active tab. |
+| Window edge | a strip of 24 px along each edge of the layout host | A new full-height column (left, right) or full-width row (top, bottom). Its size is the `min` of the panel, and 240 px at the least. |
+
+- The preview is a rectangle at the exact place and size that the panel gets: border 2 px `--accent`, fill `--accent` at 20 % opacity. It moves with no animation.
+- An edge zone is not available when the new stack and the target cannot both keep their minimum. Then only the centre zone shows for that target.
+- A drop outside each zone, or `Esc`, puts the panel back.
+- While a panel is picked up, its tab title follows the pointer at 80 % opacity.
+
+### 5.6 What the tree does after a change
+
+- A stack with no panel left goes away, and its neighbours take its space by their weights.
+- A row or a column with one child becomes that child.
+- A row in a row, or a column in a column, merges into one. (P4 found that a library refuses this shape, T-8 section 1. We forbid it too, so the file is always simple.)
+
+### 5.7 The panel catalog
+
+`+ Add panel` opens a drawer at the right of the window, 320 px wide, over the layout. It stays open until `×` or `Done`. The layout stays in view and takes drops.
+
+```
++------------------------------+
+| ADD A PANEL               x  |
+| [ Search panels           ]  |
+|                              |
+| AGENT TOWER                  |
+| +--------------------------+ |
+| | [ic] Agents              | |
+| |      in the layout       | |
+| +--------------------------+ |
+| | [ic] Hierarchy     [Add] | |
+| +--------------------------+ |
+|                              |
+| TEAM PULSE  1.0.0            |
+| +--------------------------+ |
+| | [ic] Team pulse    [Add] | |
+| +--------------------------+ |
+|                              |
+| WEATHER  0.3.0          off  |
+|   Turn the mod on to use     |
+|   its panels.     [Review]   |
+| ---------------------------- |
+| Get more panels: tell an     |
+| agent to add a mod.          |
+| [Copy the prompt]            |
++------------------------------+
+```
+
+- One group for each mod, the built-in group first, then by name. The group title is the mod name and its version, 11 px, upper case, `--dim`.
+- A card is 56 px high, with a gap of 6 px: icon 32 × 32 px, the panel title, and `Add` or the text `in the layout` in `--dim`.
+- `Add`, or a drop of the card, adds the panel. `Add` uses the `place` hint of the panel: `left`, `right`, `bottom` = the window edge; `center` = a tab beside the terminal; `tab:<panel-id>` = a tab in the stack of that panel. With no hint, or when the hint is not possible, the panel becomes a tab in the stack that had the focus last.
+- A click on a card that is `in the layout` flashes that panel: border 2 px `--accent` for 1.5 s.
+- The search filters by panel title and mod name. With no result: "No panel has this name."
+- In M1 and M2 the drawer has only the group "AGENT TOWER", and the bottom block is absent. The mod groups and the bottom block come with M3.
+- `Copy the prompt` copies the install sentence (section 12.2, item E1) with `<url>` as the last word.
+
+## 6. Panel slots, the Mods window and the review
+
+### 6.1 The states of a panel slot
+
+Each state is a card in the centre of the slot. The slot keeps its size. The other panels work.
+
+The card: max width 320 px, padding 16 px, background `--panel`, border 1 px `--line`, radius as the app. A pixel icon of 32 × 32 px, the title (14 px, `--text`), the body (12 px, `--dim`), then the buttons with a gap of 8 px. When the slot is narrower than 200 px or lower than 140 px, the card shows the icon and the title only, and a click opens the full card in a popover.
+
+| # | State | When | Icon (section 12.1) | Title | Body | Buttons |
+|---|-------|------|---------------------|-------|------|---------|
+| S1 | Loading | The panel loads. | none | none | The spinner (`Spinner.svelte`). After 3 s: "Still loading <panel>…" | none |
+| S2 | Slow | No answer after 10 s. | K10 | "<panel> does not answer" | "Mod: <mod> <version>" | `Wait` `Reload` `Turn the mod off` |
+| S3 | Error at load | The panel fails to load. | K11 | "<panel> cannot load" | "Mod: <mod> <version>", then the first line of the error in `--mono`. | `Reload` `Copy error` `Turn the mod off` |
+| S4 | Crash at run | The panel fails while it runs. | K11 | "<panel> stopped" | The same as S3. | `Reload` `Copy error` `Turn the mod off` |
+| S5 | Off after crashes | 3 crashes in 60 s. | K11 | "<mod> is off" | "It stopped 3 times in one minute." | `Turn on` `Copy error` `Remove from layout` |
+| S6 | Missing mod | The layout names a mod that is not installed. | K12 | "This layout needs the mod <mod-id>" | "It is not installed." | `Copy the install prompt` `Remove from layout` |
+| S7 | Mod is off | The mod is installed and off. | K13 | "The mod <mod> is off" | none | `Turn on` `Remove from layout` |
+| S8 | Needs review | The mod waits for the operator. | K14 | "<mod> waits for your review" | none | `Review` |
+| S9 | Wrong version | The mod needs an SDK version that the app does not have. | K11 | "<mod> does not fit this version of Agent Tower" | "It needs API <n>." | `Copy error` `Remove from layout` |
+| S10 | Empty stack | Edit mode only: the last panel left a stack, before the tree removes it. | K15 | "Empty" | "Drop a panel here." | `+ Add panel` |
+
+- A built-in panel can show S3 and S4 only. Then the body is "This is a part of Agent Tower." and the buttons are `Reload` and `Copy error`.
+- `Turn on` for a mod that was never approved opens the review dialog (6.4).
+- `Remove from layout` works out of edit mode too. A toast offers `Undo`.
+- `Copy error` copies: the mod id, the version, the path of the mod folder, the path of the file `errors/<mod-id>.error` (T-2 section 8), and the full error text. The operator pastes it to an agent.
+- `Copy the install prompt` in S6 copies the install sentence with the source URL, if the layout package gives one. If not, with the mod id.
+- A panel with nothing to show is not a card of this table. The panel decides its text. The texts of today stay: "No floor yet." (`BuildingColumn.svelte:179`), "Nothing yet. Changes of the team show here." (`TeamActivity.svelte:34`).
+- A panel in a tab that is not active stays alive. A tab switch does not load it again (P4, overlay layer, T-8 lines for `hand-overlay`). So S1 shows at the first load only.
+
+### 6.2 The Mods window
+
+A modal, with the rules of `modal.ts` (focus stays inside, the page behind is inert, `Esc` and a click on the backdrop close it). Size 880 × 600 px. In a smaller window: the window less 48 px on each side. The list is 320 px wide.
+
+The tabs: `Mods <n>`, `Layouts <n>`, `Themes <n>`. The count does not include the built-in items. Milestones: the tabs "Layouts" and "Themes" come with M1 and M2 as the window "Layouts and themes". The tab "Mods" and the name "Mods" come with M3.
+
+```
++----------------------------------------------------------------------------------+
+| MODS                                                             [Reload]     x  |
+| (Mods 3) (Layouts 1) (Themes 1)                          [ Search            ]   |
++--------------------------------------+-------------------------------------------+
+| NEEDS YOUR REVIEW                    |  [icon]  Team pulse              1.0.0    |
+| > Team pulse    1.0.0   new   (off)  |  github.com/owner/repo                    |
+|                                      |  Installed today at 12:41                 |
+| ON                                   |                                           |
+|   Weather       0.3.0  update (on )  |  Shows the activity of the team as a      |
+|                                      |  chart.                                   |
+| OFF                                  |                                           |
+|   Token meter   0.2.1         (off)  |  PANELS    Team pulse      [Add to layout]|
+|                                      |                                           |
+| BUILT IN                             |  THIS MOD CAN                             |
+|   Agent Tower panels (8)             |  o  Read the floor: employees, sessions,  |
+|                                      |     tasks, messages and activity          |
+| ------------------------------------ |                                           |
+| Add a mod: tell an agent             |  FILES  ~/.config/agent-tower/mods/       |
+| [ https://github.com/...           ] |         team-pulse      [Open folder]     |
+| [Copy the prompt]                    |                                           |
+|                                      |  [Turn on]  [Copy the update prompt]  [Remove]
++--------------------------------------+-------------------------------------------+
+```
+
+The list:
+
+- 4 groups, in this order: `NEEDS YOUR REVIEW`, `ON`, `OFF`, `BUILT IN`. A group with no row does not show. In a group the rows are in order of the name.
+- A row is 36 px high: name, version (`--dim`), one badge, a switch.
+- Badges, 11 px, border 1 px in their colour: `new` (`--accent`), `update` (`--st-working`), `needs review` (`--st-question`), `error` (`--danger`), `local` (`--dim`), `auto-update` (`--dim`). When a row has more than one, it shows the first of this order: `error`, `needs review`, `new`, `update`, `local`, `auto-update`.
+- The switch of a mod that needs a review opens the review dialog. It does not turn the mod on.
+- The row "Agent Tower panels (8)" has no switch. Its detail lists the 8 panels with `Add to layout` for each one.
+- `Reload` in the title bar reads the folders again. It is the fallback when the watcher misses a change (T-2 section 8).
+- Empty list (no third-party mod): the groups do not show. Text: "No mod yet. Tell an agent to add one." The block "Add a mod" is under it.
+- "Add a mod": a URL field and `Copy the prompt`. The button is disabled while the field is empty. After a click its text is "Copied" for 2 s. The app installs nothing itself.
+
+The detail of a mod:
+
+- Icon 32 × 32 px, name, version. The source URL (a link, it opens in the browser). "Installed <date> at <time>". The app does not name the installer: it cannot know it.
+- The description of the manifest.
+- `PANELS`: each panel with `Add to layout` (disabled, with the text `in the layout`, when a `single` panel is there). `Add to layout` closes the window, adds the panel with its `place` hint and flashes it.
+- `THIS MOD CAN`: the lines of 6.3.
+- `FILES`: the folder path and `Open folder`.
+- The checkbox of 6.5, for a mod that is on.
+- Buttons: `Turn on` or `Turn off`; `Copy the update prompt` (only for a mod with a source URL); `Remove`.
+- `Remove` has the "Sure?" step. Before the second click the detail shows: "This deletes the folder of the mod and removes its panels from your layouts." (PENDING VIKTOR, point 6: the app deletes the folder itself. If the architecture does not permit it, the button is `Copy the remove prompt`.)
+- A mod with an error shows the error text in `--mono` in a box with a border of 1 px `--danger`, and `Copy error`.
+
+The tab "Layouts": the same list and detail. Groups: `ACTIVE`, `INSTALLED`, `BUILT IN`. The detail has a picture (480 × 270 px) if the package has a `preview.png`, the list "NEEDS THESE MODS" with `installed`, `off` or `missing` for each one, and the buttons `Apply`, `Preview`, `Reset` (when changed), `Remove`. A built-in layout has no `Remove`. With a `theme` field: the checkbox "Also use its theme "<name>"", checked when that theme is installed.
+
+The tab "Themes": section 7.2.
+
+### 6.3 The permission lines and the three levels
+
+The level has a sign and a colour, so the colour is not the only signal.
+
+| Level | Sign | Colour | Capability (T-2 section 5) | Line on the screen |
+|-------|------|--------|----------------------------|--------------------|
+| 1 Read | `o` | `--dim` | `floor:read` | "Read the floor: employees, sessions, tasks, messages and activity" |
+| 2 Change | `!` | `--st-question` | `tasks:write` | "Make and change tasks" |
+| 2 Change | `!` | `--st-question` | `sessions:control` | "Start and stop the sessions of your employees" |
+| 2 Change | `!` | `--st-question` | `employees:write` | "Add, change and remove employees" |
+| 2 Change | `!` | `--st-question` | `attention:write` | "Mark a request for you as done" |
+| 2 Change | `!` | `--st-question` | `floor:control` | "Open another floor" |
+| 3 High | `!!` | `--danger` | `net:<host>` | "Send data to and get data from <host>" |
+
+- The lines are in order of the level, the highest first.
+- The default rights (draw its panel, show a toast, keep its own settings, read the theme and the layout) are not lines. One sentence under the list says it: "Each mod can also draw its panel, show a notice and keep its own settings."
+- A mod with `floor:read` and one or more `net:` lines gets a warning box under the list, border 1 px `--danger`: "This mod can read your tasks and messages, and it can send data to <host>."
+- A mod with no capability in the manifest shows: "This mod asks for no access to your floor."
+- M3 has only level 1 (T-18, decision 2). Levels 2 and 3 come with M4. The dialog is the same.
+- V1.0 has no line for a terminal, a file or a program, because no mod can get these (D4).
+
+**Blocked text.** Probe P1 found that a frame can send data out by a navigation of itself, with no `net:` capability (T-5, fact 2). Until a control for this is proven, no text of the app says or suggests that a mod with no `net:` line cannot reach the network. The dialog makes no such promise today. If T-18 proves a control, add this sentence for a mod with no `net:` line: "This mod cannot use the network." (PENDING VIKTOR, point 4.)
+
+### 6.4 The review dialog (D5)
+
+A modal, 480 px wide. It opens from: the toast of a new mod, a switch or `Turn on` in the Mods window, the card S7 or S8, the catalog.
+
+```
++------------------------------------------------------+
+| Turn on "Team pulse"?                                |
+| Version 1.0.0, from github.com/owner/repo            |
+| Installed today at 12:41.                            |
+|                                                      |
+| This mod can:                                        |
+|  !!  Send data to and get data from api.example.com  |
+|  o   Read the floor: employees, sessions, tasks,     |
+|      messages and activity                           |
+|  +------------------------------------------------+  |
+|  | This mod can read your tasks and messages, and |  |
+|  | it can send data to api.example.com.           |  |
+|  +------------------------------------------------+  |
+| Each mod can also draw its panel, show a notice and  |
+| keep its own settings.                               |
+|                                                      |
+| [ ] Keep it on when its files change, if the         |
+|     permissions stay the same.                       |
+|                                                      |
+| [Open the folder of the mod]                         |
+|                              [Keep it off] [Turn on] |
++------------------------------------------------------+
+```
+
+- The focus starts on `Keep it off`. `Esc` and a click on the backdrop do the same as `Keep it off`.
+- A mod with no source URL shows "A local mod, in ~/.config/agent-tower/mods/<id>" in place of the "from" line.
+- After an update with more capabilities, the title is "Turn on "<mod>" again?", the second line is "Version 1.0.0 → 1.1.0", and the list has two parts: "New in this version:" (the new lines) and "As before:" (the other lines, in `--dim`).
+- After a change of the files with the same capabilities (a mod from a URL, checkbox off): the title is "Turn on "<mod>" again?", and the line "Its files changed. The permissions are the same." is above the list.
+- A built-in panel needs no review.
+
+**The limit of the review.** The review protects the operator from a mod that does more than they expect. It does not protect from an agent that wants to deceive: an agent has the file rights of the operator and can change the record of the approval (T-2 section 5, "Limits"). So the approval is hard to forge, not impossible to forge. No text of the app promises more.
+
+### 6.5 "Keep it on when its files change"
+
+The approval is bound to the files of the mod (T-2 section 5). Without a rule, each save of a file would turn the mod off, and hot reload would be impossible for a mod author.
+
+- The checkbox is in the review dialog and in the detail of the mod. Label: "Keep it on when its files change, if the permissions stay the same."
+- Default for a local mod (no `source` in the manifest): checked.
+- Default for a mod from a URL: not checked.
+- A change that adds a capability always turns the mod off until a review. The checkbox does not change that.
+- A change that removes a capability keeps the mod on, with no dialog.
+- A mod with the checkbox on shows the badge `auto-update`. A local mod shows `local` (it has the higher rank in the row).
+
+## 7. The theme (D10, D11)
+
+### 7.1 What a theme is, for the operator
+
+- A theme is one file, `~/.config/agent-tower/themes/<name>.css`. It sets `--tower-*` tokens (T-2 section 7). The exact token names are in `docs/ipc-mods.md`.
+- A theme changes colours, fonts, corners, border width and spacing. It cannot move or hide a part of the app.
+- `user.css` is a second, optional file for an operator who wants free CSS. A new version of the app can break it. Safe mode turns it off.
+- Two built-in themes: "Night" (the look of today, `ui/src/app.css:3-28`) and "Pixel" (the colours of Night, with square corners and a border of 2 px).
+
+Today the tokens cover only a part of the colours. The components hold colour literals (96 by my count in T-3 section 1.3, 70 hex literals by the count of Viktor in T-2 section 1; the two counts use a different pattern), the radius is a literal `6px` (`app.css:74`, `:116`, `:176`), and the terminal has its colours in code (`ui/src/lib/terminal.ts:41`). A theme changes only what has a token. So M2 starts with that work (T-2 section 7).
+
+### 7.2 The tab "Themes"
+
+The same list and detail as the tab "Mods". Groups: `ACTIVE`, `INSTALLED`, `BUILT IN`.
+
+The detail of a theme:
+
+- The name, the file path, `Open file`.
+- A sample of 480 × 120 px that the app draws from the tokens of the theme: the swatches of the 11 base colours and the 6 status colours (each 32 × 32 px, with its token name under it in 10 px `--mono`), one line of text in each of the 3 fonts, one button and one field.
+- Warnings (7.4), if there are some.
+- Buttons: `Preview`, `Apply`, `Remove` (not for a built-in theme), and from M4 `Edit` (7.7).
+
+Under the list: "Add a theme: tell an agent", with the URL field and `Copy the prompt`, as for a mod. And one line for `user.css`: "user.css: on" or "user.css: no file", with `Open folder`.
+
+### 7.3 The preview bar
+
+`Preview` (of a theme or of a layout) closes the Mods window and applies the item to the whole app. The real app is the preview. The app bar shows:
+
+```
+| PREVIEW  theme "Paper"                                          [Go back]  [Keep] |
+```
+
+- The bar has a bottom border of 2 px in `--accent`. The floor menu and the 3 buttons hide. The attention block stays.
+- `Keep` makes the item the active one. `Go back` or `Esc` puts the old one back. The two leave the preview.
+- The app is fully usable in the preview. The operator can type in the terminal.
+- A preview of a layout does not change the changed copy of the active layout.
+- If the app closes in a preview, the next start uses the old item.
+- A preview of a layout that needs missing mods shows one more text in the bar: "2 mods are missing". The slots show the card S6.
+
+### 7.4 Live reload, errors and warnings
+
+- When the file of the active theme changes, the app applies it within about 0.1 s (P3: a change is seen after the debounce of about 100 ms, T-7 "Answer"). So the operator sees each edit of an agent.
+- A declaration that the app cannot read is ignored. The other declarations apply. The app shows one toast for each save that has such lines: "The theme "<name>" has <n> lines that Agent Tower cannot read." with `Copy error`.
+- A token that the app does not know is ignored, with no message (T-2 section 7, rule 4).
+- The app measures the contrast of 3 pairs after each load. A result below the limit gives a warning in the detail of the theme and one toast when the theme becomes active:
+
+| Pair | Limit | Text |
+|------|-------|------|
+| text on panel (`--text` on `--panel`) | 4.5:1 | "The text has a low contrast with its background." |
+| dim text on panel (`--dim` on `--panel`) | 3:1 | "The small grey text can be hard to read." |
+| question colour on panel (`--st-question` on `--panel`) | 3:1 | "A question can be hard to see." |
+
+The app does not refuse a theme for a warning.
+
+### 7.5 The scene frame for the art (D11)
+
+- The room (`builtin/office-room`) and the building (`builtin/building`) are scenes. A scene has its own background, `--tower-scene-bg` (default `#0b111c`, the value of `--bg-deep`, `app.css:4`), and a border of 2 px, `--tower-scene-frame` (default: the line colour, `#2b3a5c`, `app.css:7`). The frame is inside the panel, with no margin.
+- The art files do not follow the theme (`ui/static/art/`, 9 WebP files). On a light theme the scene looks like a lit window in a wall. That is the intended look.
+- A CSS filter cannot tint the art: WebKitGTK does not draw a filter on SVG children (comment at `Office.svelte:121`).
+- The name plates on the art use the font `--display` and the status tokens. So they follow the theme. Their background is the scene background at 85 % opacity, so the text is readable on the art with each theme.
+- The zoom buttons and the tabs that float over the room (`Office.svelte:90-107`) follow the theme.
+- An art pack (the same file names and pixel sizes, in a theme package) is a later milestone.
+
+### 7.6 Safe mode
+
+A theme with `user.css`, or a layout, can make the app hard to use. Safe mode is the way out that no theme and no mod can remove.
+
+- Enter: the key `Ctrl+Shift+0` (caught in the capture phase, as `Ctrl+Shift+D`, `+page.svelte:65-73`), or the start option `agent-tower --safe`. (PENDING VIKTOR, point 9.)
+- In safe mode: the built-in layout "Default" with no changed copy, the theme "Night", `user.css` off, each third-party mod off.
+- Nothing is deleted and no setting changes. The mode is for this run only.
+- The sessions keep running. The terminal keeps its text.
+- The app bar:
+
+```
+| SAFE MODE  Default layout and theme. Mods are off.          [Mods]  [Leave safe mode] |
+```
+
+- The bar has a bottom border of 2 px in `--st-question`. The style of the bar itself uses fixed colours, not tokens, so it is readable in each case.
+- In safe mode the Mods window works: the operator can remove a mod, a layout or a theme, or choose another one. A slot of a third-party panel shows the card S7 with the body "Mods are off in safe mode." and no button.
+- `Leave safe mode` loads the layout, the theme and the mods of the settings again.
+- The key is in Settings, section "Interface" (`SettingsPanel.svelte:290`), as one line of text: "Safe mode: Ctrl+Shift+0".
+
+### 7.7 The token editor (M4, later)
+
+A drawer at the right, 320 px wide, not a modal. The real app is the preview.
+
+```
++------------------------------+
+| THEME  My theme           x  |
+| Based on: Night              |
+|                              |
+| COLOURS                      |
+| Background   [#101826] [  ]  |
+| Panel        [#18233a] [  ]  |
+| Text         [#e6ecf8] [  ]  |
+| Accent       [#5ee0c0] [  ]  |
+| Question     [#ffc56b] [  ]  |
+|  ! A question can be hard    |
+|    to see.                   |
+| ... (each colour token)      |
+|                              |
+| FONTS                        |
+| Titles       [Chakra Petch v]|
+| Text         [System      v] |
+| Terminal     [JetBrains M v] |
+| Size         [-] 13 px [+]   |
+|                              |
+| SHAPE                        |
+| Corners      (0)(2)(6)(10) px|
+| Border       (1)(2) px       |
+| Spacing      (Tight)(Normal) |
+|                              |
+| [Reset]  [Open file]         |
++------------------------------+
+```
+
+- `Edit` on a built-in theme or an installed theme makes a copy with the name "My theme" (then "My theme 2"), and edits the copy.
+- Each change applies at once and goes to the file. A change of the file by an agent shows in the drawer.
+- A colour row: the label, a text field with the hex value (72 px), a swatch of 24 × 24 px that opens the system colour picker.
+- The warnings of 7.4 show under the row that causes them.
+- `Reset` puts back the values of the theme that the copy is based on, with the "Sure?" step.
+
+## 8. The install flow
+
+The operator types in the terminal of an agent the sentence of section 12.2, item E1. The agent copies the files and runs `agent-tower check` (T-2 section 8). The watcher of the app sees the folder (P3).
+
+### 8.1 A new mod (M3)
+
+| Step | What occurs | What the operator sees |
+|------|-------------|------------------------|
+| 1 | The agent reads `AGENTS.md` and gets the files. | The terminal of the agent. |
+| 2 | The folder of the mod is valid. | Toast T1. The dot and the count on `Mods` in the app bar. |
+| 3 | The operator clicks `Review`. | The review dialog (6.4). |
+| 4 | The operator clicks `Turn on`. | Toast T2. |
+| 5 | The operator clicks `Add "<panel>" to the layout`. | The panel shows at the place of its hint, with a border of 2 px `--accent` for 1.5 s. Toast T3. |
+
+- If the operator closes T1, the mod stays off. The dot on `Mods` stays until the review.
+- If the mod has more than one panel, the button of T2 is `Add its panels…`, and it opens the edit mode with the catalog on the group of the mod.
+- If a layout holds a panel of the mod (card S7 or S8 in a slot), the panel shows after step 4 with no step 5, and T2 has no button.
+- A background mod (a mod with no panel) is not in V1.0 (T-2 section 3).
+
+### 8.2 The toasts
+
+The toasts use the stack of today (`ui/src/lib/components/Toasts.svelte`). The stack is at the top right of the terminal area (`Toasts.svelte:2-5`). From M1 it follows the terminal, where the operator puts it. A toast of this table never pushes a question toast out of the 4 that show (`Toasts.svelte:4`): it has the rank of an information toast.
+
+| # | When | Title | Body | Buttons | Stays |
+|---|------|-------|------|---------|-------|
+| T1 | A new mod is valid. | "New mod: <name> <version>" | "It is off." | `Review` | Until a click or `×` |
+| T2 | The operator turned a mod on. | "<name> is on" | none | `Add "<panel>" to the layout` | 10 s |
+| T3 | A panel was added from a toast, the Mods window or `Add`. | "Added <panel>" | none | `Undo` `Move it…` | 10 s |
+| T4 | A mod changed, the same capabilities, it stays on. | "<name>: <old> → <new>" | none | none | 5 s. Not shown for a local mod. |
+| T5 | A mod changed and needs a review. | "<name>: <old> → <new>" | "It is off until you review it." | `Review` | Until a click or `×` |
+| T6 | A mod folder is not valid. | "The mod in mods/<folder> is not valid" | The first line of the `check` error. | `Copy error` | Until a click or `×` |
+| T7 | A mod was removed from the folder. | "The mod <name> was removed" | "Its panels left the layout." (only if it had some) | none | 5 s |
+| T8 | A new layout is valid. | "New layout: <name>" | "It needs <n> mods that are not installed." (only if so) | `Preview` `Apply` | Until a click or `×` |
+| T9 | A new theme is valid. | "New theme: <name>" | none | `Preview` `Apply` | Until a click or `×` |
+| T10 | A layout or a theme file is not valid. | "The layout <file> is not valid" / "The theme <file> is not valid" | The first line of the error. | `Copy error` | Until a click or `×` |
+| T11 | The active layout or theme file was removed. | "The layout <name> was removed" / "The theme <name> was removed" | "Agent Tower uses Default." / "Agent Tower uses Night." | none | 5 s |
+| T12 | `Remove from layout` out of edit mode. | "Removed <panel>" | none | `Undo` | 10 s |
+
+- `Move it…` starts the edit mode.
+- T4 is silent for a local mod, because its author saves many times in a minute. The panel reloads, and that is the signal.
+- More than 3 toasts of T1, T8 or T9 in 10 s become one: "<n> new items. Open Mods to see them." with `Mods`.
+- A package can hold a layout, mods and a theme (T-2 section 6, "shared layout"). Then the app shows T8 for the layout only. Its body is "With <n> mods and 1 theme." The mods wait for their review in the Mods window, and the slots show S8.
+
+### 8.3 Failure cases
+
+| Case | What the operator sees |
+|------|------------------------|
+| The agent copies a folder that is not a valid mod. | T6. The Mods window shows the row with the badge `error` and the error text. |
+| The agent fails before it copies a file. | Nothing in the app. The terminal of the agent shows the reason. |
+| The same mod comes again with more capabilities. | T5, the badge `needs review`, the card S8 in its slots. |
+| The mod fails at its first load. | The card S3 in the slot, the badge `error`. |
+| The mod needs a newer SDK version. | The card S9, the badge `error`. |
+| A layout names mods that are not installed. | T8 with the count. After `Apply`: the card S6 in each such slot. |
+| The watcher misses a change. | `Reload` in the Mods window. |
+| The operator turns a mod on while its files change. | The review dialog closes with the toast "The files of <name> changed. Review it again." and T5 follows. |
+
+### 8.4 The operator writes a mod
+
+The same flow, with these points:
+
+- A mod with no `source` has the badge `local`.
+- A change of a file reloads only the panels of that mod (P3, T-7 check (c)). The other panels and the terminal keep their state.
+- An error shows as the card S3 or S4, with `Copy error`. So the loop is: the agent writes, the panel reloads, the operator copies the error, the agent repairs.
+
+## 9. Keys
+
+| Key | Action | From |
+|-----|--------|------|
+| `Ctrl+Shift+L` | Start or end the edit mode (end = `Done`). | M1 |
+| `Esc` | In edit mode: put back a picked-up panel; with nothing picked up, `Cancel`. In a preview: `Go back`. | M1 |
+| `Ctrl+Z`, `Ctrl+Shift+Z` | Undo, redo. In edit mode only. | M1 |
+| `Delete` | Remove the focused panel. In edit mode only. | M1 |
+| `Ctrl+←`, `Ctrl+→` | Change the tab order. In edit mode only. | M1 |
+| `Ctrl+Shift+0` | Safe mode. | M2 |
+| `Ctrl+Shift+D` | The debug paste bar. It exists (`+page.svelte:65-73`). | today |
+
+Each new key with `Ctrl+Shift` is caught in the capture phase, so that the terminal does not get it. The keys with no `Ctrl+Shift` work only in the edit mode, where the terminal is inert.
+
+## 10. Milestones and acceptance tests
+
+Each test is a list of actions of a person. All tests run at 1280 × 800 on Linux, in the real app. The tests that prove them (which test goes red on which broken build) are in T-18.
+
+### M1: the layout host, with the new default layout
+
+The default layout:
+
+1. Start the app for the first time and open a floor with 4 employees. The left column shows, from the top: the floor header, the agents, the team activity, the building.
+2. The team activity shows at 1280 × 800. The room is as wide as the centre column.
+3. Make an employee ask a question. Its row is amber, and the title row shows "1 asks". Click "1 asks": the row is selected.
+4. Open a floor with 14 employees. The roster scrolls inside its panel. The team activity and the building still show.
+5. Click the tab "Floors". The "Open folder" form and the floors list show. Open another floor from the list.
+6. Type a path with no floor in "Open folder". The "Create one?" form shows in the tab "Floors".
+7. Each action that worked before works: select an employee, start a session, type in the terminal, open a task, open Settings.
+
+The app bar and the edit mode:
+
+8. The app bar shows the logo, the floor menu, `Layout ▾`, `Layouts` and `Settings`. A question of an employee of another floor turns the bar amber.
+9. `Ctrl+Shift+L` starts the edit mode. Each panel shows a header. A key does not go to the terminal.
+10. Drag "Tasks" to the left window edge. Drag "Team activity" to the bottom zone of the terminal. The preview shows the place before each drop.
+11. During these moves a live session keeps running. After `Done`, the terminal shows the same text at the same scroll position, and the keyboard focus is in the terminal.
+12. Remove "Hierarchy" with `×`. Click `+ Add panel`, then `Add` on "Hierarchy". It comes back.
+13. Do one move with the keyboard only: pick up, choose a zone, drop.
+14. `Undo` takes back the last step. `Cancel` puts back the layout of the start of the mode.
+15. Try to remove the terminal. There is no `×`, and the tooltip says why.
+
+Save, switch and reset:
+
+16. Close the app and start it again. The layout is the same.
+17. `Layout ▾` → `Focus`. The layout changes, and the session keeps running. Change the floor with the floor menu.
+18. `Layout ▾` → `Save as a new layout...` → "Mine". "Mine" is in the menu and is active.
+19. `Layout ▾` → `Reset "Default"` → `Sure?`. The layout "Default" is as on the first start.
+20. Make the window 900 px wide. The task board collapses to a strip. The terminal keeps 480 px or more.
+21. In each of these layouts, a question shows in the app bar.
+
+### M2: themes
+
+1. Open the window "Layouts and themes", tab "Themes". Click `Preview` on "Pixel". The whole app has square corners. The bar says "PREVIEW". `Go back` puts "Night" back.
+2. `Apply` on "Pixel". Start the app again. The theme is "Pixel".
+3. Put a file `paper.css` with a light palette in `~/.config/agent-tower/themes/`. The toast "New theme: paper" shows, with no restart.
+4. `Apply`. The chrome is light. The room and the building keep their night art, in a frame. The terminal uses the colours of the theme.
+5. Change the accent colour in the file and save. The app shows the new colour in less than 1 s.
+6. Set the question colour near the panel colour. The warning "A question can be hard to see." shows.
+7. Write a line with an error in the file. The toast names the theme, and the other lines apply.
+8. Put a `user.css` that hides the layout host. Press `Ctrl+Shift+0`. The app is usable, and the bar says "SAFE MODE". The session of step 1 of the day still runs.
+9. `Leave safe mode` after the removal of `user.css`. The theme "paper" is back.
+
+### M3: third-party mods, read-only
+
+1. In the Mods window, paste a URL and click `Copy the prompt`. Paste it in the terminal of an agent.
+2. When the agent ends, the toast "New mod: <name> <version>. It is off." shows with no restart. `Mods` in the app bar has a dot.
+3. `Review` opens the dialog. It lists "Read the floor…". The focus is on `Keep it off`.
+4. `Turn on`, then `Add "<panel>" to the layout`. The panel shows and flashes. It shows the live data of the floor.
+5. Change a file of the mod from a URL. The mod goes off, and the toast says "It is off until you review it."
+6. Ask an agent to write a local mod. Turn it on. Change a file: the panel reloads with no dialog, and the terminal keeps its state.
+7. Put a script error in the local mod. The slot shows "<panel> cannot load" with `Copy error`. The other panels work. Paste the error to the agent; after its repair the panel loads.
+8. Apply a layout that names a mod that is not installed. The slot shows "This layout needs the mod …".
+9. Turn the mod off in the Mods window. Its slot shows "The mod … is off".
+10. `Remove` → `Sure?`. The folder is gone, and the panel left the layout.
+11. Press `Ctrl+Shift+0`. Each third-party panel shows "Mods are off in safe mode."
+
+### M4: mods that act
+
+1. Install a mod that asks for `tasks:write` and `net:api.example.com`. The dialog shows the `!!` line first, the `!` line, the `o` line and the warning box.
+2. Turn it on. Use its panel to make a task. The task shows in the task board.
+3. An update of the mod adds `sessions:control`. The mod goes off. The dialog shows "New in this version:" with that one line.
+4. Install a package with a layout, 2 mods and a theme from one URL. One toast shows: "New layout: <name>. With 2 mods and 1 theme." `Preview` shows the layout with 2 slots that wait for a review.
+5. Open the token editor on "Night". Change the accent colour. The app changes at once, and a file "My theme" exists in `themes/`.
+
+## 11. States that each new screen has
+
+| Screen | Empty | Loading | Error | `question` | `stopped` |
+|--------|-------|---------|-------|------------|-----------|
+| App bar | "No floor open" in place of the floor menu name; the menu still opens. | none | The red state of 3.3. | The amber state of 3.3. It shows in each mode. | no effect |
+| Agents title row | "AGENTS 0", and the "+ employee" item of the roster. | none | none | "<n> asks" at the right. | A stopped employee has the grey dot of today (`--st-stopped`). No count. |
+| Catalog | "No panel has this name." after a search. | none | A mod with an error shows its name and `error`, with no card. | no effect | no effect |
+| Panel slot | The panel decides (6.1). | S1, S2 | S3, S4, S5, S9 | The panel decides. The app bar always shows it. | The panel decides. |
+| Mods window | "No mod yet. Tell an agent to add one." | A spinner in the list while `Reload` runs. | The badge `error` and the error box. | The window is a modal; the app bar under the backdrop is amber, and the toast waits (`Toasts.svelte:14-15`). | no effect |
+| Review dialog | "This mod asks for no access to your floor." | none | The dialog closes if the files change (8.3). | As the Mods window. | no effect |
+| Token editor | none | none | A value that is not a colour: a border of 1 px `--danger` on the field, and the last good value stays active. | no effect | no effect |
+
+## 12. Open work items (not done in this task)
+
+### 12.1 Brief for Kenji (pixel-artist)
+
+All icons: PNG with a transparent background, drawn on a pixel grid at 32 × 32 px, also given at 16 × 16 px (for a collapsed strip and a tab title). No smoothing. The night palette of the art; the line colour `#2b3a5c` and the accent `#5ee0c0` (`ui/src/app.css:7`, `:10`) for the outlines and the highlights. Each icon must be readable on `#18233a` (`--panel`) and on a light panel (`#f2efe6`): give it a dark outline of 1 px. File names: `ui/static/art/icons/<name>-32.png` and `<name>-16.png`.
+
+| # | Name | Subject | Used in |
+|---|------|---------|---------|
+| K1 | `panel-office-header` | A door sign with a logo square | Catalog card, edit header, strip |
+| K2 | `panel-agents` | Three heads in a row | the same |
+| K3 | `panel-team-activity` | A speech bubble with 3 lines | the same |
+| K4 | `panel-building` | The tower, 3 floors | the same |
+| K5 | `panel-floors` | A stack of 3 folders | the same |
+| K6 | `panel-office-room` | An isometric desk with a monitor | the same |
+| K7 | `panel-hierarchy` | An organisation chart, 1 box above 2 | the same |
+| K8 | `panel-task-board` | A board with 3 cards | the same |
+| K9 | `panel-terminal` | A monitor with a prompt `>_` | Edit header, strip |
+| K10 | `state-slow` | An hourglass | Card S2 |
+| K11 | `state-broken` | A monitor with a crack | Cards S3, S4, S5, S9 |
+| K12 | `state-missing` | An empty desk with a dotted outline of a monitor | Card S6 |
+| K13 | `state-off` | A monitor that is off, with a power sign | Card S7 |
+| K14 | `state-review` | A clipboard with a magnifying glass | Card S8, the review dialog |
+| K15 | `state-empty` | A dotted square with a plus sign | Card S10 |
+| K16 | `mod-default` | A puzzle piece | A mod or a panel with no icon |
+
+Later, not for V1.0: a first art pack (a day office) with the 9 files of `ui/static/art/` at the same pixel sizes.
+
+Open question for Kenji and Mila: the art has no `image-rendering: pixelated` rule today (I found none in `ui/src/lib` or `app.css`, T-3 section 1.3). The icons need it at 32 px on a screen with a scale factor that is not a whole number.
+
+### 12.2 Texts for Elise (tech-writer)
+
+Elise owns the final wording. The texts in this note are the working texts.
+
+| # | Text | Where |
+|---|------|-------|
+| E1 | The install sentence: "Read ~/.config/agent-tower/AGENTS.md, then add this mod: <url>" (and "this layout", "this theme"), the update sentence and the remove sentence. This item holds the product name and the folder path (D1). | `Copy the prompt`, `Copy the update prompt`, card S6, 5.7, 6.2, 7.2 |
+| E2 | The 7 permission lines, the default-rights sentence and the warning box. | 6.3 |
+| E3 | The review dialog: the 3 titles, the "from" lines, "New in this version:", "As before:", the checkbox label. | 6.4, 6.5 |
+| E4 | The titles, bodies and buttons of the cards S2 to S10. | 6.1 |
+| E5 | The toasts T1 to T12 and the grouped toast. | 8.2 |
+| E6 | The text that `Copy error` copies: a form that an agent can use. | 6.1 |
+| E7 | The 3 contrast warnings and the theme error toast. | 7.4 |
+| E8 | The bars: EDIT LAYOUT, PREVIEW, SAFE MODE. The tooltip of the locked terminal. | 5.3, 7.3, 7.6 |
+| E9 | The empty states: Mods, Layouts, Themes, the catalog search. | 5.7, 6.2 |
+| E10 | The help text for safe mode in Settings, and one paragraph for the README. | 7.6 |
+| E11 | The one sentence about `user.css` ("A new version of Agent Tower can break it."). | 7.2 |
+| E12 | The UX parts of `AGENTS.md`: what the agent must tell the person after an install ("Open Mods and turn it on."). The content of `AGENTS.md` is owned by Viktor (T-2 section 8). | 8.1 |
+
+## 13. Points sent to Viktor (T-18)
+
+I sent these 10 points to Viktor at the start of this task. The note uses my default for each one. His answer was not there when I wrote this section; the report `.swarm/reports/T-19.md` has the final state.
+
+| # | Point | My default in this note |
+|---|-------|-------------------------|
+| 1 | The `theme` field of a layout file. | A layout never changes the theme silently. `Apply` and `Preview` in the Mods window have a checkbox. (4.6, 6.2) |
+| 2 | Where the changes of the operator to a layout are stored. | A changed copy that the app owns. The source file is never changed. `Reset` deletes the copy. (4.6) |
+| 3 | The 3 levels and their capabilities. | The table of 6.3. |
+| 4 | P1 fact 2: a frame can navigate itself. | No text promises "no network". (6.3, "Blocked text") |
+| 5 | The installer name in a toast. | Not shown. (6.2, 8.2) |
+| 6 | `Update` and `Remove` in the Mods window. | `Copy the update prompt`. The app deletes the folder on `Remove`. (6.2) |
+| 7 | The content of the event `mods-changed`. | Kind, change, "capabilities changed", the `check` error. (8.2) |
+| 8 | The overlay layer: a hidden tab stays alive; the cover layer in a drag. | Assumed. (5.1, 6.1) |
+| 9 | Safe mode: the key and the start option. | `Ctrl+Shift+0` and `agent-tower --safe`. (7.6) |
+| 10 | The app bar and Day 1. | Closed: the operator removed Day 1. The app bar and the new default layout come with M1. |
+
+## 14. NOT TRACED
+
+- The real Tauri window (WebKitGTK). I measured the mock page in Chromium (T-3). P2 ran in Chromium only (T-6 "Answers"); the move of the terminal and the cover layer need a check in the Tauri app.
+- A drag with a real mouse over a mod frame (T-6, finding 7).
+- The exact heights of `OfficeHeader` and `EmployeeBar` with a long description or a long role. I measured one floor with 4 employees.
+- If `Ctrl+Shift+0` and `Ctrl+Shift+L` are free in each CLI that the app runs. In the edit mode and for the capture phase this has no effect, but a user of the CLI can expect the key.
+- If the system colour picker (`<input type="color">`) works in WebKitGTK (7.7).
+- The control for a frame that navigates itself (6.3).
+- https://herdr.dev/: I did not read it. I used the facts of T-2 section 2.
