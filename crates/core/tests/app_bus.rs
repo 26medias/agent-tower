@@ -773,6 +773,56 @@ fn the_stop_hook_gives_a_waiting_message_when_the_status_thread_is_late() {
     });
 }
 
+/// T-21: Claude Code takes a prompt in during a turn (`UserPromptSubmit` at once, then one `Stop`
+/// and no queued turn). The status stayed `working` after the turn, so the app pasted nothing
+/// more. Here the operator types a prompt during the first turn of `eng`. A message waits, the
+/// Stop hook gives it, the CLI continues the turn, and the turn ends. Then the status must be
+/// `idle`, and the next message must go out as a paste with no `inbox` call.
+#[test]
+fn a_prompt_taken_in_during_a_turn_does_not_keep_working_after_the_turn_ends() {
+    let rig = Rig::new();
+    rig.create_floor();
+    rig.add_employee("eng", Some("ceo"));
+    rig.start("ceo");
+    rig.live_idle("ceo");
+    rig.set_script("eng", "absorbed-prompt");
+    lock(&rig.shared.extra_args).extend(["--work-ms".into(), "800".into()]);
+    let eng = rig.start("eng").session_id;
+    rig.events.wait_status(&eng, Status::Working);
+
+    // The message waits before the turn can end: `fake-cli` waits for the second prompt.
+    let result = rig.tool("ceo", "send", json!({"to": "eng", "text": "first"}));
+    assert!(!result.is_error, "{result:?}");
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 1);
+    // The operator types a prompt during the turn. The CLI takes it in.
+    rig.tower.pty_write(&eng, b"one more thing\r").unwrap();
+
+    wait_for("the Stop hook gives the first message", || {
+        rig.hook_text(&eng).is_some()
+    });
+    assert_eq!(
+        rig.hook_text(&eng).unwrap(),
+        delivered("Ada", "CEO", "ceo", "first")
+    );
+    // The CLI continues the turn, and the turn ends. The status must come back to idle.
+    rig.events.wait_status(&eng, Status::Idle);
+    assert!(rig.paste_text(&eng).is_none(), "no paste until now");
+
+    let result = rig.tool("ceo", "send", json!({"to": "eng", "text": "second"}));
+    assert!(!result.is_error, "{result:?}");
+    wait_for("the second message is pasted", || {
+        rig.paste_text(&eng).is_some()
+    });
+    assert_eq!(
+        rig.paste_text(&eng).unwrap(),
+        delivered("Ada", "CEO", "ceo", "second")
+    );
+    wait_for("it is marked delivered", || {
+        rig.db().count_pending_messages("eng").unwrap() == 0
+    });
+    assert_eq!(rig.hook_texts(&eng).len(), 1, "one block of the Stop hook");
+}
+
 #[test]
 fn a_message_to_a_working_employee_waits_and_goes_out_at_the_stop_hook() {
     let rig = Rig::new();
