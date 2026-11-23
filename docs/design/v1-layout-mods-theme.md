@@ -504,15 +504,17 @@ The level has a sign and a colour, so the colour is not the only signal.
 
 | Level | Sign | Colour | Capability (T-2 section 5) | Line on the screen |
 |-------|------|--------|----------------------------|--------------------|
-| 1 Read | `o` | `--dim` | `floor:read` | "Read the floor: employees, sessions, tasks, messages and activity" |
-| 2 Change | `!` | `--st-question` | `tasks:write` | "Make and change tasks" |
+| 1 Read | `o` | `--dim` | `floor:read` | "Read the floor: employees, sessions, tasks, messages and activity" (level and text depend on P1b: table "Blocked text" below) |
+| 3 High | `!!` | `--danger` | `tasks:write` | "Make and change tasks. Your employees act on tasks." |
 | 2 Change | `!` | `--st-question` | `sessions:control` | "Start and stop the sessions of your employees" |
-| 2 Change | `!` | `--st-question` | `employees:write` | "Add, change and remove employees" |
 | 2 Change | `!` | `--st-question` | `attention:write` | "Mark a request for you as done" |
 | 2 Change | `!` | `--st-question` | `floor:control` | "Open another floor" |
 | 3 High | `!!` | `--danger` | `net:<host>` | "Send data to and get data from <host>" |
 
 - The lines are in order of the level, the highest first.
+- `employees:write` is not in V1.0 (T-18, `.swarm/worktrees/T-18/docs/spec.md:678`, V16): an employee file holds its permission policy and its role text, and a mod must never change the permission policy. So the table has 6 lines.
+- `tasks:write` is level 3: **DECISION (default, operator can change at gate 1)**. Reason: an employee acts on a task that it gets, and an employee has a shell. So a mod with `tasks:write` can give work to an agent with a shell (T-18). If gate 1 chooses level 2, the line stays the same and gets `!` and `--st-question`.
+- `sessions:control` cannot send a first message with a start, and a mod cannot send a message to an employee (T-18, `.swarm/worktrees/T-18/docs/spec.md:679`, V17). So its line says only "start and stop".
 - The default rights (draw its panel, show a toast, keep its own settings, read the theme and the layout) are not lines. One sentence under the list says it: "Each mod can also draw its panel, show a notice and keep its own settings."
 - Some mods get a warning box under the list, border 1 px `--danger`. Which mods and which text: the table "Blocked text" below.
 - A mod with no capability in the manifest shows: "This mod asks for no access to your floor."
@@ -588,7 +590,8 @@ The approval is bound to the files of the mod (T-2 section 5). Without a rule, e
 - A theme is one file, `~/.config/agent-tower/themes/<name>.css`. It sets `--tower-*` tokens (T-2 section 7). The exact token names are in `docs/ipc-mods.md`.
 - A theme changes colours, fonts, corners, border width and spacing. It cannot move or hide a part of the app.
 - `user.css` is a second, optional file for an operator who wants free CSS. A new version of the app can break it. Safe mode turns it off.
-- Two built-in themes: "Night" (the look of today, `ui/src/app.css:3-28`) and "Pixel" (the colours of Night, with square corners and a border of 2 px).
+- Two built-in themes: "Night" (the look of today, `ui/src/app.css:3-28`) and "Pixel" (the colours of Night, with square corners and a border of 2 px). Their ids are `night` and `pixel`. The ids of the built-in layouts "Default" and "Focus" are `default` and `focus` (T-18, `docs/ipc-mods.md`). The screen shows the name with a capital letter; a file and an error text use the id.
+- The token list has 54 tokens, with `--tower-scene-bg` and `--tower-scene-frame` (contract 8.3: `.swarm/worktrees/T-18/docs/ipc-mods.md:551`, `docs/spec.md:893`).
 
 Today the tokens cover only a part of the colours. The components hold colour literals (96 by my count in T-3 section 1.3, 70 hex literals by the count of Viktor in T-2 section 1; the two counts use a different pattern), the radius is a literal `6px` (`app.css:74`, `:116`, `:176`), and the terminal has its colours in code (`ui/src/lib/terminal.ts:41`). A theme changes only what has a token. So M2 starts with that work (T-2 section 7).
 
@@ -770,6 +773,7 @@ The toasts use the stack of today (`ui/src/lib/components/Toasts.svelte`). The s
 The same flow, with these points:
 
 - A mod with no `source` has the badge `local`.
+- A mod cannot use an inline `<script>` or a script from a CDN: the CSP blocks them (T-18, `.swarm/worktrees/T-18/docs/ipc-mods.md:114`, `:654`). The panel then shows S3 or a blank panel, so the error must be easy to find. `agent-tower check` warns about an inline script. When such a panel fails to load, the card S3 shows that warning above the error text. `AGENTS.md` tells the agent this rule before it writes a file (item E12).
 - A change of a file reloads only the panels of that mod (P3, T-7 check (c)). The other panels and the terminal keep their state.
 - An error shows as the card S3 or S4, with `Copy error`. So the loop is: the agent writes, the panel reloads, the operator copies the error, the agent repairs.
 
@@ -853,9 +857,9 @@ Save, switch and reset:
 
 ### M4: mods that act
 
-1. Install a mod that asks for `tasks:write` and `net:api.example.com`. The dialog shows the `!!` line first, the `!` line, the `o` line and the warning box.
+1. Install a mod that asks for `floor:read`, `tasks:write`, `sessions:control` and `net:api.example.com`. The dialog shows the two `!!` lines first ("Make and change tasks. Your employees act on tasks." and the `net:` line), then the `!` line, then the line of `floor:read` (its sign depends on P1b, 6.3), and the warning box. No line names employees: `employees:write` is not in V1.0.
 2. Turn it on. Use its panel to make a task. The task shows in the task board.
-3. An update of the mod adds `sessions:control`. The mod goes off. The dialog shows "New in this version:" with that one line.
+3. An update of the mod adds `floor:control`. The mod goes off. The dialog shows "New in this version:" with that one line.
 4. Install a package with a layout, 2 mods and a theme from one URL. One toast shows: "New layout: <name>. With 2 mods and 1 theme." `Preview` shows the layout with 2 slots that wait for a review.
 5. Open the token editor on "Night". Change the accent colour. The app changes at once, and a file "My theme" exists in `themes/`.
 
@@ -907,7 +911,7 @@ Elise owns the final wording. The texts in this note are the working texts.
 | # | Text | Where |
 |---|------|-------|
 | E1 | The install sentence: "Read ~/.config/agent-tower/AGENTS.md, then add this mod: <url>" (and "this layout", "this theme"), the update sentence and the remove sentence. This item holds the product name and the folder path (D1). | `Copy the prompt`, `Copy the update prompt`, card S6, 5.7, 6.2, 7.2 |
-| E2 | The 7 permission lines, the default-rights sentence and the warning box. Both sets of text of the table "Blocked text": the set for "P1b passes" and the fallback set. | 6.3 |
+| E2 | The 6 permission lines, the default-rights sentence and the warning box. Both sets of text of the table "Blocked text": the set for "P1b passes" and the fallback set. | 6.3 |
 | E3 | The review dialog: the 3 titles, the "from" lines, "New in this version:", "As before:", the checkbox label. | 6.4, 6.5 |
 | E4 | The titles, bodies and buttons of the cards S2 to S10. | 6.1 |
 | E5 | The toasts T1 to T12 and the grouped toast. | 8.2 |
