@@ -658,7 +658,7 @@ V1 to V13 are **DECISION (default, operator can change at gate 1)**. They are th
 | V1 | The name is "Agent Tower" and the user folder is `~/.config/agent-tower/` (11.1). |
 | V2 | The order is V1-M1 layout, V1-M2 themes, V1-M3 read-only mods, V1-M4 mods that act. There is no layout that is fixed in code before V1-M1. This row is a decision of the operator (2026-11-23), not a default. |
 | V3 | A built-in panel is a compiled Svelte component that follows the panel contract: the same registry, replaceable in a layout. It is not a folder of files that a user edits (11.3). |
-| V4 | A third-party mod runs in a sandboxed frame. It has no shell, no file system and no terminal access in V1.0. There is no "trusted mod" class in V1.0 (11.12). |
+| V4 | A third-party mod runs in a sandboxed frame. It has no shell, no file system and no terminal access in V1.0. There is no "trusted mod" class in V1.0 (11.13). |
 | V5 | A new mod is off until the operator approves its capabilities. A local mod stays on when its files change, if its capabilities do not change (contract, section 3). |
 | V6 | The attention strip is core: a fixed app bar above the layout. |
 | V7 | A structure change of the layout needs the edit mode. Resize always works. |
@@ -896,7 +896,21 @@ Each row freezes when its milestone ships. After that, a change breaks the files
 
 Cheap to reverse: the code of the layout host, the watcher, the split of the built-in panels, each screen of the design note, the limits (sizes, counts, rates), the commands of the contract section 9 (they are internal to the app).
 
-### 11.12 Later options, recorded and not designed
+### 11.12 Answers to the open questions of the probes
+
+The report `.swarm/reports/T-4.md` (the summary of P1 to P4) has 7 questions for this spec.
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Which control stops a frame that navigates itself? | Not proven. 11.6 names the controls N1 to N4, and probe P1b (11.10) must pass before V1-M3. 11.6 says what V1-M3 ships if it fails. OPEN for gate 1: the fallback. |
+| 2 | Is the rule "the main window never gives the key to a frame" sufficient, or is the isolation pattern of Tauri necessary? | The rule, with K1 to K5 and the tests K-1 to K-4, is the control of V1-M3. The isolation pattern is NOT TRACED and is a later option (11.13). OPEN for gate 1: is one control sufficient. |
+| 3 | Floating panels or pop-out windows in V1? | No (V12). |
+| 4 | Where is the rule that a hidden terminal keeps its last box? | 11.4, item 5, and the contract 6.1. Test L-6 covers a frame; P2b step 3 covers the terminal in the real window. |
+| 5 | The payload of `mods-changed`? | The contract, section 9: a list of items, each with `kind`, `id`, `change` (`added`, `changed`, `removed`), `by_app`, `valid`, `error`, and for a mod `capabilities_changed`. |
+| 6 | Do `layouts/` and `themes/` need their own watcher probe? | No. P3 proved the crate, the `Access` filter and the debounce on a folder tree. A layout and a theme are one file each, in the same watch. The item of the debounce is the file, not a folder. Test T-6 gets one case for a layout file and one for a theme file (a save by temp file and rename gives 1 event). |
+| 7 | After a move, does the terminal get the focus back, also when the operator dragged another panel? | Agreed with Ines (design note 5.2): when the edit mode ends, the keyboard focus goes back to the terminal, if the rule `mayFocusTerminal` permits it (`ui/src/lib/focus.ts:33`). It does not depend on which panel moved. During the mode the terminal is inert and has no focus. With the overlay layer the terminal node does not move, so a layout switch out of the edit mode does not take the focus; if it does in WebKitGTK, the same rule applies (P2b step 2). |
+
+### 11.13 Later options, recorded and not designed
 
 - A "trusted mod" class with no sandbox, as Herdr has (V4). The two example mods that the operator named run programs; a V1.0 mod cannot do what they do.
 - A mod with no panel (a background mod).

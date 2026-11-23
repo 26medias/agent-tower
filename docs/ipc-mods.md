@@ -49,9 +49,9 @@ Each name in a `FROZEN` block freezes at the release of the milestone that the b
 ```
 
 Rules:
-- The app never writes into `<USER>/mods/`, `<USER>/themes/` or `<USER>/user.css`.
-- The app writes into `<USER>/layouts/` only for "Save as a new layout" (a new file) and for the delete of a layout that the operator asks for.
-- The app deletes `<USER>/mods/<mod-id>/` only for the command `mod_remove`, after a person confirmed.
+- The app never changes a file of `<USER>/mods/`, `<USER>/layouts/`, `<USER>/themes/`, and never changes `<USER>/user.css`.
+- The app makes one kind of new file there: a new layout, for "Save as a new layout".
+- The app deletes there only for "Remove" in the app, after a person confirmed: a mod folder (`mod_remove`), a layout file (`layout_delete`), a theme file (`theme_delete`).
 - `<kind>` in an error file name is `mod`, `layout` or `theme`.
 
 FROZEN at M1: `<USER>`, `layouts/`, `builtin/`, `errors/`. FROZEN at M2: `themes/`, `user.css`, `tokens.css`. FROZEN at M3: `mods/`, `AGENTS.md`, `tower.d.ts`.
@@ -591,6 +591,7 @@ FROZEN at M2: the token names of the table.
 | `layout_delete(name)` | M1 | Deletes a source of `<USER>/layouts/` and its changed copy. Refuses a built-in layout. |
 | `themes_list()` | M2 | Each theme: `name`, `origin`, `valid`, `error`. |
 | `theme_get(name)` | M2 | The text of the theme file. The UI parses it (8.1). |
+| `theme_delete(name)` | M2 | Deletes a theme file of `<USER>/themes/`. Refuses a built-in theme. If it was the active theme, the active theme becomes `night`. |
 | `user_css_get()` | M2 | The text of `user.css`, or null. Null in safe mode. |
 | `mods_list()` | M3 | Each mod: the manifest fields, `state` (`on`, `off`, `needs_review`, `invalid`), `approved_capabilities`, `keep_on`, `local` (no `source`), `error`. |
 | `mod_set_enabled(id, enabled, capabilities, keep_on)` | M3 | The approval. Refuses when `capabilities` is not the list of the manifest on disk now (the dialog showed an old list). |
@@ -599,14 +600,21 @@ FROZEN at M2: the token names of the table.
 
 The commands are for the main window. A mod never calls them (6.4).
 
+After `mod_remove(id)` the host removes each leaf of that mod from the layout on the screen and from each changed copy in `<STATE>/layouts/`. If the active layout has no changed copy, this makes one. A source file keeps its leaf; its slot shows the card "missing mod". When a mod folder is deleted outside the app, the host removes no leaf (design note, section 13, point 6).
+
+If `layout_delete` deletes the active layout, the active layout becomes `default`.
+
 Event `mods-changed` (M1 for layouts, M2 for themes, M3 for mods):
 
 ```
 { items: [ { kind: "mod" | "layout" | "theme" | "user_css", id: string,
              change: "added" | "changed" | "removed",
+             by_app: boolean,                    // true: a command of the app made this change
              capabilities_changed?: boolean,     // kind "mod" only
              valid: boolean, error?: string } ] }
 ```
+
+`by_app` is true for the change that `mod_remove`, `layout_delete`, `theme_delete` or `layout_save_as` made. The UI uses it to show the correct toast: "Removed the mod" for the app, "The mod was removed" for a delete from outside.
 
 The watcher (PROBED, `.swarm/reports/T-7.md`):
 - The crate `notify`, recursive, on `<USER>/mods/`, `<USER>/layouts/`, `<USER>/themes/` and `<USER>/user.css`.
