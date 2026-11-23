@@ -10,7 +10,6 @@ Labels:
 
 - **DECISION (default, operator can change at gate 1)**: the operator did not answer the question. The note uses the recommendation.
 - **NOT TRACED**: not verified. Do not build on it.
-- **PENDING VIKTOR**: I sent the point to Viktor and wrote my default here. See section 13.
 - **AGREED WITH VIKTOR**: Viktor answered the point (T-18). Section 13 gives his answer.
 
 Each `path:line` is for the branch `main` at commit `3915a25`. The files in `ui/src` are the same as at `3bb1fc0` (`git diff --stat 3bb1fc0 HEAD -- ui/src` gives no line).
@@ -489,12 +488,12 @@ The detail of a mod:
 - The checkbox of 6.5, for a mod that is on.
 - Buttons: `Turn on` or `Turn off`; `Copy the update prompt` (only for a mod with a source URL); `Remove`.
 - `Remove` has the "Sure?" step. Before the second click the detail shows: "This deletes the folder of the mod, its approval and its saved data. Its panels leave your layouts." (AGREED WITH VIKTOR, point 6: `Remove` is the app command `mod_remove(id)`. The app deletes `mods/<id>/`, the approval record and the storage of the mod after the "Sure?" step.)
-- After `Remove`, the host removes each leaf of the mod from the active layout and from each changed copy (4.6). If the active layout has no changed copy, this makes one. A stack with no panel left goes away, as in edit mode. Toast T13 shows (8.2). T7 does not show for a removal by the app.
+- After `Remove`, the host removes each leaf of the mod from the active layout and from each changed copy (4.6). If the active layout has no changed copy, this makes one. A stack with no panel left goes away, as in edit mode. Toast T13 shows (8.2). T7 does not show for a removal by the app: the field `by_app` of `mods-changed` is true for it (`.swarm/worktrees/T-18/docs/ipc-mods.md:612`, `:617`).
 - A layout source that holds a leaf of the mod keeps it, because the app does not change a source file. When the operator applies that layout, the slot shows S6.
 - `Copy the update prompt` copies a sentence for an agent. The app never downloads a mod itself (AGREED WITH VIKTOR, point 6).
 - A mod with an error shows the error text in `--mono` in a box with a border of 1 px `--danger`, and `Copy error`.
 
-The tab "Layouts": the same list and detail. Groups: `ACTIVE`, `INSTALLED`, `BUILT IN`. The detail has a picture (480 × 270 px) if the package has a `preview.png`, the list "NEEDS THESE MODS" with `installed`, `off` or `missing` for each one, and the buttons `Apply`, `Preview`, `Reset` (when changed), `Remove`. A built-in layout has no `Remove`. `Remove` has the "Sure?" step, deletes the layout file and its changed copy (PENDING VIKTOR, point 11). With a `theme` field: the checkbox "Also use its theme "<name>"", checked when that theme is installed.
+The tab "Layouts": the same list and detail. Groups: `ACTIVE`, `INSTALLED`, `BUILT IN`. The detail has a picture (480 × 270 px) if the package has a `preview.png`, the list "NEEDS THESE MODS" with `installed`, `off` or `missing` for each one, and the buttons `Apply`, `Preview`, `Reset` (when changed), `Remove`. A built-in layout has no `Remove`. `Remove` has the "Sure?" step. Then the app command `layout_delete(name)` deletes the layout file and its changed copy. If the layout was active, the app uses `default` (AGREED WITH VIKTOR, point 11; `.swarm/worktrees/T-18/docs/ipc-mods.md:591`, `:605`). With a `theme` field: the checkbox "Also use its theme "<name>"", checked when that theme is installed.
 
 The tab "Themes": section 7.2.
 
@@ -604,7 +603,7 @@ The detail of a theme:
 - The name, the file path, `Open file`.
 - A sample of 480 × 120 px that the app draws from the tokens of the theme: the swatches of the 11 base colours and the 6 status colours (each 32 × 32 px, with its token name under it in 10 px `--mono`), one line of text in each of the 3 fonts, one button and one field.
 - Warnings (7.4), if there are some.
-- Buttons: `Preview`, `Apply`, `Remove` (not for a built-in theme), and from M4 `Edit` (7.7). `Remove` has the "Sure?" step and deletes the theme file (PENDING VIKTOR, point 11).
+- Buttons: `Preview`, `Apply`, `Remove` (not for a built-in theme), and from M4 `Edit` (7.7). `Remove` has the "Sure?" step. Then the app command `theme_delete(name)` deletes the theme file. If the theme was active, the app uses `night` (AGREED WITH VIKTOR, point 11; `.swarm/worktrees/T-18/docs/ipc-mods.md:594`).
 
 Under the list: "Add a theme: tell an agent", with the URL field and `Copy the prompt`, as for a mod. And one line for `user.css`: "user.css: on" or "user.css: no file", with `Open folder`.
 
@@ -741,9 +740,9 @@ The toasts use the stack of today (`ui/src/lib/components/Toasts.svelte`). The s
 | T8 | A new layout is valid. | "New layout: <name>" | "It needs <n> mods that are not installed." (only if so) | `Preview` `Apply` | Until a click or `×` |
 | T9 | A new theme is valid. | "New theme: <name>" | none | `Preview` `Apply` | Until a click or `×` |
 | T10 | A layout or a theme file is not valid. | "The layout <file> is not valid" / "The theme <file> is not valid" | The first line of the error. | `Copy error` | Until a click or `×` |
-| T11 | The active layout or theme file was removed. | "The layout <name> was removed" / "The theme <name> was removed" | "Agent Tower uses Default." / "Agent Tower uses Night." | none | 5 s |
+| T11 | The active layout or theme file was removed, not by the app (`by_app` is false). | "The layout <name> was removed" / "The theme <name> was removed" | "Agent Tower uses Default." / "Agent Tower uses Night." | none | 5 s |
 | T12 | `Remove from layout` out of edit mode. | "Removed <panel>" | none | `Undo` | 10 s |
-| T13 | `Remove` in the Mods window is complete. | "Removed the mod <name>" | "Its panels left your layouts." (only if it had some) | none | 5 s |
+| T13 | `Remove` in the Mods window is complete (`by_app` is true). | "Removed the mod <name>" / "Removed the layout <name>" / "Removed the theme <name>" | Mod: "Its panels left your layouts." (only if it had some). Active layout: "Agent Tower uses Default." Active theme: "Agent Tower uses Night." | none | 5 s |
 | T14 | The source file of a layout changed on disk, and the operator has a changed copy of it. | "The layout <name> changed on disk" | "You use your changed copy. Reset it to use the new file." | `Reset` (with the "Sure?" step) | Until a click or `×` |
 
 - T7 is for a folder that an agent or a person deleted. The leaves stay in the layout, and their slots show S6, because the removal can be a mistake. T13 is for `Remove` in the app: the operator wants the mod gone, so its leaves leave the layouts (6.2).
@@ -925,7 +924,7 @@ Elise owns the final wording. The texts in this note are the working texts.
 
 ## 13. Points sent to Viktor (T-18)
 
-I sent 10 points to Viktor at the start of this task. He answered all 10 (T-18). Point 11 came from his answer to point 6.
+I sent 10 points to Viktor at the start of this task. He answered all 10 (T-18). Point 11 came from his answer to point 6; he answered it too. No point is open.
 
 | # | Point | State | Result in this note |
 |---|-------|-------|---------------------|
@@ -935,11 +934,11 @@ I sent 10 points to Viktor at the start of this task. He answered all 10 (T-18).
 | 4 | P1 fact 2: a frame can navigate itself. | AGREED (fact of Viktor) | No control is proven. Probe P1b must pass before M3. Two sets of text, one for each result of P1b. (6.3, "Blocked text") |
 | 5 | The installer name in a toast. | AGREED | Not shown. (6.2, 8.2) |
 | 6 | `Update` and `Remove` in the Mods window. | AGREED (fact of Viktor) | `Remove` is the app command `mod_remove(id)`: it deletes the folder, the approval record and the storage after "Sure?". `Update` copies a prompt; the app never downloads. My design choice, sent to Viktor: after `Remove` the host removes the leaves of the mod from the active layout and from each changed copy. Source files keep the leaf (S6). (6.2, 8.2 T13) |
-| 7 | The content of the event `mods-changed`. | AGREED | Payload of Viktor: `items: [{ kind: mod\|layout\|theme, id, change: added\|changed\|removed, capabilities_changed?: bool, valid: bool, error?: text }]`. (8.2) |
+| 7 | The content of the event `mods-changed`. | AGREED | Payload of Viktor: `items: [{ kind: mod\|layout\|theme, id, change: added\|changed\|removed, capabilities_changed?: bool, by_app: bool, valid: bool, error?: text }]`. `by_app` selects T13 or T7 and T11 (`.swarm/worktrees/T-18/docs/ipc-mods.md:612`). (8.2) |
 | 8 | The overlay layer: a hidden tab stays alive; the cover layer in a drag. | AGREED | A hidden leaf gets `visibility: hidden` and keeps its last box (`.swarm/worktrees/T-8/ui/src/lib/probe/HandTree.svelte:69-73`). The cover layer is on during each drag. Any move of a frame node in the DOM reloads it; a mod must accept a reload at any time. (5.1, 6.1) |
 | 9 | Safe mode: the key and the start option. | AGREED | `Ctrl+Shift+0` and `agent-tower --safe`. (7.6) |
 | 10 | The app bar and Day 1. | CLOSED | The operator removed Day 1. The app bar and the new default layout come with M1. |
-| 11 | `Remove` of an installed layout or theme in the Mods window. Viktor's rule of point 2 says that the app never writes in `layouts/` except for "Save as". | PENDING VIKTOR | My default: an app command, as `mod_remove`. It deletes the file (and, for a layout, its changed copy) after "Sure?". If the rule forbids it, the button is `Copy the remove prompt`. (6.2, 7.2) |
+| 11 | `Remove` of an installed layout or theme in the Mods window. Viktor's rule of point 2 says that the app never writes in `layouts/` except for "Save as". | AGREED (fact of Viktor) | App commands `layout_delete(name)` and `theme_delete(name)`, after "Sure?". Both refuse a built-in item. A deleted active item gives `default` or `night`. The folder rule is now: the app never changes a file of `mods/`, `layouts/`, `themes/`; it makes a new layout file for "Save as"; it deletes only for "Remove" in the app (`.swarm/worktrees/T-18/docs/ipc-mods.md:52-54`). (6.2, 7.2, 8.2) |
 
 ## 14. NOT TRACED
 
