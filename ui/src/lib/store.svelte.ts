@@ -240,6 +240,8 @@ class Store {
     /** The rules of an old `[permissions]` table in the project that the operator can choose to use, by floor path. */
     proposedByPath = $state.raw<Record<string, string[]>>({});
     backend = $state<"tauri" | "mock" | "">("");
+    /** The version of the app build. Empty until it is read, and with the mock. */
+    version = $state("");
     ready = $state(false);
     private busy = $state.raw<Record<string, LaunchKind>>({});
     /** The CLI and the name that a start was made with, by floor path and slug. For the loading text. */
@@ -317,6 +319,7 @@ class Store {
         this.backend = await ipc.backendKind();
         if (this.backend === "tauri") {
             // The app loads the page again when no heartbeat comes for 30 s (a frozen web view).
+            void ipc.appVersion().then((v) => (this.version = v)).catch(() => {});
             const beat = () => void ipc.heartbeat().catch(() => {});
             beat();
             const timer = setInterval(beat, 2000);

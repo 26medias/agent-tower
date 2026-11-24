@@ -309,6 +309,13 @@ limit, `task_assign` and `task_update` are errors that say `Task message limit: 
 Wait for the operator.`, and nothing is changed. The messages of the operator do not count. They do
 not count for the limit of 30 plain messages of `send`, either.
 
+## The version of the build
+
+`app_version()` -> string, for example `"0.1.51 (4debe1a)"`: the version of the workspace and the
+short commit of the build (`src-tauri/build.rs`). A `+` after the commit means that the build had
+files that were not committed. The left column shows it below the name of the app. The mock does
+not have this command.
+
 ## The heartbeat of the page
 
 `ui_heartbeat()` -> `null`. The page calls it each 2 seconds (`ui/src/lib/store.svelte.ts`). The app

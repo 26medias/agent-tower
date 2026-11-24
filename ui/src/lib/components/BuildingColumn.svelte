@@ -54,7 +54,7 @@
 
 <aside class="column">
     <header>
-        <h1 class="logo">Agent Tower</h1>
+        <h1 class="logo">Agent Tower{#if store.version}<span class="version" title="The version of this build (commit)">v{store.version}</span>{/if}</h1>
         <div class="tools">
             {#if store.backend === "mock"}
                 <span class="mock" title="No Tauri found: the page uses the in-memory mock backend">mock</span>
@@ -206,6 +206,17 @@
     .logo {
         color: var(--accent);
         font-size: 14px;
+    }
+
+    .version {
+        display: block;
+        margin-top: 2px;
+        color: var(--dim);
+        font-family: var(--mono);
+        font-size: 10px;
+        font-weight: 400;
+        letter-spacing: 0;
+        text-transform: none;
     }
 
     .tools {

@@ -75,6 +75,16 @@ pub fn ui_heartbeat(beat: tauri::State<'_, Arc<Beat>>) {
     beat.touch();
 }
 
+/// The version of this build for a person: "0.1.51 (4debe1a)". See `build.rs`.
+#[tauri::command]
+pub fn app_version() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match env!("AGENT_TOWER_COMMIT") {
+        "" => version.to_owned(),
+        commit => format!("{version} ({commit})"),
+    }
+}
+
 /// Connect the reload after the end of a web process, and start the watch thread.
 pub fn install<R: Runtime>(app: &AppHandle<R>) {
     let beat = Arc::new(Beat::default());

@@ -141,6 +141,7 @@ pub fn register_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Build
         commands::team_resume,
         commands::operator_request_clear,
         watchdog::ui_heartbeat,
+        watchdog::app_version,
     ])
 }
 
