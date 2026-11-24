@@ -8,6 +8,7 @@ mod instance;
 pub mod notifications;
 mod signals;
 mod views;
+mod webview_env;
 
 use commands::{Shared, WriteQueues};
 use std::path::Path;
@@ -153,6 +154,8 @@ pub fn install_tower<R: Runtime>(app: &impl Manager<R>, tower: Arc<Tower>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // First, before any thread starts: see `webview_env.rs`.
+    webview_env::apply();
     // The plugins: the system folder dialog ("Browse...") and the desktop notification for a
     // question. Their permissions are in `capabilities/default.json`.
     let builder = register_commands(
