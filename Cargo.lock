@@ -22,6 +22,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tempfile",
  "tower-core",
+ "webkit2gtk",
 ]
 
 [[package]]

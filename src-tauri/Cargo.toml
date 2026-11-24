@@ -23,6 +23,10 @@ libc = "0.2"
 tauri-plugin-notification = "2"
 tauri-plugin-dialog = "2"
 
+# The same crate that Tauri uses for the web view: `watchdog.rs` ends and reloads the web process.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "2", features = ["v2_40"] }
+
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
 tempfile = "3"

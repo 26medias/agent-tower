@@ -315,6 +315,13 @@ class Store {
 
     async init(): Promise<void> {
         this.backend = await ipc.backendKind();
+        if (this.backend === "tauri") {
+            // The app loads the page again when no heartbeat comes for 30 s (a frozen web view).
+            const beat = () => void ipc.heartbeat().catch(() => {});
+            beat();
+            const timer = setInterval(beat, 2000);
+            this.unlisten.push(() => clearInterval(timer));
+        }
         try {
             this.unlisten.push(
                 await ipc.onSessionChanged((payload) => {

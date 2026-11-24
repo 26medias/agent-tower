@@ -8,6 +8,7 @@ mod instance;
 pub mod notifications;
 mod signals;
 mod views;
+mod watchdog;
 mod webview_env;
 
 use commands::{Shared, WriteQueues};
@@ -139,6 +140,7 @@ pub fn register_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Build
         commands::floor_permissions_proposed,
         commands::team_resume,
         commands::operator_request_clear,
+        watchdog::ui_heartbeat,
     ])
 }
 
@@ -184,6 +186,7 @@ pub fn run() {
         }
         install_tower(app, Arc::new(Tower::new(TowerConfig::new(config_dir))?));
         signals::install(app.handle().clone())?;
+        watchdog::install(app.handle());
         Ok(())
     });
     // A failure to build the app (no display, a bad config) is a failure of the process.

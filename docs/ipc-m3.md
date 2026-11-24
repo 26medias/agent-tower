@@ -309,6 +309,16 @@ limit, `task_assign` and `task_update` are errors that say `Task message limit: 
 Wait for the operator.`, and nothing is changed. The messages of the operator do not count. They do
 not count for the limit of 30 plain messages of `send`, either.
 
+## The heartbeat of the page
+
+`ui_heartbeat()` -> `null`. The page calls it each 2 seconds (`ui/src/lib/store.svelte.ts`). The app
+starts to watch after the first call. When no call comes for 30 seconds (`LIMIT_MS` in
+`src-tauri/src/watchdog.rs`), the app ends the process of the web view and loads the page again.
+The app also loads the page again after a crash of that process. The sessions are in the app
+process, so they continue, and the page attaches to them again with `session_attach`.
+`AGENT_TOWER_NO_WATCHDOG=1` turns the watch off. Linux only. The mock does not have this command:
+the page calls it only with the Tauri backend.
+
 ## Mock
 
 `ui/src/lib/mock.ts` implements these commands in memory, with the same argument names and the

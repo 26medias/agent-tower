@@ -292,6 +292,9 @@ export const teamResume = (path: string) => call<ResumeProgress>("team_resume", 
 /** Remove a request of an employee. An unknown `id` is not an error. `floor-changed` follows. */
 export const operatorRequestClear = (path: string, id: number) => call<null>("operator_request_clear", { path, id });
 
+/** Tell the app that the page is alive. With no call for 30 s, the app loads the page again. */
+export const heartbeat = () => call<null>("ui_heartbeat", {});
+
 // ---- Events (docs/ipc-m1.md, "Events") ----
 
 export async function onSessionChanged(handler: (payload: SessionChangedPayload) => void): Promise<Unlisten> {
