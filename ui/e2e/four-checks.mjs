@@ -133,8 +133,8 @@ export async function fourChecks({ page, check, url, shots }) {
     await openSettings();
     const programs = dialog.locator("section[data-section=programs]");
     const row = (name) => programs.locator(`[data-program="${name}"]`);
-    check("programs: each of claude, codex and node has a test button",
-        (await programs.locator("button.test").count()) === 3);
+    check("programs: each of claude, codex, node and opencode has a test button",
+        (await programs.locator("button.test").count()) === 4);
     check("programs: with no override set there is no reset button", (await programs.locator("button.reset").count()) === 0);
 
     await page.evaluate(() => (window.__towerMockConfig = { programTestMs: 500 }));

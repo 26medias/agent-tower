@@ -134,8 +134,8 @@ fn programs_set_with_an_empty_path_removes_the_override() {
     let program = script(rig.root.path(), "node-mine", "echo v1");
     let before = rig.tower.programs_get();
     assert!(
-        before.overrides.iter().all(Option::is_some),
-        "the rig sets all three"
+        before.overrides[..3].iter().all(Option::is_some),
+        "the rig sets claude, codex and node"
     );
     let set = rig
         .tower

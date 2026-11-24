@@ -1208,6 +1208,7 @@ impl TowerCore {
                     "cli": match e.cli {
                         crate::model::CliKind::Claude => "claude",
                         crate::model::CliKind::Codex => "codex",
+                        crate::model::CliKind::Opencode => "opencode",
                     },
                     "status": self.status_text(&floor.path, &e.slug),
                     "you": e.slug == who.slug,

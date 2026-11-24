@@ -313,11 +313,12 @@ impl TestAdapter {
             (Some(resume), _) => resume.to_owned(),
             (None, CliKind::Claude) => format!("claude-{}", &id[..8]),
             (None, CliKind::Codex) => format!("codex-{}", &id[..8]),
+            (None, CliKind::Opencode) => format!("opencode-{}", &id[..8]),
         };
         let plan_id = match (resume, self.kind) {
             (Some(resume), _) => Some(resume.to_owned()),
             (None, CliKind::Claude) => Some(cli_id.clone()),
-            (None, CliKind::Codex) => None,
+            (None, CliKind::Codex | CliKind::Opencode) => None,
         };
         let script = lock(&self.shared.scripts)
             .get(&ctx.employee.slug)

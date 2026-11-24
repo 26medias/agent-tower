@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 pub const FAILURE_TTL: Duration = Duration::from_secs(30);
 
 /// The names that `programs_set` accepts.
-pub const PROGRAM_NAMES: [&str; 3] = ["claude", "codex", "node"];
+pub const PROGRAM_NAMES: [&str; 4] = ["claude", "codex", "node", "opencode"];
 
 const HOOK_NAME: &str = "tower-hook";
 
@@ -93,7 +93,7 @@ impl ProgramBook {
     pub fn set(&mut self, name: &str, path: &str) -> Result<(), TowerError> {
         if !PROGRAM_NAMES.contains(&name) {
             return Err(TowerError::Other(format!(
-                "unknown program \"{name}\" (use claude, codex or node)"
+                "unknown program \"{name}\" (use claude, codex, node or opencode)"
             )));
         }
         self.load();

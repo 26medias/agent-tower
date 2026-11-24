@@ -241,6 +241,16 @@ complete and that they can stop this session.
     - In both cases, write the limit as an order in the role text too (for example "Do not
       edit files."). The order is the only limit when the sandbox is not in effect.
     - `ask-always` does not work with `codex`, with the sandbox in effect or not.
+- **Permission with the CLI `opencode`.** OpenCode has no sandbox. The CLI enforces only the
+  rules below, and a command is as open as a command of `codex` with no sandbox.
+    - `read-only`: the CLI asks the operator before each file edit, except for the report files
+      in `.swarm/reports/`. Shell commands run with no question.
+    - `edit-in-worktree`: file edits and shell commands run with no question.
+    - `ask-always`: the CLI asks before each file edit and before each shell command. This works
+      with `opencode`.
+    - In each case, write the limit as an order in the role text too (for example "Do not run
+      commands that change files."). A shell command can change files, so the role text is the
+      only limit on commands.
 - **Tools of an employee.** An employee is a normal session of its CLI. It has the tools of that
   CLI on this machine: file read and edit, the shell (with the permission rules above), and the
   skills and MCP servers that the operator configured for the CLI. The app adds the tools of the
@@ -248,7 +258,7 @@ complete and that they can stop this session.
   browser), ask the operator in Step 3 which tool it has. If none is known, tell the employee in
   its role text to write an exact brief and to report the missing tool.
 - **Which CLI.** Use the default CLI of the floor (`[defaults]` in `floor.toml`) if it is set.
-  Otherwise use the CLI that you run in (see "The project now"). Select the other CLI for a seat
+  Otherwise use the CLI that you run in (see "The project now"). Select another CLI for a seat
   only when the operator asks for it or a project document gives that seat to it.
 
 ## The format of an employee file
@@ -288,9 +298,9 @@ Fields:
 | `name` | yes | The first name of the employee. Text. |
 | `role` | yes | The job title. Text, short: 4 words at most, no brackets. The app shows it on a small name tag. Put the details in the role text. Examples: `CEO`, `Project Manager`, `UX Designer`, `Network Engineer`, `Playtester`. |
 | `manager` | no | The slug of the manager, who must be an employee of the floor. Leave it out when the employee answers to the operator. |
-| `cli` | yes | `claude` or `codex`. These are the only two values. |
-| `model` | no | The model name for that CLI. Leave the line out to use the default of the floor. |
-| `effort` | no | The reasoning effort for that CLI. Leave the line out to use the default of the floor. |
+| `cli` | yes | `claude`, `codex` or `opencode`. These are the only three values. |
+| `model` | no | The model name for that CLI. Leave the line out to use the default of the floor. For `opencode` the model has the form `provider/model`, for example `zai-coding-plan/glm-5.4`. An `opencode` employee needs a `model` of this form: write it when the operator or a project document names it. |
+| `effort` | no | The reasoning effort for that CLI. Leave the line out to use the default of the floor. `opencode` has no effort: never write `effort` for it. |
 | `permission` | yes | `read-only`, `edit-in-worktree` or `ask-always`. These are the only three values. Use a dash, not an underscore. |
 
 Rules for the values:

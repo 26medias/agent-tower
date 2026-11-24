@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 use tower_core::adapter::{
-    AdapterError, ClaudeAdapter, CliAdapter, CodexAdapter, McpAccess, SpawnPlan, StartContext,
-    adapter_for, claude_permission_mode, cli_session_id_from_event,
+    AdapterError, ClaudeAdapter, CliAdapter, CodexAdapter, McpAccess, OpencodeAdapter, SpawnPlan,
+    StartContext, adapter_for, claude_permission_mode, cli_session_id_from_event,
 };
 use tower_core::env::EnvMap;
 use tower_core::model::{CliKind, PermissionPolicy};
@@ -1028,4 +1028,228 @@ fn the_auto_mode_switch_gives_auto_for_each_policy_but_ask_always() {
             );
         }
     }
+}
+
+// ---- OpenCode ----
+
+const OPENCODE_PROGRAM: &str = "/opt/oc/bin/opencode";
+const OPENCODE_MODEL: &str = "zai-coding-plan/glm-5.4";
+const OPENCODE_ID: &str = "ses_0123456789abcDEF";
+
+fn opencode_ctx(policy: PermissionPolicy) -> StartContext {
+    let mut ctx = fixed_ctx(CliKind::Opencode, policy);
+    ctx.programs.opencode = Some(PathBuf::from(OPENCODE_PROGRAM));
+    ctx.employee.cli = CliKind::Opencode;
+    ctx.employee.model = Some(OPENCODE_MODEL.into());
+    ctx
+}
+
+/// The text of an environment value of a plan.
+fn env_text(plan: &SpawnPlan, name: &str) -> String {
+    plan.spec
+        .env
+        .get(OsStr::new(name))
+        .unwrap_or_else(|| panic!("{name} is missing in the environment"))
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The config of a plan, as JSON.
+fn opencode_config(plan: &SpawnPlan) -> Value {
+    serde_json::from_str(&env_text(plan, "OPENCODE_CONFIG_CONTENT")).expect("the config is JSON")
+}
+
+#[test]
+fn opencode_start_argv_and_env_are_exact() {
+    let ctx = with_mcp(opencode_ctx(PermissionPolicy::EditInWorktree));
+    let plan = OpencodeAdapter.start(&ctx).expect("plan");
+
+    assert_eq!(plan.cli_session_id, None);
+    assert_eq!(plan.spec.program, PathBuf::from(OPENCODE_PROGRAM));
+    assert_eq!(plan.spec.cwd, PathBuf::from("/work/floor/wt1"));
+    assert_eq!(
+        text(&plan),
+        strings(&["--model", OPENCODE_MODEL, "--prompt=Reply with only: OK"])
+    );
+
+    let env = &plan.spec.env;
+    for name in [
+        "OPENCODE_CONFIG_CONTENT",
+        "TOWER_HOOK",
+        "TOWER_INSTRUCTIONS",
+        "TOWER_SESSION",
+        "TOWER_SOCKET",
+        "TOWER_MCP_TOKEN",
+    ] {
+        assert!(env.contains_key(OsStr::new(name)), "{name} is missing");
+    }
+    assert_eq!(env_text(&plan, "TOWER_HOOK"), HOOK);
+    assert_eq!(env_text(&plan, "TOWER_INSTRUCTIONS"), "Be brief.");
+    assert_eq!(env_text(&plan, "TOWER_SESSION"), "app-session-A");
+    assert_eq!(env_text(&plan, "TOWER_SOCKET"), "/run/tower/hooks.sock");
+    assert_eq!(env_text(&plan, "TOWER_MCP_TOKEN"), MCP_TOKEN);
+    // A start has no resume variables.
+    for name in ["TOWER_RESUME_SESSION", "TOWER_RESUME_PROMPT"] {
+        assert!(!env.contains_key(OsStr::new(name)), "{name}");
+    }
+    // The folder of the program is in the PATH of the session.
+    assert_eq!(
+        env_text(&plan, "PATH"),
+        "/opt/cli/bin:/opt/node/bin:/opt/oc/bin:/home/test/bin:/usr/bin:/bin"
+    );
+
+    let config = opencode_config(&plan);
+    assert_eq!(
+        config["plugin"][0],
+        "file:///run/tower/opencode-tower-plugin.js"
+    );
+    assert_eq!(config["mcp"]["tower"]["url"], MCP_URL);
+    assert_eq!(
+        config["mcp"]["tower"]["headers"]["Authorization"],
+        "Bearer {env:TOWER_MCP_TOKEN}"
+    );
+    // The token is in the environment only. It is not in an argument and not in the config.
+    assert!(text(&plan).iter().all(|a| !a.contains(MCP_TOKEN)));
+    assert!(!env_text(&plan, "OPENCODE_CONFIG_CONTENT").contains(MCP_TOKEN));
+}
+
+#[test]
+fn opencode_without_the_app_server_has_no_mcp_entry_and_no_token() {
+    let plan = OpencodeAdapter
+        .start(&opencode_ctx(PermissionPolicy::EditInWorktree))
+        .expect("plan");
+    assert!(opencode_config(&plan).get("mcp").is_none());
+    assert!(!plan.spec.env.contains_key(OsStr::new("TOWER_MCP_TOKEN")));
+}
+
+#[test]
+fn opencode_resume_starts_with_the_session_option() {
+    let ctx = with_mcp(opencode_ctx(PermissionPolicy::ReadOnly));
+    let plan = OpencodeAdapter.resume(&ctx, OPENCODE_ID).expect("plan");
+
+    assert_eq!(plan.cli_session_id.as_deref(), Some(OPENCODE_ID));
+    // OpenCode ignores `--prompt` with `--session`: the message goes to the plugin by variable.
+    assert_eq!(
+        text(&plan),
+        strings(&["--session", OPENCODE_ID, "--model", OPENCODE_MODEL])
+    );
+    assert_eq!(env_text(&plan, "TOWER_RESUME_SESSION"), OPENCODE_ID);
+    assert_eq!(
+        env_text(&plan, "TOWER_RESUME_PROMPT"),
+        "Reply with only: OK"
+    );
+    assert!(text(&plan).iter().all(|a| !a.contains(MCP_TOKEN)));
+    assert_eq!(env_text(&plan, "TOWER_MCP_TOKEN"), MCP_TOKEN);
+
+    // With no first message, the session variable is set and the prompt variable is not.
+    let mut quiet = ctx.clone();
+    quiet.first_message = None;
+    let plan = OpencodeAdapter.resume(&quiet, OPENCODE_ID).expect("plan");
+    assert_eq!(
+        text(&plan),
+        strings(&["--session", OPENCODE_ID, "--model", OPENCODE_MODEL])
+    );
+    assert_eq!(env_text(&plan, "TOWER_RESUME_SESSION"), OPENCODE_ID);
+    assert!(
+        !plan
+            .spec
+            .env
+            .contains_key(OsStr::new("TOWER_RESUME_PROMPT"))
+    );
+}
+
+#[test]
+fn opencode_refuses_a_bad_session_id() {
+    let ctx = opencode_ctx(PermissionPolicy::EditInWorktree);
+    for id in ["", "-x", "--session", "a b", "x;y"] {
+        assert!(
+            matches!(
+                OpencodeAdapter.resume(&ctx, id),
+                Err(AdapterError::BadCliSessionId(_))
+            ),
+            "{id:?}"
+        );
+    }
+}
+
+#[test]
+fn opencode_without_a_program_path_is_an_error() {
+    let mut ctx = opencode_ctx(PermissionPolicy::EditInWorktree);
+    ctx.programs.opencode = None;
+    assert!(matches!(
+        OpencodeAdapter.start(&ctx),
+        Err(AdapterError::NoOpencode)
+    ));
+    assert!(matches!(
+        OpencodeAdapter.resume(&ctx, OPENCODE_ID),
+        Err(AdapterError::NoOpencode)
+    ));
+    assert!(matches!(
+        adapter_for(CliKind::Opencode).start(&ctx),
+        Err(AdapterError::NoOpencode)
+    ));
+}
+
+#[test]
+fn opencode_does_not_use_the_effort_and_leaves_out_a_missing_model_and_message() {
+    let mut ctx = opencode_ctx(PermissionPolicy::EditInWorktree);
+    ctx.employee.effort = Some("high".into());
+    let args = text(&OpencodeAdapter.start(&ctx).expect("plan"));
+    assert!(args.iter().all(|a| !a.contains("high")), "{args:?}");
+
+    ctx.employee.model = None;
+    ctx.first_message = None;
+    let plan = OpencodeAdapter.start(&ctx).expect("plan");
+    assert!(text(&plan).is_empty(), "{:?}", text(&plan));
+}
+
+#[test]
+fn opencode_permission_json_of_each_policy_is_exact() {
+    let denied = [
+        ".swarm/floor.toml",
+        ".swarm/.gitignore",
+        ".swarm/employees/**",
+        ".swarm/assets/**",
+        ".swarm/state/**",
+    ];
+    // (policy, the default rule for edits, the rule for commands, a rule for reports)
+    let table = [
+        (PermissionPolicy::ReadOnly, "ask", "allow", Some("allow")),
+        (PermissionPolicy::EditInWorktree, "allow", "allow", None),
+        (PermissionPolicy::AskAlways, "ask", "ask", None),
+    ];
+    for (policy, edit, bash, reports) in table {
+        let plan = OpencodeAdapter.start(&opencode_ctx(policy)).expect("plan");
+        let permission = &opencode_config(&plan)["permission"];
+        assert_eq!(permission["bash"]["*"], bash, "{policy:?}");
+        let rules = permission["edit"].as_object().expect("edit rules");
+        assert_eq!(rules["*"], edit, "{policy:?}");
+        let mut expected_keys: Vec<&str> = vec!["*"];
+        if let Some(rule) = reports {
+            assert_eq!(rules[".swarm/reports/**"], rule, "{policy:?}");
+            expected_keys.push(".swarm/reports/**");
+        }
+        for path in denied {
+            assert_eq!(rules[path], "deny", "{policy:?} {path}");
+            expected_keys.push(path);
+        }
+        // No other rule exists.
+        let mut keys: Vec<&str> = rules.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        expected_keys.sort_unstable();
+        assert_eq!(keys, expected_keys, "{policy:?}");
+        // The last matching rule wins, so each deny rule comes after the default rule.
+        let text = permission["edit"].to_string();
+        for path in denied {
+            assert!(text.find("\"*\"") < text.find(path), "{policy:?} {path}");
+        }
+    }
+}
+
+#[test]
+fn a_first_message_that_starts_with_a_dash_stays_one_option_for_opencode() {
+    let mut ctx = opencode_ctx(PermissionPolicy::EditInWorktree);
+    ctx.first_message = Some("-x".into());
+    let args = text(&OpencodeAdapter.start(&ctx).expect("plan"));
+    assert_eq!(args, strings(&["--model", OPENCODE_MODEL, "--prompt=-x"]));
 }

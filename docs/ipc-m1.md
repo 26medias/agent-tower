@@ -10,7 +10,7 @@ with camelCase field names. A command that fails returns a string error message 
 
 ```ts
 type Status = "starting" | "working" | "idle" | "question" | "done" | "stopped";
-type CliKind = "claude" | "codex";
+type CliKind = "claude" | "codex" | "opencode";
 type Policy = "read_only" | "edit_in_worktree" | "ask_always";
 
 interface FloorEntry { path: string; name: string | null; missing: boolean }
@@ -44,7 +44,7 @@ interface FloorView {
     sessions: SessionView[];         // one for each employee that has a live or a last session
 }
 
-interface Programs { claude: string | null; codex: string | null; node: string | null; hook: string }
+interface Programs { claude: string | null; codex: string | null; node: string | null; opencode: string | null; hook: string }
 ```
 
 ## Commands
@@ -66,7 +66,7 @@ interface Programs { claude: string | null; codex: string | null; node: string |
 | `clear_draft` | `sessionId` | none | The operator clears the draft flag |
 | `debug_paste` | `sessionId`, `text` | none | The M1 test for message delivery. Error text when the paste is refused, for example `REFUSED: status question` or `REFUSED: draft` |
 | `programs_get` | none | `Programs` | Resolved paths of the CLIs |
-| `programs_set` | `name` (`claude`, `codex` or `node`), `path` | `Programs` | Operator override, stored in the app config |
+| `programs_set` | `name` (`claude`, `codex`, `node` or `opencode`), `path` | `Programs` | Operator override, stored in the app config |
 
 `OutputMessage` on the channel: `{ data: string }`, base64 of the output bytes, in order.
 

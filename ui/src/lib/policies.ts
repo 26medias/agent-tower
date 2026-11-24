@@ -15,8 +15,15 @@ export const POLICY_INFO: Record<Policy, { label: string; help: string }> = {
     },
     ask_always: {
         label: "Asks before each action",
-        help: "Asks you before each command and each file change. Claude only.",
+        help: "Asks you before each command and each file change. Claude and OpenCode only.",
     },
+};
+
+/** What a policy means for an OpenCode employee (the permission table in `adapter/opencode.rs`). */
+export const OPENCODE_POLICY_HELP: Record<Policy, string> = {
+    read_only: "OpenCode: a file change asks you, except in the report files. Commands run with no question.",
+    edit_in_worktree: "OpenCode: file changes and commands run with no question.",
+    ask_always: "OpenCode: each file change and each command asks you.",
 };
 
 export function policyLabel(policy: Policy): string {

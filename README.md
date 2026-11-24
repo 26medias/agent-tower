@@ -124,7 +124,7 @@ work on it at the same time without doing the hand-offs themselves.
 ### You stay in control
 
 - **A permission policy for each employee:** *Read only*, *Edits in its task folder* (a git
-  worktree), or *Asks before each action* (Claude only). For Claude, and for Codex in its sandbox, an
+  worktree), or *Asks before each action* (Claude and OpenCode only). For Claude, and for Codex in its sandbox, an
   action outside the policy asks you in the terminal tab.
 - **Commands with no question.** List the commands that the Claude employees of a floor may run with
   no prompt, for example `Bash(cargo test:*)`. The list is in the app config, out of reach of the
@@ -192,6 +192,8 @@ Commit `floor.toml`, `employees/` and `assets/`, and a second machine opens the 
 - **Claude Code** (`claude`) and/or **Codex CLI** (`codex`), installed and logged in. Developed with
   Claude Code 2.1.330 and codex-cli 0.171.0. The app finds the programs through your login shell,
   `~/.local/bin`, nvm and other usual folders. You can set a path in Settings, section "Programs".
+- **OpenCode** (`opencode`), optional. It runs employees on other providers, for example the Z.AI Coding
+  Plan (`zai-coding-plan/glm-5.4`). Log in one time with `opencode auth login`.
 - **git.** A floor that is a git repository with a commit gets worktrees and merges. Without git,
   all employees work in the project folder.
 - **To build it:** a recent stable Rust (the code uses edition 2024; developed with Rust 1.99),

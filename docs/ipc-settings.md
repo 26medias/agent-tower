@@ -19,11 +19,15 @@ effect (snake_case command names, camelCase JSON fields, string errors).
 - **Claude:** a built-in list of the aliases `fable`, `opus`, `sonnet`, `haiku`, each with the
   efforts `low`, `medium`, `high`, `xhigh`, `max` (from `claude --help`). Claude Code has no local
   model file.
+- **OpenCode:** a built-in list of the models of the Z.AI Coding Plan, with IDs of the form
+  `provider/model` (for example `zai-coding-plan/glm-5.4`). The models have no efforts: OpenCode has
+  no effort flag. The operator adds the models of other providers as custom models.
 - **Image:** a built-in list: `gpt-image-2.6-sunburst`, `gpt-image-2.6-flare`.
 - **Custom models:** the operator can add a full model name one time in the settings panel. The app
   stores it in the app config file (`programs.toml`), table `[models]`, keys `claude`, `codex`,
-  `image` (arrays of strings). A custom model comes after the other models of its list. A custom
-  model of `claude` or `codex` has the efforts `low`, `medium`, `high`, `xhigh`, `max`.
+  `opencode`, `image` (arrays of strings). A custom model comes after the other models of its list. A custom
+  model of `claude` or `codex` has the efforts `low`, `medium`, `high`, `xhigh`, `max`. A custom
+  model of `opencode` or `image` has no efforts.
 - A model name is valid if it has 1 to 100 characters, each from `A-Z a-z 0-9 . _ : / [ ] -`, and
   the first character is not `-`. The Rust side refuses other names in `models_set_custom`, in
   `employee_save` (model), in `floor_defaults_set` (model) and in `settings_set` (image model).
@@ -43,6 +47,7 @@ interface ModelOption {
 interface ModelCatalog {
     claude: ModelOption[];
     codex: ModelOption[];
+    opencode: ModelOption[];       // no efforts
     image: ModelOption[];
     codexSource: "cache" | "builtin";
 }
@@ -64,7 +69,7 @@ interface FloorView {              // existing fields stay
 | Command | Arguments | Result | Notes |
 |---|---|---|---|
 | `models_get` | none | `ModelCatalog` | Reads the Codex file again on each call |
-| `models_set_custom` | `kind` (`claude`, `codex` or `image`), `models` (string[]) | `ModelCatalog` | Replaces the custom list of that kind. Removes duplicates and names that are already in the list |
+| `models_set_custom` | `kind` (`claude`, `codex`, `opencode` or `image`), `models` (string[]) | `ModelCatalog` | Replaces the custom list of that kind. Removes duplicates and names that are already in the list |
 | `floor_defaults_set` | `path`, `defaults` (`FloorDefaults`) | `FloorView` | Writes `[defaults]` of `floor.toml`. A null field goes out of the file. Keeps the other content. Sends `floor-changed` |
 
 `settings_get` and `settings_set` do not change.
@@ -85,7 +90,7 @@ effort gets no default effort from another CLI either (same condition).
        source is the config). The panel never shows the key.
     2. **Logo image model.** A select with the `image` list. A stored model that is not in the list
        shows as one more option.
-    3. **Models.** For Claude and for Codex: the list (label and ID), with where the Codex list
+    3. **Models.** For Claude, for Codex and for OpenCode: the list (label and ID), with where the Codex list
        comes from. A text field plus "add" adds a custom model; each custom model has "remove".
        The same for image models.
     4. **Floor defaults** (only when a floor is open): selects for CLI, model, effort, policy. Each

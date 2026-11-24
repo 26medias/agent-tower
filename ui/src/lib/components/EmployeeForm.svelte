@@ -12,7 +12,7 @@
     } from "$lib/models";
     import { modal } from "$lib/modal";
     import ActionError from "./ActionError.svelte";
-    import { POLICY_IDS, POLICY_INFO, defaultManager } from "$lib/policies";
+    import { OPENCODE_POLICY_HELP, POLICY_IDS, POLICY_INFO, defaultManager } from "$lib/policies";
     import { isValidSlug, slugify, uniqueSlug } from "$lib/slug";
     import { store } from "$lib/store.svelte";
     import type { CliKind, Employee, Policy } from "$lib/types";
@@ -44,7 +44,7 @@
     const list = $derived(listFor(store.models, cli));
     const fallbackModel = $derived(defaultModelFor(defaults, cli));
     const modelOptions = $derived(modelChoices(list, model));
-    const effortOptions = $derived(effortChoices(effortList(list, model, fallbackModel), effort));
+    const effortOptions = $derived(effortChoices(effortList(list, model, fallbackModel, cli), effort));
 
     onMount(() => {
         // The Codex file can change while the app runs: read the lists again.
@@ -54,14 +54,14 @@
     function changeCli(value: CliKind): void {
         cli = value;
         const next = defaultModelFor(defaults, value);
-        const fixed = afterCliChange(listFor(store.models, value), model, effort, next);
+        const fixed = afterCliChange(listFor(store.models, value), model, effort, next, value);
         model = fixed.model;
         effort = fixed.effort;
     }
 
     function changeModel(value: string): void {
         model = value;
-        effort = afterModelChange(list, value, effort, fallbackModel);
+        effort = afterModelChange(list, value, effort, fallbackModel, cli);
     }
 
     // What blocks the button, as text. The operator reads it next to the button and under the field.
@@ -153,6 +153,7 @@
                 <select name="cli" value={cli} onchange={(e) => changeCli(e.currentTarget.value as CliKind)}>
                     <option value="claude">claude</option>
                     <option value="codex">codex</option>
+                    <option value="opencode">OpenCode</option>
                 </select>
             </label>
             <label>
@@ -166,6 +167,9 @@
         </div>
 
         <p class="help" data-testid="policy-help">{POLICY_INFO[policy].help}</p>
+        {#if cli === "opencode"}
+            <p class="help" data-testid="opencode-policy-help">{OPENCODE_POLICY_HELP[policy]}</p>
+        {/if}
 
         <div class="two">
             <label>

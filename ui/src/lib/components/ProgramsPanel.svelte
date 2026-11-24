@@ -3,8 +3,10 @@
     import ActionError from "./ActionError.svelte";
     import type { ProgramName } from "$lib/types";
 
-    const names: ProgramName[] = ["claude", "codex", "node"];
-    let drafts = $state<Record<ProgramName, string>>({ claude: "", codex: "", node: "" });
+    const names: ProgramName[] = ["claude", "codex", "node", "opencode"];
+    // The app works with no OpenCode. A missing OpenCode is not an error: only an OpenCode employee needs it.
+    const optional: ProgramName[] = ["opencode"];
+    let drafts = $state<Record<ProgramName, string>>({ claude: "", codex: "", node: "", opencode: "" });
 
     async function set(name: ProgramName): Promise<void> {
         if (drafts[name].trim() === "") return;
@@ -18,8 +20,13 @@
             <div class="row" data-program={name}>
                 <div class="head">
                     <span class="name">{name}</span>
-                    <span class="value" class:missing={!store.programs[name]} title={store.programs[name] ?? ""}>
-                        {store.programs[name] ?? "not found"}
+                    <span
+                        class="value"
+                        class:missing={!store.programs[name] && !optional.includes(name)}
+                        class:optional={!store.programs[name] && optional.includes(name)}
+                        title={store.programs[name] ?? ""}
+                    >
+                        {store.programs[name] ?? (optional.includes(name) ? "not found (optional)" : "not found")}
                     </span>
                 </div>
                 <form
@@ -122,6 +129,10 @@
 
     .value.missing {
         color: var(--danger);
+    }
+
+    .value.optional {
+        color: var(--dim);
     }
 
     form {

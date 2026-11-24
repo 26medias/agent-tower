@@ -127,6 +127,7 @@ pub(super) fn project_section(cwd: &Path, cli: CliKind) -> String {
     let cli = match cli {
         CliKind::Claude => "claude",
         CliKind::Codex => "codex",
+        CliKind::Opencode => "opencode",
     };
     let mut text = String::from("## The project now\n\n");
     text.push_str(

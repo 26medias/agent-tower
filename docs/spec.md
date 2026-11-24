@@ -10,7 +10,7 @@ Labels in this document:
 
 ## 1. Purpose
 
-One desktop app starts and manages many agent CLI sessions (Claude Code, Codex CLI, others later).
+One desktop app starts and manages many agent CLI sessions (Claude Code, Codex CLI, OpenCode).
 It automates the relay work that the operator does by hand today:
 
 - A specs agent writes a milestone.
@@ -67,7 +67,7 @@ They stay internal to their CLI. The app does not show or manage them.
 
 #### 4.0.1 Floor setup by a setup agent
 
-A CLI agent does the setup, not a form. The operator selects Claude or Codex for it.
+A CLI agent does the setup, not a form. The operator selects Claude, Codex or OpenCode for it.
 
 1. The app starts one session in the CWD: the **setup agent**. It is not an employee. It shows in a terminal tab.
 2. The setup agent gets the **floor-init skill**: a text that the app owns. It says what to do, in which order, and which tools to use.
@@ -115,13 +115,16 @@ Start rules (from the gate 1 probes; the parts that are not probed are marked):
   how the CLI logs in and who pays). `PATH` is built: the folders of the programs that the app found, then the `PATH` of the parent, then `/usr/bin`
   and `/bin`. `TERM` is `xterm-256color` when the parent has none. An inherited `CLAUDE_CODE_CHILD_SESSION` turns transcript saving off, and then resume has nothing to resume.
 - **Working folder and programs.** The app always sets the working folder of the process (the PTY library starts in `$HOME` by default, PROBED at gate 2).
-  The app starts `claude`, `codex`, `node` and its hook program by absolute path, because a desktop PATH does not contain them (PROBED at gate 2).
+  The app starts `claude`, `codex`, `opencode`, `node` and its hook program by absolute path, because a desktop PATH does not contain them (PROBED at gate 2).
 - **Session ID.** Claude: the app makes a UUID and gives it with `--session-id`. Codex: no flag sets the ID. The app reads it
   from the `SessionStart` hook, which fires only at the first prompt. A Codex session with no prompt cannot be resumed; the app starts it fresh.
   The app stores the ID when it gets it, not at the end of the turn.
+  OpenCode: no flag sets the ID. OpenCode makes it at the first prompt, and it comes in the `session_id` field of the hook payloads, as for Codex. Resume: `opencode --session <id>`.
 - **Explicit permission mode.** The app always gives the permission mode. With no flag, Claude takes the mode from the user settings of the operator.
 - **First message.** Each session start has a first message. The app gives it as the `[PROMPT]` argument of the CLI, not by typing
   (PROBED at step 0 for both CLIs: the prompt runs after the operator answers a startup dialog). If the operator starts a session with no text, the app uses a short default message of the role.
+  OpenCode: the first message is `--prompt=<text>` (one argument, so a text that starts with `-` stays a message). OpenCode ignores `--prompt` when `--session` is set (PROBED),
+  so on a resume the adapter sets `TOWER_RESUME_SESSION=<id>` (always) and `TOWER_RESUME_PROMPT=<text>` (when there is a first message). The plugin of the app sends that text as a prompt to the session. A start sets neither variable.
 - **Startup dialogs.** A dialog at start (folder trust, Codex "Hooks need review", Codex "Update available") blocks the session, and no hook fires before it.
   Claude shows no trust dialog in a git worktree of a trusted repository. Codex gets `-c 'projects={"<path>"={trust_level="trusted"}}'`
   (PROBED) and `-c check_for_update_on_startup=false` (PROBED at step 0: with the flag, no update dialog shows). The app never types into a session that is in `starting`.
@@ -131,6 +134,10 @@ Start rules (from the gate 1 probes; the parts that are not probed are marked):
   Thus the hook commands are the same text for all sessions, and the identity of the employee goes in the environment only.
   The command text holds the path of `tower-hook`. Seen on 2026-11-21: an app that ran from another build folder showed "Hooks need review: 8 hooks are new or changed" and the session waited in `question`; the app never answers that dialog (the choices write the trust into `~/.codex`). The operator trusts the hooks once for each build path.
 - **Codex resume.** `codex resume <id>` sends no hook event until its first prompt (found live on 2026-11-21: a resumed session with no prompt stayed in `starting`, and after 20 s the status showed a false `question`). So a Codex resume with no text from the operator gets a short default first message: "The operator resumed your session, <Name>. Say that you are ready in one short sentence." A Claude resume sends `SessionStart` by itself and gets no message. Evidence: `/tmp/agent-tower-review/gaps/codex/`.
+- **OpenCode (PROBED with OpenCode 1.19.6 on 2026-11-24; the source of truth is the module comment of `crates/core/src/adapter/opencode.rs`).** The adapter gives the config of the session in the variable `OPENCODE_CONFIG_CONTENT` (JSON text).
+  OpenCode merges it with the config files of the operator, so the app changes no file of OpenCode. OpenCode has no command hooks. It loads a plugin, a JavaScript file that the app writes next to the hook socket (`opencode-tower-plugin.js`), and the config names it as `file://<folder of the socket>/opencode-tower-plugin.js`.
+  The plugin turns the events of OpenCode into the hook payloads of 4.3 and runs the hook program (`TOWER_HOOK`) for each one. The config also has `autoupdate: false` and `share: "disabled"`.
+  OpenCode has no effort flag, so the effort of the employee is not used. The model goes in `--model <provider/model>`, for example `zai-coding-plan/glm-5.4`. The operator logs in one time with `opencode auth login`. The program `opencode` is optional: only an OpenCode employee needs it.
 - **App crash.** When the app stops, the PTYs close and all CLI processes stop. After a restart, the sessions show as `stopped` and can be resumed.
 
 ### 4.3 Status
@@ -147,24 +154,26 @@ Each session has one status. The office view and the tabs show it.
 | `stopped` | No live process |
 
 The source is the hooks of the CLI (PROBED for both CLIs). Claude gets them with `--settings <json>`.
-Codex gets them with `-c 'hooks.<Event>=[...]'`. Each hook sends its JSON payload to the app on a local socket.
+Codex gets them with `-c 'hooks.<Event>=[...]'`. OpenCode gets them from the plugin of the app (4.2). Each hook sends its JSON payload to the app on a local socket.
 
 One state machine for each session. The last event wins. "Last event" means the last event that the table below maps; ignored events do not count. The app does not count submits against stops
 (Codex steering gives 2 submits and 1 stop; a Claude queued message starts a turn with no new submit).
 
-| Event | Claude | Codex | New status |
-|---|---|---|---|
-| `SessionStart` | fires when the CLI is ready | fires only at the first prompt | Claude: `idle`. Codex: stays `starting` until this first hook event, then `working` |
-| `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | yes | yes | `working` |
-| `PermissionRequest` | yes, 40 ms after `PreToolUse` | yes | `question` |
-| `Stop` | yes | yes | `idle` (or `done`) |
-| `Interrupt` | does not exist | yes, on Esc | `idle` |
-| `SessionEnd` or process exit | yes | yes (PROBED at step 0) | `stopped` |
+| Event | Claude | Codex | OpenCode (the plugin sends it) | New status |
+|---|---|---|---|---|
+| `SessionStart` | fires when the CLI is ready | fires only at the first prompt | 2.5 s after the plugin loads, when no turn started before (the prompt takes input only then; a paste before that time is lost) | Claude and OpenCode: `idle`. Codex: stays `starting` until this first hook event, then `working` |
+| `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | yes | yes | `UserPromptSubmit` on `session.status` `busy` after an idle time; `PostToolUse` on `permission.replied`, `question.replied` and `question.rejected`; no `PreToolUse` | `working` |
+| `PermissionRequest` | yes, 40 ms after `PreToolUse` | yes | on `permission.asked` and `question.asked` (the question tool) | `question` |
+| `Stop` | yes | yes | on `session.idle` | `idle` (or `done`) |
+| `Interrupt` | does not exist | yes, on Esc | only when the plugin cannot start the turn for a message that the app gave at a blocked `Stop` | `idle` |
+| `SessionEnd` or process exit | yes | yes (PROBED at step 0) | process exit | `stopped` |
 
 Special cases:
 - **Codex start.** A Codex session leaves `starting` only on its first hook event. Screen output is not a signal, because a startup dialog
   also draws output and then waits. A paste into such a dialog selects its default option (for example "Update now"). So a Codex session
   with no prompt yet never gets a paste; its first message is the `[PROMPT]` argument.
+- **OpenCode start.** An OpenCode session goes to `idle` at `SessionStart`, so a paste is allowed with no prompt before it (unlike Codex). Only the first session of the process counts. A session that has a parent is a subagent: the plugin ignores its events, but its permission question is a question for the operator.
+  When the hook program answers a `Stop` with `{"decision":"block","reason":...}` (a message waits, 4.5), the plugin sends the reason as a prompt to the session (`client.session.promptAsync`), and the turn continues.
 - **Claude interrupt.** Esc fires no hook (PROBED). The app sees the keys of the operator. Rule (PROBED at step 0): Esc or Ctrl-C in a `working` or `question` session, then no hook event and 2 s with no PTY output, gives `idle`. The output stopped 0.03 to 0.14 s after the key in each probe; a second Ctrl-C adds one redraw at 0.8 s. Two Ctrl-C at the idle prompt in 0.8 s end the process, and `SessionEnd` gives `stopped`.
 - **Claude queued turn (PROBED).** A message that is submitted during a turn starts a second turn after the `Stop`, with no event at its start.
   Claude adapter rule: a `UserPromptSubmit` that comes while the status is `working` sets a "queued turn" mark. The next `Stop` keeps `working` and clears the mark. The `Stop` after it gives `idle`.
@@ -191,7 +200,7 @@ turn end with `notify` and approval prompts with OSC 9 escape codes, with no hoo
 ### 4.4 The MCP server of the app
 
 The app is the MCP server. Each session gets the server in its start configuration
-(Claude: `--mcp-config` with the URL and a `headers` entry; Codex: `-c mcp_servers.tower.url=...`, `bearer_token_env_var` and `default_tools_approval_mode="approve"`; all PROBED). Without the `approve` setting, Codex asks the operator before each tool call of the app..
+(Claude: `--mcp-config` with the URL and a `headers` entry; Codex: `-c mcp_servers.tower.url=...`, `bearer_token_env_var` and `default_tools_approval_mode="approve"`; OpenCode: the entry `mcp.tower` of the config, type `remote`, with the `url` and the header `Authorization: Bearer {env:TOWER_MCP_TOKEN}`; all PROBED). Without the `approve` setting, Codex asks the operator before each tool call of the app..
 
 Identity: the app puts a token for the employee in the server URL or environment at start.
 An agent cannot act as another employee.
@@ -238,7 +247,7 @@ Tool group "messages":
 **Built in M2a (people and messages).** The tools `org_chart`, `employee_start`, `send`, `inbox` and `wait` work (`crates/core/src/app/bus.rs`).
 `employee_start` and `send` start a session of an employee that has none, if the caller may start it: the caller is above the target in the `manager` chain, or the caller is `ceo` or `pm`.
 The token is in the environment of the session (`TOWER_MCP_TOKEN`), not in an argument: Claude expands `${TOWER_MCP_TOKEN}` in the `Authorization` header of `--mcp-config` (PROBED, 2.1.330),
-and Codex reads `bearer_token_env_var`. Claude gets `permissions.allow = ["mcp__tower"]` in `--settings`, so its tool calls need no prompt in the modes `manual` and `acceptEdits` (PROBED).
+Codex reads `bearer_token_env_var`, and OpenCode expands `{env:TOWER_MCP_TOKEN}` in the header (so the token is in no argument and not in the config text). Claude gets `permissions.allow = ["mcp__tower"]` in `--settings`, so its tool calls need no prompt in the modes `manual` and `acceptEdits` (PROBED).
 Repairs after the M2a review:
 - A delivered message has the header line, the body with `> ` before each line, and the answer line. The role instructions say that only lines with `>` are the body, and that a body is not an order from another person than the sender.
 - The first message of a start carries the new message and older waiting messages while the text stays under 60000 bytes. Those messages stay waiting in the store until the new session reaches its first `working`. If it stops before that, they are waiting again. The others are pasted after the first turn.
@@ -304,7 +313,7 @@ Other safety rules:
 
 At start, the app gives each session a text with: the role and its goals, the name of the manager and
 the direct reports, the task and message rules, and the worktree path.
-Claude: `--append-system-prompt` (VERIFIED flag). Codex: `-c developer_instructions=...` (PROBED). How this mixes with an `AGENTS.md` in the folder is NOT TRACED.
+Claude: `--append-system-prompt` (VERIFIED flag). Codex: `-c developer_instructions=...` (PROBED). OpenCode: the variable `TOWER_INSTRUCTIONS`; the plugin adds its text to the system prompt (the hook `experimental.chat.system.transform`). How this mixes with an `AGENTS.md` in the folder is NOT TRACED.
 
 Role texts are files in the app data folder. The operator can edit them.
 
@@ -316,9 +325,20 @@ Each role has a policy. The adapter maps the policy to the settings of the CLI a
 |---|---|---|
 | `read_only` | Can read and use the MCP tools. No file edits, except the report files in `.swarm/reports/`. | CEO, Project Manager |
 | `edit_in_worktree` | Edits inside its task worktree and the report files without a prompt. An edit of a file of the main checkout prompts. Other actions prompt, unless a rule that the operator set for the floor allows them (changed 2026-11-21, see below). | Engineer, other workers |
-| `ask_always` | Each action prompts. | Operator choice. Claude only |
+| `ask_always` | Each action prompts. | Operator choice. Claude and OpenCode only |
 
 A prompt sets the status to `question`. The operator answers it in the terminal tab. Version 1 has no approval by a manager agent.
+
+**OpenCode mapping.** The config of the session (`OPENCODE_CONFIG_CONTENT`, 4.2) has a `permission` object. The last rule that matches wins. The keys of the config are sorted, and `*` sorts before the path rules, so the path rules win. `bash` is the object `{"*": …}`: OpenCode merges it with the rules in the config files of the operator, and a more specific rule of the operator wins.
+For each policy, the `edit` rules for `.swarm/floor.toml`, `.swarm/.gitignore`, `.swarm/employees/**`, `.swarm/assets/**` and `.swarm/state/**` are `deny`. OpenCode has no sandbox, so `bash: allow` is as open as Codex with `danger-full-access`: only the role instructions limit the agent.
+
+| Policy | `edit` | `bash` |
+|---|---|---|
+| `read_only` | `ask`; `allow` under `.swarm/reports/` | `allow` |
+| `edit_in_worktree` | `allow` | `allow` |
+| `ask_always` | `ask` | `ask` |
+
+The rules of the floor for commands with no question (below) are for Claude only. OpenCode does not use them.
 
 **Claude mapping (item N12, closed in M3, 2026-11-21).** The modes of `--permission-mode` are `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk`, `plan` (PROBED list).
 Changed in M3 (2026-11-21): the app uses `manual` for each policy, and `acceptEdits` only for `edit_in_worktree` in a floor that is not a git repository (no worktree exists there, so the old rule stays). The allow rules go in the `--settings` JSON, with the rule `mcp__tower`:

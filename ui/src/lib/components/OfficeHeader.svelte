@@ -18,7 +18,7 @@
     const liveSetup = $derived(store.sessionOfEmployee(SETUP_SLUG));
     const setupId = $derived(store.isLive(liveSetup) ? (liveSetup?.sessionId ?? null) : (view?.setupSessionId ?? null));
     const setupRunning = $derived(setupId !== null);
-    // True from the click on "claude" or "codex" until the command returns (see store.launch).
+    // True from the click on a CLI button ("claude", "codex" or "OpenCode") until the command returns (see store.launch).
     const setupBusy = $derived(store.isBusy(SETUP_SLUG));
     const needsSetup = $derived(view !== null && !view.description && !setupRunning);
 
@@ -167,6 +167,7 @@
                 <span class="ask">Run the setup agent with</span>
                 <button type="button" class="cli-claude" class:primary={(defaultCli ?? "claude") === "claude"} disabled={store.gone} title={store.goneTitle()} onclick={() => runSetup("claude")}>claude</button>
                 <button type="button" class="cli-codex" class:primary={defaultCli === "codex"} disabled={store.gone} title={store.goneTitle()} onclick={() => runSetup("codex")}>codex</button>
+                <button type="button" class="cli-opencode" class:primary={defaultCli === "opencode"} disabled={store.gone} title={store.goneTitle()} onclick={() => runSetup("opencode")}>OpenCode</button>
                 <button type="button" class="ghost" onclick={() => (askCli = false)}>cancel</button>
             </div>
         {:else if resume.visible}
@@ -189,7 +190,7 @@
                 class="setup main"
                 class:primary={needsSetup}
                 disabled={store.gone}
-                title={store.goneTitle(defaultCli ? `Starts the setup agent with ${defaultCli}, the CLI that the floor defaults name.` : "Choose claude or codex, then the setup agent reads the project and proposes a team.")}
+                title={store.goneTitle(defaultCli ? `Starts the setup agent with ${defaultCli}, the CLI that the floor defaults name.` : "Choose a CLI (claude, codex or OpenCode), then the setup agent reads the project and proposes a team.")}
                 onclick={clickSetup}
             >
                 Run the setup agent
@@ -216,7 +217,7 @@
                             role="menuitem"
                             class="setup"
                             disabled={store.gone}
-                            title={store.goneTitle(defaultCli ? `Starts the setup agent with ${defaultCli}, the CLI that the floor defaults name.` : "Choose claude or codex, then the setup agent reads the project and proposes a team.")}
+                            title={store.goneTitle(defaultCli ? `Starts the setup agent with ${defaultCli}, the CLI that the floor defaults name.` : "Choose a CLI (claude, codex or OpenCode), then the setup agent reads the project and proposes a team.")}
                             onclick={() => {
                                 moreOpen = false;
                                 clickSetup();
@@ -227,7 +228,7 @@
                     {/if}
                     {#if defaultCli && !setupRunning && !setupBusy}
                         <button type="button" role="menuitem" class="other-cli" disabled={store.gone} title={store.goneTitle()} onclick={() => { moreOpen = false; askCli = true; }}>
-                            Run it with the other CLI
+                            Run it with another CLI
                         </button>
                     {/if}
                     <button

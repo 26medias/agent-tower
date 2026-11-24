@@ -81,7 +81,10 @@ mod tests {
     fn a_variable_of_the_operator_keeps_its_value() {
         assert_eq!(
             names(&[("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "0")]),
-            ["WEBKIT_DISABLE_COMPOSITING_MODE", "WEBKIT_DISABLE_DMABUF_RENDERER"]
+            [
+                "WEBKIT_DISABLE_COMPOSITING_MODE",
+                "WEBKIT_DISABLE_DMABUF_RENDERER"
+            ]
         );
     }
 

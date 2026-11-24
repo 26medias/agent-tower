@@ -24,7 +24,7 @@
 
     const list = $derived(cli === "" ? [] : listFor(store.models, cli));
     const modelOptions = $derived(modelChoices(list, model));
-    const effortOptions = $derived(effortChoices(effortList(list, model, null), effort));
+    const effortOptions = $derived(effortChoices(effortList(list, model, null, cli === "" ? undefined : cli), effort));
 
     const wanted = $derived<FloorDefaults>({
         cli: cli === "" ? null : cli,
@@ -42,21 +42,21 @@
     );
 
     function changeCli(value: string): void {
-        const next: CliKind | "" = value === "claude" || value === "codex" ? value : "";
+        const next: CliKind | "" = value === "claude" || value === "codex" || value === "opencode" ? value : "";
         cli = next;
         if (next === "") {
             model = "";
             effort = "";
             return;
         }
-        const fixed = afterCliChange(listFor(store.models, next), model, effort, null);
+        const fixed = afterCliChange(listFor(store.models, next), model, effort, null, next);
         model = fixed.model;
         effort = fixed.effort;
     }
 
     function changeModel(value: string): void {
         model = value;
-        effort = afterModelChange(list, value, effort, null);
+        effort = afterModelChange(list, value, effort, null, cli === "" ? undefined : cli);
     }
 
     async function save(): Promise<void> {
@@ -87,6 +87,7 @@
                 <option value="">(not set)</option>
                 <option value="claude">claude</option>
                 <option value="codex">codex</option>
+                <option value="opencode">OpenCode</option>
             </select>
         </label>
         <label>

@@ -148,7 +148,7 @@ fn run_turns(kind: CliKind, plan_start: SpawnPlan, ctx: &StartContext) {
     let (start, submit, stop) = first;
     let cli_session_id = match kind {
         CliKind::Claude => plan_cli_id(&start.event),
-        CliKind::Codex => {
+        CliKind::Codex | CliKind::Opencode => {
             cli_session_id_from_event(&start.event).expect("session_id in the first event")
         }
     };
@@ -194,6 +194,7 @@ fn run_turns(kind: CliKind, plan_start: SpawnPlan, ctx: &StartContext) {
     let plan = match kind {
         CliKind::Claude => ClaudeAdapter.resume(&resume_ctx, &turn.cli_session_id),
         CliKind::Codex => CodexAdapter.resume(&resume_ctx, &turn.cli_session_id),
+        CliKind::Opencode => unreachable!("this test runs claude and codex"),
     }
     .expect("resume plan");
     assert_eq!(

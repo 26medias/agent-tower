@@ -53,7 +53,8 @@ mod tasks;
 mod tools;
 
 use crate::adapter::{
-    ClaudeAdapter, CliAdapter, CodexAdapter, McpAccess, Programs as AdapterPrograms, StartContext,
+    ClaudeAdapter, CliAdapter, CodexAdapter, McpAccess, OPENCODE_PLUGIN_SOURCE, OpencodeAdapter,
+    Programs as AdapterPrograms, StartContext, opencode_plugin_path,
 };
 use crate::env::build_env;
 use crate::env::{EnvMap, current_env};
@@ -326,13 +327,15 @@ pub struct ProgramsView {
     pub claude: Option<PathBuf>,
     pub codex: Option<PathBuf>,
     pub node: Option<PathBuf>,
+    /// OpenCode is optional: only an OpenCode employee needs it.
+    pub opencode: Option<PathBuf>,
     pub hook: Option<PathBuf>,
     /// The program `rtk` (Rust Token Killer), found like the others. It is optional: the app
     /// needs it for nothing. The UI uses it to show examples that fit this machine.
     pub rtk: Option<PathBuf>,
-    /// The override of the operator for each program, in the order `claude`, `codex`, `node`.
-    /// `None`: no override (the app searches).
-    pub overrides: [Option<PathBuf>; 3],
+    /// The override of the operator for each program, in the order `claude`, `codex`, `node`,
+    /// `opencode`. `None`: no override (the app searches).
+    pub overrides: [Option<PathBuf>; 4],
 }
 
 /// Receives the changes. See the module text for the rules.
@@ -394,6 +397,7 @@ pub fn real_adapters() -> AdapterFactory {
     Arc::new(|kind| match kind {
         CliKind::Claude => Box::new(ClaudeAdapter),
         CliKind::Codex => Box::new(CodexAdapter),
+        CliKind::Opencode => Box::new(OpencodeAdapter),
     })
 }
 
@@ -1685,6 +1689,18 @@ impl TowerCore {
 
         let programs = self.programs_for(employee.cli)?;
         let hook_program = self.hook_program()?;
+        if employee.cli == CliKind::Opencode {
+            // OpenCode loads the plugin of the app from this file (`adapter/opencode.rs`).
+            let plugin = opencode_plugin_path(&self.socket);
+            if fs::read_to_string(&plugin).ok().as_deref() != Some(OPENCODE_PLUGIN_SOURCE) {
+                // A new file and a rename: a session that starts at the same time never reads
+                // a part of the file.
+                let part = plugin.with_extension(format!("js.{}", Uuid::new_v4()));
+                fs::write(&part, OPENCODE_PLUGIN_SOURCE)
+                    .and_then(|()| fs::rename(&part, &plugin))
+                    .map_err(|e| io_message("cannot write the OpenCode plugin", e))?;
+            }
+        }
         let id = Uuid::new_v4().to_string();
         let log_path = floor.log_path(&id);
         // The token of this session. It leaves the map when the session ends (`status_hook`).
@@ -1783,7 +1799,8 @@ impl TowerCore {
         if setup_cli.is_some() {
             logo_run::remember_setup_prompt(&floor);
         }
-        let learn_id = employee.cli == CliKind::Codex && plan.cli_session_id.is_none();
+        // Codex and OpenCode make the ID at the first prompt. It comes in a hook event.
+        let learn_id = employee.cli != CliKind::Claude && plan.cli_session_id.is_none();
         let live = Live::new(LiveParts {
             id: id.clone(),
             path: floor.path.clone(),
@@ -2022,12 +2039,13 @@ impl TowerCore {
     /// The resolved programs. It resolves what is not yet cached; this can take some seconds
     /// the first time (a login shell).
     pub fn programs_get(&self) -> ProgramsView {
-        let (claude, codex, node, rtk, overrides) = {
+        let (claude, codex, node, opencode, rtk, overrides) = {
             let mut book = locked(&self.programs);
             (
                 book.resolve("claude").ok(),
                 book.resolve("codex").ok(),
                 book.resolve("node").ok(),
+                book.resolve("opencode").ok(),
                 book.resolve("rtk").ok(),
                 tools::PROGRAM_NAMES.map(|name| book.override_of(name)),
             )
@@ -2036,6 +2054,7 @@ impl TowerCore {
             claude,
             codex,
             node,
+            opencode,
             hook: self.hook_program().ok(),
             rtk,
             overrides,
@@ -2055,7 +2074,7 @@ impl TowerCore {
     pub fn program_test_within(&self, name: &str, timeout: Duration) -> Result<ProgramTest> {
         if !tools::PROGRAM_NAMES.contains(&name) {
             return Err(other(format!(
-                "unknown program \"{name}\" (use claude, codex or node)"
+                "unknown program \"{name}\" (use claude, codex, node or opencode)"
             )));
         }
         let (found, dirs) = {
@@ -2091,6 +2110,7 @@ impl TowerCore {
         let own = match kind {
             CliKind::Claude => "claude",
             CliKind::Codex => "codex",
+            CliKind::Opencode => "opencode",
         };
         let wanted = book.resolve(own).map_err(TowerError::Other)?;
         // The adapter wants both paths (for the PATH of the session). A CLI that is not
@@ -2106,10 +2126,12 @@ impl TowerCore {
             book.resolve("codex").unwrap_or_else(|_| wanted.clone())
         };
         let node = book.resolve("node").ok();
+        let opencode = (kind == CliKind::Opencode).then(|| wanted.clone());
         Ok(AdapterPrograms {
             claude,
             codex,
             node,
+            opencode,
         })
     }
 

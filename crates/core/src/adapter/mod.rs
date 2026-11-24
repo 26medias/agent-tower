@@ -16,6 +16,7 @@
 
 mod claude;
 mod codex;
+mod opencode;
 
 use crate::env::{EnvError, EnvMap, build_env};
 use crate::model::{CliKind, Employee};
@@ -26,6 +27,9 @@ use std::path::{Path, PathBuf};
 pub use claude::session_permission_mode as claude_session_permission_mode;
 pub use claude::{ClaudeAdapter, permission_mode as claude_permission_mode};
 pub use codex::{CodexAdapter, cli_session_id_from_event};
+pub use opencode::{
+    OpencodeAdapter, PLUGIN_SOURCE as OPENCODE_PLUGIN_SOURCE, plugin_path as opencode_plugin_path,
+};
 
 pub type Result<T> = std::result::Result<T, AdapterError>;
 
@@ -44,6 +48,9 @@ pub enum AdapterError {
     /// A text with a NUL byte cannot be an argument.
     #[error("{what} has a NUL byte")]
     NulByte { what: &'static str },
+    /// An OpenCode session with no path of `opencode`.
+    #[error("the program opencode is not found")]
+    NoOpencode,
     /// The app session ID is empty.
     #[error("the app session ID is empty")]
     EmptySessionId,
@@ -61,6 +68,8 @@ pub struct Programs {
     pub codex: PathBuf,
     /// `codex` is a script that needs `node` on the PATH.
     pub node: Option<PathBuf>,
+    /// `None` when OpenCode is not installed. Only an OpenCode session needs it.
+    pub opencode: Option<PathBuf>,
 }
 
 /// The name of the MCP server of the app, in the configuration of each CLI. The tools show as
@@ -157,6 +166,7 @@ pub fn adapter_for(kind: CliKind) -> &'static dyn CliAdapter {
     match kind {
         CliKind::Claude => &ClaudeAdapter,
         CliKind::Codex => &CodexAdapter,
+        CliKind::Opencode => &OpencodeAdapter,
     }
 }
 
@@ -252,6 +262,16 @@ pub(crate) fn toml_string(text: &str) -> String {
 
 /// The checks and the environment that both adapters share, then the spec.
 fn make_spec(ctx: &StartContext, program: &Path, args: Vec<OsString>) -> Result<SpawnSpec> {
+    make_spec_with(ctx, program, args, Vec::new())
+}
+
+/// `make_spec` with more variables for the environment of the session.
+fn make_spec_with(
+    ctx: &StartContext,
+    program: &Path,
+    args: Vec<OsString>,
+    more_env: Vec<(OsString, OsString)>,
+) -> Result<SpawnSpec> {
     require_absolute("the program", program)?;
     require_absolute("the working folder", &ctx.cwd)?;
     require_absolute("the socket path", &ctx.socket)?;
@@ -264,6 +284,7 @@ fn make_spec(ctx: &StartContext, program: &Path, args: Vec<OsString>) -> Result<
         Some(&ctx.programs.claude),
         Some(&ctx.programs.codex),
         ctx.programs.node.as_ref(),
+        ctx.programs.opencode.as_ref(),
     ];
     for tool in tools.into_iter().flatten() {
         if let Some(dir) = tool.parent() {
@@ -285,6 +306,7 @@ fn make_spec(ctx: &StartContext, program: &Path, args: Vec<OsString>) -> Result<
         check_no_nul("the MCP token", &mcp.token)?;
         extra.push((OsString::from(MCP_TOKEN_ENV), OsString::from(&mcp.token)));
     }
+    extra.extend(more_env);
     let env = build_env(&ctx.parent_env, &extra, &path_dirs)?;
     Ok(SpawnSpec {
         program: program.to_path_buf(),

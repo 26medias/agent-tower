@@ -7,6 +7,7 @@ import { STANDARD_EFFORTS, isValidEffort, isValidModelName } from "./models";
 import { ALLOW_RULES_MAX, checkAllowRule, ruleWarning } from "./permissions";
 import type {
     AttachResult,
+    CliKind,
     Employee,
     FloorDefaults,
     FloorEntry,
@@ -251,14 +252,14 @@ function makeLogo(letter: string, hue: number): string {
     return canvas.toDataURL("image/png").replace(/^data:image\/png;base64,/, "");
 }
 
-function employee(slug: string, name: string, role: string, manager: string | null, cli: "claude" | "codex"): Employee {
+function employee(slug: string, name: string, role: string, manager: string | null, cli: CliKind): Employee {
     return {
         slug,
         name,
         role,
         manager,
         cli,
-        model: cli === "claude" ? "haiku" : "gpt-6-luna",
+        model: cli === "claude" ? "haiku" : cli === "codex" ? "gpt-6-luna" : "zai-coding-plan/glm-5.4",
         effort: null,
         policy: "read_only",
         roleText: `You are ${name}, the ${role}.`,
@@ -283,6 +284,16 @@ const CODEX_MODELS = [
     modelOption("gpt-6-astra", "GPT-6-Astra", [...STANDARD_EFFORTS, "ultra"], "medium"),
     modelOption("gpt-6-luna", "GPT-6-Luna", STANDARD_EFFORTS, "medium"),
     modelOption("gpt-5.6-luna", "GPT-5.6-Luna", STANDARD_EFFORTS, "medium"),
+];
+/** The same list as `builtin_opencode()` in `crates/core/src/app/models.rs`. OpenCode has no efforts. */
+const OPENCODE_MODELS = [
+    modelOption("zai-coding-plan/glm-5.4", "GLM-5.4 (Z.AI Coding Plan)", [], null),
+    modelOption("zai-coding-plan/glm-5.3", "GLM-5.3 (Z.AI Coding Plan)", [], null),
+    modelOption("zai-coding-plan/glm-5.3-highspeed", "GLM-5.3 Highspeed (Z.AI Coding Plan)", [], null),
+    modelOption("zai-coding-plan/glm-5.3-flash", "GLM-5.3 Flash (Z.AI Coding Plan)", [], null),
+    modelOption("zai-coding-plan/glm-5.2", "GLM-5.2 (Z.AI Coding Plan)", [], null),
+    modelOption("zai-coding-plan/glm-5-turbo", "GLM-5 Turbo (Z.AI Coding Plan)", [], null),
+    modelOption("zai-coding-plan/glm-4.7", "GLM-4.7 (Z.AI Coding Plan)", [], null),
 ];
 const IMAGE_MODELS = [
     modelOption("gpt-image-2.6-sunburst", "gpt-image-2.6-sunburst", [], null),
@@ -315,13 +326,23 @@ export function createMockBackend(): Backend {
     const sessions = new Map<string, MockSession>();
     const listeners = new Map<string, Set<(payload: unknown) => void>>();
     // What the app finds when there is no override (the "reset" button goes back to this).
-    const FOUND: Record<ProgramName, string | null> = { claude: "/usr/local/bin/claude", codex: null, node: "/usr/bin/node" };
-    const VERSIONS: Record<ProgramName, string> = { claude: "2.1.330 (Claude Code)", codex: "codex-cli 0.9.1", node: "v24.10.0" };
+    const FOUND: Record<ProgramName, string | null> = {
+        claude: "/usr/local/bin/claude",
+        codex: null,
+        node: "/usr/bin/node",
+        opencode: "/usr/local/bin/opencode",
+    };
+    const VERSIONS: Record<ProgramName, string> = {
+        claude: "2.1.330 (Claude Code)",
+        codex: "codex-cli 0.9.1",
+        node: "v24.10.0",
+        opencode: "1.19.6",
+    };
     const programs: Programs = {
         ...FOUND,
         hook: "/opt/agent-tower/bin/tower-hook",
         rtk: null,
-        overrides: { claude: null, codex: null, node: null },
+        overrides: { claude: null, codex: null, node: null, opencode: null },
     };
     let counter = 0;
     // The ID of a request for the operator. It is unique in a run of the mock, over all floors (docs/ipc-final.md).
@@ -371,7 +392,7 @@ export function createMockBackend(): Backend {
         settings.codexSandbox = settings.codexSandboxEffective === "on";
     }
     // The custom models of the app config (`[models]`).
-    const custom: Record<ModelKind, string[]> = { claude: [], codex: [], image: [] };
+    const custom: Record<ModelKind, string[]> = { claude: [], codex: [], opencode: [], image: [] };
 
     function catalog(): ModelCatalog {
         const build = (base: ModelOption[], kind: ModelKind): ModelOption[] => {
@@ -381,7 +402,7 @@ export function createMockBackend(): Backend {
                 list.push({
                     id,
                     label: id,
-                    efforts: kind === "image" ? [] : [...STANDARD_EFFORTS],
+                    efforts: kind === "image" || kind === "opencode" ? [] : [...STANDARD_EFFORTS],
                     defaultEffort: null,
                     custom: true,
                 });
@@ -391,6 +412,7 @@ export function createMockBackend(): Backend {
         return {
             claude: build(CLAUDE_MODELS, "claude"),
             codex: build(CODEX_MODELS, "codex"),
+            opencode: build(OPENCODE_MODELS, "opencode"),
             image: build(IMAGE_MODELS, "image"),
             codexSource: "cache",
         };
@@ -836,7 +858,7 @@ export function createMockBackend(): Backend {
     /** The setup agent: prints a few lines, then adds one employee to the floor and ends its turn. */
     function startSetup(path: string, cli: string): SessionView {
         const floor = floorOf(path);
-        if (cli !== "claude" && cli !== "codex") throw `unknown cli ${cli}`;
+        if (cli !== "claude" && cli !== "codex" && cli !== "opencode") throw `unknown cli ${cli}`;
         const old = floor.sessions.find((x) => x.slug === SETUP_SLUG);
         if (old && old.status !== "stopped") throw "a setup session is already live for this floor";
         counter += 1;
@@ -1222,8 +1244,8 @@ export function createMockBackend(): Backend {
             }
             case "models_set_custom": {
                 const a = args<{ kind: string; models: string[] }>(raw, ["kind", "models"]);
-                if (a.kind !== "claude" && a.kind !== "codex" && a.kind !== "image") {
-                    throw `unknown model list ${JSON.stringify(a.kind)} (use claude, codex or image)`;
+                if (a.kind !== "claude" && a.kind !== "codex" && a.kind !== "opencode" && a.kind !== "image") {
+                    throw `unknown model list ${JSON.stringify(a.kind)} (use claude, codex, opencode or image)`;
                 }
                 const names = a.models.map((m) => m.trim());
                 for (const name of names) {
@@ -1254,7 +1276,7 @@ export function createMockBackend(): Backend {
             }
             case "programs_set": {
                 const { name, path } = args<{ name: ProgramName; path: string }>(raw, ["name", "path"]);
-                if (name !== "claude" && name !== "codex" && name !== "node") throw `unknown program ${name}`;
+                if (name !== "claude" && name !== "codex" && name !== "node" && name !== "opencode") throw `unknown program ${name}`;
                 if (path.trim() === "") {
                     // An empty path removes the override. The app searches again, and shows what it finds.
                     programs.overrides[name] = null;
@@ -1272,7 +1294,7 @@ export function createMockBackend(): Backend {
             }
             case "program_test": {
                 const { name } = args<{ name: ProgramName }>(raw, ["name"]);
-                if (name !== "claude" && name !== "codex" && name !== "node") throw `unknown program ${name}`;
+                if (name !== "claude" && name !== "codex" && name !== "node" && name !== "opencode") throw `unknown program ${name}`;
                 await sleep(config().programTestMs ?? 0);
                 const path = programs[name];
                 if (path === null) {

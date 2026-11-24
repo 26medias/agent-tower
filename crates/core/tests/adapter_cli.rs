@@ -169,6 +169,7 @@ fn both_clis_print_their_version_with_the_session_path() {
         let (plan, program) = match kind {
             CliKind::Claude => (ClaudeAdapter.start(&ctx), &ctx.programs.claude),
             CliKind::Codex => (CodexAdapter.start(&ctx), &ctx.programs.codex),
+            CliKind::Opencode => unreachable!("this test runs claude and codex"),
         };
         let plan = plan.expect("plan");
         let (ok, stdout, stderr) =

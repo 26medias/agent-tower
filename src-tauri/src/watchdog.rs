@@ -121,10 +121,14 @@ fn reload_when_terminated<R: Runtime>(app: &AppHandle<R>) {
     use webkit2gtk::WebViewExt;
     for window in app.webview_windows().into_values() {
         let result = window.with_webview(|webview| {
-            webview.inner().connect_web_process_terminated(|view, reason| {
-                eprintln!("agent-tower: the web process ended ({reason:?}). The page loads again.");
-                view.reload();
-            });
+            webview
+                .inner()
+                .connect_web_process_terminated(|view, reason| {
+                    eprintln!(
+                        "agent-tower: the web process ended ({reason:?}). The page loads again."
+                    );
+                    view.reload();
+                });
         });
         if let Err(error) = result {
             eprintln!("agent-tower: cannot watch the web process: {error}");

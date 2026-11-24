@@ -7,6 +7,7 @@ import {
     effortChoices,
     effortList,
     floorDefaultLabel,
+    hasEfforts,
     isValidEffort,
     isValidModelName,
     listFor,
@@ -27,6 +28,7 @@ const opt = (id: string, efforts: string[], label = id, custom = false): ModelOp
 const catalog: ModelCatalog = {
     claude: [opt("haiku", ["low", "medium"], "Haiku"), opt("opus", ["low", "max"], "Opus")],
     codex: [opt("gpt-a", ["low", "ultra"], "GPT A"), opt("gpt-b", ["medium"], "GPT B"), opt("mine", [...STANDARD_EFFORTS], "mine", true)],
+    opencode: [opt("zai-coding-plan/glm-5.4", [], "GLM-5.4"), opt("other/model", [], "other/model", true)],
     image: [],
     codexSource: "cache",
 };
@@ -55,7 +57,9 @@ describe("the list of a CLI", () => {
     it("is the list of that CLI, and empty before the catalog is loaded", () => {
         expect(listFor(catalog, "claude").map((m) => m.id)).toEqual(["haiku", "opus"]);
         expect(listFor(catalog, "codex").map((m) => m.id)).toEqual(["gpt-a", "gpt-b", "mine"]);
+        expect(listFor(catalog, "opencode").map((m) => m.id)).toEqual(["zai-coding-plan/glm-5.4", "other/model"]);
         expect(listFor(null, "codex")).toEqual([]);
+        expect(listFor(null, "opencode")).toEqual([]);
     });
 
     it("shows the label and the ID", () => {
@@ -167,5 +171,39 @@ describe("modelDisplay", () => {
             "CLI default",
         );
         expect(modelDisplay({ cli: "claude", model: null }, null)).toBe("CLI default");
+    });
+});
+
+describe("OpenCode", () => {
+    const list = listFor(catalog, "opencode");
+
+    it("takes the model IDs of the form provider/model", () => {
+        expect(isValidModelName("zai-coding-plan/glm-5.4")).toBe(true);
+    });
+
+    it("has no efforts, with a model, with no model, and with an unknown model", () => {
+        expect(hasEfforts("opencode")).toBe(false);
+        expect(hasEfforts("claude")).toBe(true);
+        expect(hasEfforts("codex")).toBe(true);
+        expect(effortList(list, "zai-coding-plan/glm-5.4", null, "opencode")).toEqual([]);
+        expect(effortList(list, "", null, "opencode")).toEqual([]);
+        expect(effortList(list, "not/listed", null, "opencode")).toEqual([]);
+        // Without the CLI, an empty choice gives the standard efforts (the rule of the other CLIs).
+        expect(effortList(list, "", null)).toEqual([...STANDARD_EFFORTS]);
+    });
+
+    it("drops an effort when the CLI changes to OpenCode, and keeps the model that is in its list", () => {
+        expect(afterCliChange(list, "haiku", "low", null, "opencode")).toEqual({ model: "", effort: "" });
+        expect(afterCliChange(list, "other/model", "high", null, "opencode")).toEqual({ model: "other/model", effort: "" });
+        expect(afterModelChange(list, "other/model", "high", null, "opencode")).toBe("");
+    });
+
+    it("shows the model of the floor defaults only for an OpenCode employee, or for any CLI", () => {
+        const defaults: FloorDefaults = { cli: "opencode", model: "zai-coding-plan/glm-5.4", effort: null, policy: null };
+        expect(defaultModelFor(defaults, "opencode")).toBe("zai-coding-plan/glm-5.4");
+        expect(defaultModelFor(defaults, "claude")).toBeNull();
+        expect(floorDefaultLabel(defaults, "opencode")).toBe("floor default (zai-coding-plan/glm-5.4)");
+        expect(modelDisplay({ cli: "opencode", model: null }, defaults)).toBe("zai-coding-plan/glm-5.4 (floor default)");
+        expect(modelDisplay({ cli: "opencode", model: null }, none)).toBe("CLI default");
     });
 });

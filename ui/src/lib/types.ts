@@ -3,7 +3,7 @@
 // Keep in step with those files.
 
 export type Status = "starting" | "working" | "idle" | "question" | "done" | "stopped";
-export type CliKind = "claude" | "codex";
+export type CliKind = "claude" | "codex" | "opencode";
 export type Policy = "read_only" | "edit_in_worktree" | "ask_always";
 
 export interface FloorEntry {
@@ -128,17 +128,21 @@ export interface ModelOption {
 export interface ModelCatalog {
     claude: ModelOption[];
     codex: ModelOption[];
+    /** The OpenCode models (`provider/model`). They have no efforts. */
+    opencode: ModelOption[];
     image: ModelOption[];
     codexSource: "cache" | "builtin";
 }
 
 /** The lists that take custom models. */
-export type ModelKind = "claude" | "codex" | "image";
+export type ModelKind = "claude" | "codex" | "opencode" | "image";
 
 export interface Programs {
     claude: string | null;
     codex: string | null;
     node: string | null;
+    /** The optional program `opencode`. Null when the app finds none. */
+    opencode: string | null;
     hook: string;
     /** The optional program `rtk`. Null when the app finds none. It has no override. */
     rtk: string | null;
@@ -301,7 +305,7 @@ export interface TaskDetail {
 }
 
 /** Names accepted by `programs_set`. */
-export type ProgramName = "claude" | "codex" | "node";
+export type ProgramName = "claude" | "codex" | "node" | "opencode";
 
 /** A session that the UI tracks, with the floor it belongs to. UI type, not part of the contract. */
 export interface TrackedSession extends SessionView {

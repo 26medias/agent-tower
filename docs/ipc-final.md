@@ -155,7 +155,7 @@ This is the wire between the hook program and the app. It is not a Tauri command
   turn with the reason. The program prints nothing in each other case: a closed connection, a
   bad answer (any other JSON, or a `reason` that is empty or not text), a time out, a dead
   socket. It always exits with code 0.
-- The app answers for the session of an employee, Claude or Codex (spec item N14 is closed: Codex
+- The app answers for the session of an employee, Claude, Codex or OpenCode (spec item N14 is closed: Codex
   acts on the text, PROBED on 2026-11-21). The setup session gets no answer (the connection closes
   at once).
 - The `reason` is the line `This is not an error. Messages from your team arrived while you
@@ -340,16 +340,17 @@ says why.
 ## `program_test` and the reset of a program path
 
 ```ts
-program_test(name: "claude" | "codex" | "node"): Promise<ProgramTestResult>
+program_test(name: "claude" | "codex" | "node" | "opencode"): Promise<ProgramTestResult>
 interface ProgramTestResult { ok: boolean; path: string | null; output: string }
 
 interface Programs { /* ... all the old fields ... */
-    overrides: { claude: string | null; codex: string | null; node: string | null }
+    opencode: string | null    // the optional program `opencode`; null when the app finds none
+    overrides: { claude: string | null; codex: string | null; node: string | null; opencode: string | null }
 }
 ```
 
 - `program_test` runs `<resolved path> --version`. It has no shell. It has the environment of a
-  session (`SessionEnv` and `build_env`, with the folders of `claude`, `codex` and `node` in
+  session (`SessionEnv` and `build_env`, with the folders of `claude`, `codex`, `node` and `opencode` in
   front of `PATH`), the home folder as its working folder, no stdin, and its own process group. A
   program that does not end in 10 s is killed with its group. It starts no model session.
 - `ok` is true when the program ended with exit code 0. `path` is the path that the app tried,
@@ -358,8 +359,8 @@ interface Programs { /* ... all the old fields ... */
   of stderr; with no text at all: `(no output)`), or the error text: `cannot run it: ...`, `exit
   code N: <first line of stderr>`, `ended by signal N`, `it did not end in 10 s`. It has at most
   200 characters and no control character (a terminal escape sequence is removed).
-- A name that is not one of the three is an error text (`unknown program "x" (use claude, codex
-  or node)`).
+- A name that is not one of the four is an error text (`unknown program "x" (use claude, codex,
+  node or opencode)`).
 - "Reset" is `programs_set(name, "")`. An empty path removes the override of that program from
   `programs.toml` and the app searches again. The result shows the path that the app finds
   (`null` if it finds none). `programs_set` trims the path, so a path of spaces resets too.
@@ -414,7 +415,7 @@ interface Programs { /* ... all the old fields ... */ rtk: string | null }
 `rtk` is the path of the optional program `rtk` (Rust Token Killer), or `null` when the app finds
 none. The app looks for it as for `claude` (the login shell, then the known folders). The app
 needs it for nothing. It has no override: `programs_set` and `program_test` still accept only
-`claude`, `codex` and `node`. The UI uses it to show the examples of the rules in Settings that
+`claude`, `codex`, `node` and `opencode`. The UI uses it to show the examples of the rules in Settings that
 fit this machine (`Bash(rtk cargo test:*)` when `rtk` is found).
 
 ## `Settings.homeDir`

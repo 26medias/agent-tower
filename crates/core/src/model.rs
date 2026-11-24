@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 pub enum CliKind {
     Claude,
     Codex,
+    /// OpenCode: the providers with no CLI of their own, for example the Z.AI Coding Plan.
+    Opencode,
 }
 
 /// What an employee may do without asking (spec 4.7).

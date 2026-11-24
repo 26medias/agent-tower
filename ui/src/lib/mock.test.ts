@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createMockBackend, type MockControl } from "./mock";
 import { settingsSetArgs } from "./ipc";
-import type { FloorView, ProgramTestResult, Programs, SandboxProbe, Settings } from "./types";
+import type { FloorView, ModelCatalog, ProgramTestResult, Programs, SandboxProbe, Settings } from "./types";
 
 const FLOOR = "/home/demo/tower";
 const control = () => (globalThis as unknown as { __towerMock: MockControl }).__towerMock;
@@ -308,6 +308,53 @@ describe("mock: settings switch, program test and reset", () => {
         const none = await b.invoke<Programs>("programs_set", { name: "codex", path: "  " });
         expect(none.codex).toBeNull();
         expect(none.overrides.codex).toBeNull();
+    });
+});
+
+describe("mock: OpenCode", () => {
+    it("has a found program with a version, an override slot and a reset", async () => {
+        const b = createMockBackend();
+        const got = await b.invoke<Programs>("programs_get");
+        expect(got.opencode).toBe("/usr/local/bin/opencode");
+        expect(got.overrides).toEqual({ claude: null, codex: null, node: null, opencode: null });
+        expect(await b.invoke<ProgramTestResult>("program_test", { name: "opencode" })).toEqual({
+            ok: true,
+            path: "/usr/local/bin/opencode",
+            output: "1.19.6",
+        });
+        const set = await b.invoke<Programs>("programs_set", { name: "opencode", path: "/my/opencode" });
+        expect(set.opencode).toBe("/my/opencode");
+        expect(set.overrides.opencode).toBe("/my/opencode");
+        const reset = await b.invoke<Programs>("programs_set", { name: "opencode", path: "" });
+        expect(reset.opencode).toBe("/usr/local/bin/opencode");
+        expect(reset.overrides.opencode).toBeNull();
+    });
+
+    it("gives the built-in OpenCode models with no efforts, and takes custom models", async () => {
+        const b = createMockBackend();
+        const catalog = await b.invoke<ModelCatalog>("models_get");
+        expect(catalog.opencode.map((m) => m.id)).toEqual([
+            "zai-coding-plan/glm-5.4",
+            "zai-coding-plan/glm-5.3",
+            "zai-coding-plan/glm-5.3-highspeed",
+            "zai-coding-plan/glm-5.3-flash",
+            "zai-coding-plan/glm-5.2",
+            "zai-coding-plan/glm-5-turbo",
+            "zai-coding-plan/glm-4.7",
+        ]);
+        expect(catalog.opencode.every((m) => m.efforts.length === 0 && !m.custom)).toBe(true);
+        const next = await b.invoke<ModelCatalog>("models_set_custom", { kind: "opencode", models: ["openrouter/x-1", "zai-coding-plan/glm-5.4"] });
+        const added = next.opencode.filter((m) => m.custom);
+        expect(added).toEqual([{ id: "openrouter/x-1", label: "openrouter/x-1", efforts: [], defaultEffort: null, custom: true }]);
+        expect(next.claude.some((m) => m.custom)).toBe(false);
+        expect(await rejected(b.invoke("models_set_custom", { kind: "other", models: [] }))).toMatch(/use claude, codex, opencode or image/);
+    });
+
+    it("starts the setup agent with opencode and refuses an unknown CLI", async () => {
+        const b = createMockBackend();
+        const start = (cli: string) => b.invoke("setup_start", { path: FLOOR, cli, rows: 24, cols: 80 });
+        expect(await rejected(start("gemini"))).toBe("unknown cli gemini");
+        expect(await rejected(start("opencode"))).toBe("");
     });
 });
 

@@ -200,6 +200,10 @@
         color: #7dbcff;
     }
 
+    .cli.opencode {
+        color: #c3a3ff;
+    }
+
     .actions {
         display: flex;
         flex-wrap: wrap;

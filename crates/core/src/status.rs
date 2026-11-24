@@ -413,10 +413,12 @@ impl Machine {
         let (mapped, status) = match &event.kind {
             HookKind::SessionStart => (
                 MappedEvent::SessionStart,
-                if claude {
-                    Status::Idle
-                } else {
+                // Claude and OpenCode send it when the prompt is ready. Codex sends it at the
+                // first prompt.
+                if self.cli == CliKind::Codex {
                     Status::Working
+                } else {
+                    Status::Idle
                 },
             ),
             HookKind::UserPromptSubmit => {
@@ -1648,6 +1650,25 @@ mod tests {
         assert!(!rig.machine.paste_allowed(), "question");
         assert_eq!(rig.hook(HookKind::Interrupt), Some(Status::Idle));
         assert!(rig.machine.paste_allowed());
+    }
+
+    #[test]
+    fn opencode_goes_idle_at_session_start_and_follows_its_events() {
+        let mut rig = Rig::new(CliKind::Opencode);
+        assert_eq!(rig.status(), Status::Starting);
+        assert!(!rig.machine.paste_allowed(), "starting");
+        assert_eq!(rig.hook(HookKind::SessionStart), Some(Status::Idle));
+        // Unlike Codex, no prompt is needed before the first paste.
+        assert!(rig.machine.paste_allowed(), "idle after SessionStart");
+        assert_eq!(rig.hook(HookKind::UserPromptSubmit), Some(Status::Working));
+        assert!(!rig.machine.paste_allowed(), "working");
+        assert_eq!(
+            rig.hook(HookKind::PermissionRequest),
+            Some(Status::Question)
+        );
+        assert_eq!(rig.hook(HookKind::PostToolUse), Some(Status::Working));
+        assert_eq!(rig.hook(HookKind::Stop), Some(Status::Idle));
+        assert!(rig.machine.paste_allowed(), "idle after Stop");
     }
 
     #[test]

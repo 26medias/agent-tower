@@ -60,7 +60,7 @@ that slug, the same as for an employee.
 |---|---|---|---|
 | `floor_logo` | `path` | `string` or null | Base64 of `logo.png`, null when there is no file |
 | `logo_generate` | `path`, `prompt` (string or null) | none | Returns immediately. If `prompt` is not null, the app first writes it to `[brand] logo_prompt`. Uses `logo_prompt`; if there is none, uses the floor name. Sets `logoBusy`, sends `floor-changed`, runs in the background, then clears `logoBusy`, sets or clears `logoError`, and sends `floor-changed` again. Error text starts with `NO_KEY:` when no OpenAI key is known, and with `BUSY:` when a generation already runs for this floor |
-| `setup_start` | `path`, `cli` (`claude` or `codex`), `rows`, `cols` | `SessionView` | Starts a fresh setup session in the floor CWD. Refused while a setup session is live for this floor |
+| `setup_start` | `path`, `cli` (`claude`, `codex` or `opencode`), `rows`, `cols` | `SessionView` | Starts a fresh setup session in the floor CWD. Refused while a setup session is live for this floor |
 | `settings_get` | none | `Settings` | Never returns the key |
 | `settings_set` | `openaiKey` (string or null), `imageModel` (string or null) | `Settings` | A null argument means "no change". An empty string for `openaiKey` removes the key from the app config |
 

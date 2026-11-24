@@ -168,8 +168,12 @@
                 <div class="lists">
                     <ModelListEditor kind="claude" title="Claude" models={store.models.claude} note="built-in aliases" />
                     <ModelListEditor kind="codex" title="Codex" models={store.models.codex} note={codexNote} />
+                    <ModelListEditor kind="opencode" title="OpenCode" models={store.models.opencode} note="built-in list (Z.AI Coding Plan)" />
                     <ModelListEditor kind="image" title="Image" models={store.models.image} note="built-in list" />
                 </div>
+                <p class="hint" data-testid="opencode-note">
+                    OpenCode models have the form provider/model, for example zai-coding-plan/glm-5.4. Log in one time with: <code>opencode auth login</code>
+                </p>
             {:else}
                 <p class="hint">Loading...</p>
             {/if}

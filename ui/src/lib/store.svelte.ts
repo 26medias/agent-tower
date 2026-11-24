@@ -172,9 +172,9 @@ class Store {
     toasts = $state.raw<Toast[]>([]);
     programs = $state.raw<Programs | null>(null);
     /** The last `program_test` result of each program. A change of the path clears it. */
-    programTests = $state.raw<Record<ProgramName, ProgramTestResult | null>>({ claude: null, codex: null, node: null });
+    programTests = $state.raw<Record<ProgramName, ProgramTestResult | null>>({ claude: null, codex: null, node: null, opencode: null });
     /** A `program_test` runs now for this program. */
-    programTesting = $state.raw<Record<ProgramName, boolean>>({ claude: false, codex: false, node: false });
+    programTesting = $state.raw<Record<ProgramName, boolean>>({ claude: false, codex: false, node: false, opencode: false });
     settings = $state.raw<Settings | null>(null);
     /** The last `codex_sandbox_probe` result. Null until the first test ends. */
     sandboxProbe = $state.raw<SandboxProbe | null>(null);

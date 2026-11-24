@@ -13,7 +13,14 @@ fn main() {
     };
     let mut commit = git(&["rev-parse", "--short", "HEAD"]).unwrap_or_default();
     // `.swarm` holds the files of the floor, not the code of the app.
-    let dirty = git(&["status", "--porcelain", "--untracked-files=no", "--", ".", ":!.swarm"]);
+    let dirty = git(&[
+        "status",
+        "--porcelain",
+        "--untracked-files=no",
+        "--",
+        ".",
+        ":!.swarm",
+    ]);
     if !commit.is_empty() && dirty.is_some_and(|d| !d.is_empty()) {
         commit.push('+');
     }

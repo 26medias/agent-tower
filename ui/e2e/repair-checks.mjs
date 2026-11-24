@@ -692,7 +692,7 @@ export async function repairChecks({ page, check, url, shots }) {
     // The CLI choice of the setup agent.
     await page.getByRole("button", { name: "Run the setup agent" }).click();
     const choose = page.locator(".choose");
-    check("P12: the CLI choice has its own row with claude, codex and cancel", JSON.stringify(await choose.locator("button").allInnerTexts()) === JSON.stringify(["claude", "codex", "cancel"]));
+    check("P12: the CLI choice has its own row with claude, codex, OpenCode and cancel", JSON.stringify(await choose.locator("button").allInnerTexts()) === JSON.stringify(["claude", "codex", "OpenCode", "cancel"]));
     check("P12: New logo is not in the choice row, and it is hidden while the operator chooses", (await choose.getByText("New logo").count()) === 0 && (await page.locator("button.newlogo").count()) === 0);
     await choose.getByRole("button", { name: "cancel" }).click();
     await M("patchFloor", FLOOR, { defaults: { cli: "codex" } });

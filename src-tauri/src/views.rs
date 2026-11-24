@@ -20,6 +20,7 @@ fn text(path: &Path) -> String {
 pub enum Cli {
     Claude,
     Codex,
+    Opencode,
 }
 
 impl From<CliKind> for Cli {
@@ -27,6 +28,7 @@ impl From<CliKind> for Cli {
         match kind {
             CliKind::Claude => Cli::Claude,
             CliKind::Codex => Cli::Codex,
+            CliKind::Opencode => Cli::Opencode,
         }
     }
 }
@@ -36,6 +38,7 @@ impl From<Cli> for CliKind {
         match cli {
             Cli::Claude => CliKind::Claude,
             Cli::Codex => CliKind::Codex,
+            Cli::Opencode => CliKind::Opencode,
         }
     }
 }
@@ -335,6 +338,7 @@ impl From<app::ModelOption> for ModelOption {
 pub struct ModelCatalog {
     pub claude: Vec<ModelOption>,
     pub codex: Vec<ModelOption>,
+    pub opencode: Vec<ModelOption>,
     pub image: Vec<ModelOption>,
     /// `"cache"` or `"builtin"`.
     pub codex_source: String,
@@ -347,6 +351,7 @@ impl From<app::ModelCatalog> for ModelCatalog {
         ModelCatalog {
             claude: list(c.claude),
             codex: list(c.codex),
+            opencode: list(c.opencode),
             image: list(c.image),
             codex_source: match c.codex_source {
                 app::CodexSource::Cache => "cache".to_owned(),
@@ -441,6 +446,8 @@ pub struct Programs {
     pub claude: Option<String>,
     pub codex: Option<String>,
     pub node: Option<String>,
+    /// OpenCode, or `null` when the app finds none. Only an OpenCode employee needs it.
+    pub opencode: Option<String>,
     pub hook: String,
     /// The program `rtk`, or `null` when the app finds none. It is optional.
     pub rtk: Option<String>,
@@ -454,6 +461,7 @@ pub struct ProgramOverrides {
     pub claude: Option<String>,
     pub codex: Option<String>,
     pub node: Option<String>,
+    pub opencode: Option<String>,
 }
 
 /// The result of `program_test`.
@@ -500,14 +508,16 @@ impl From<app::ProgramsView> for Programs {
             claude: opt(view.claude),
             codex: opt(view.codex),
             node: opt(view.node),
+            opencode: opt(view.opencode),
             hook: view.hook.map(|p| text(&p)).unwrap_or_default(),
             rtk: opt(view.rtk),
             overrides: {
-                let [claude, codex, node] = view.overrides;
+                let [claude, codex, node, opencode] = view.overrides;
                 ProgramOverrides {
                     claude: opt(claude),
                     codex: opt(codex),
                     node: opt(node),
+                    opencode: opt(opencode),
                 }
             },
         }
@@ -995,6 +1005,7 @@ mod tests {
                 custom: false,
             }],
             codex: vec![],
+            opencode: vec![],
             image: vec![app::ModelOption {
                 id: "img".into(),
                 label: "img".into(),
@@ -1010,6 +1021,7 @@ mod tests {
                 "claude": [{"id": "haiku", "label": "Haiku", "efforts": ["low"],
                     "defaultEffort": "low", "custom": false}],
                 "codex": [],
+                "opencode": [],
                 "image": [{"id": "img", "label": "img", "efforts": [],
                     "defaultEffort": null, "custom": true}],
                 "codexSource": "cache"
@@ -1023,18 +1035,20 @@ mod tests {
             claude: Some("/c".into()),
             codex: None,
             node: Some("/n".into()),
+            opencode: None,
             hook: "/h".into(),
             rtk: Some("/r".into()),
             overrides: ProgramOverrides {
                 claude: Some("/mine/c".into()),
                 codex: None,
                 node: None,
+                opencode: None,
             },
         };
         assert_eq!(
             to_json(&programs),
-            json!({"claude": "/c", "codex": null, "node": "/n", "hook": "/h", "rtk": "/r",
-                "overrides": {"claude": "/mine/c", "codex": null, "node": null}})
+            json!({"claude": "/c", "codex": null, "node": "/n", "opencode": null, "hook": "/h", "rtk": "/r",
+                "overrides": {"claude": "/mine/c", "codex": null, "node": null, "opencode": null}})
         );
         assert_eq!(
             to_json(&ProgramTestResult {

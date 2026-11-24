@@ -108,6 +108,7 @@ pub enum CodexSource {
 pub struct ModelCatalog {
     pub claude: Vec<ModelOption>,
     pub codex: Vec<ModelOption>,
+    pub opencode: Vec<ModelOption>,
     pub image: Vec<ModelOption>,
     pub codex_source: CodexSource,
 }
@@ -117,6 +118,7 @@ pub struct ModelCatalog {
 pub enum ModelKind {
     Claude,
     Codex,
+    Opencode,
     Image,
 }
 
@@ -126,9 +128,10 @@ impl ModelKind {
         match text {
             "claude" => Ok(ModelKind::Claude),
             "codex" => Ok(ModelKind::Codex),
+            "opencode" => Ok(ModelKind::Opencode),
             "image" => Ok(ModelKind::Image),
             other => Err(format!(
-                "unknown model list {other:?} (use claude, codex or image)"
+                "unknown model list {other:?} (use claude, codex, opencode or image)"
             )),
         }
     }
@@ -137,6 +140,7 @@ impl ModelKind {
         match self {
             ModelKind::Claude => "claude",
             ModelKind::Codex => "codex",
+            ModelKind::Opencode => "opencode",
             ModelKind::Image => "image",
         }
     }
@@ -165,6 +169,32 @@ fn builtin_claude() -> Vec<ModelOption> {
     ]
     .iter()
     .map(|(id, label)| option(id, label, efforts(&STANDARD_EFFORTS), None))
+    .collect()
+}
+
+/// The OpenCode list: the models of the Z.AI Coding Plan (the IDs of models.dev on 2026-11-24).
+/// An ID is `provider/model`. Other providers go in the custom list. OpenCode has no effort flag.
+fn builtin_opencode() -> Vec<ModelOption> {
+    [
+        ("zai-coding-plan/glm-5.4", "GLM-5.4 (Z.AI Coding Plan)"),
+        ("zai-coding-plan/glm-5.3", "GLM-5.3 (Z.AI Coding Plan)"),
+        (
+            "zai-coding-plan/glm-5.3-highspeed",
+            "GLM-5.3 Highspeed (Z.AI Coding Plan)",
+        ),
+        (
+            "zai-coding-plan/glm-5.3-flash",
+            "GLM-5.3 Flash (Z.AI Coding Plan)",
+        ),
+        ("zai-coding-plan/glm-5.2", "GLM-5.2 (Z.AI Coding Plan)"),
+        (
+            "zai-coding-plan/glm-5-turbo",
+            "GLM-5 Turbo (Z.AI Coding Plan)",
+        ),
+        ("zai-coding-plan/glm-4.7", "GLM-4.7 (Z.AI Coding Plan)"),
+    ]
+    .iter()
+    .map(|(id, label)| option(id, label, Vec::new(), None))
     .collect()
 }
 
@@ -297,7 +327,7 @@ fn read_custom(table: &toml::Table, kind: ModelKind) -> Vec<String> {
 
 fn custom_option(kind: ModelKind, id: &str) -> ModelOption {
     let efforts = match kind {
-        ModelKind::Image => Vec::new(),
+        ModelKind::Image | ModelKind::Opencode => Vec::new(),
         ModelKind::Claude | ModelKind::Codex => efforts(&STANDARD_EFFORTS),
     };
     ModelOption {
@@ -325,6 +355,7 @@ fn base_list(kind: ModelKind, codex_home: Option<&Path>) -> (Vec<ModelOption>, C
     match kind {
         ModelKind::Claude => (builtin_claude(), CodexSource::Builtin),
         ModelKind::Image => (builtin_image(), CodexSource::Builtin),
+        ModelKind::Opencode => (builtin_opencode(), CodexSource::Builtin),
         ModelKind::Codex => match codex_home.and_then(read_codex_cache) {
             Some(list) => (list, CodexSource::Cache),
             None => (builtin_codex(), CodexSource::Builtin),
@@ -342,9 +373,11 @@ pub(crate) fn catalog(config_file: &Path, codex_home: Option<&Path>) -> ModelCat
     let (claude, _) = build(ModelKind::Claude);
     let (codex, codex_source) = build(ModelKind::Codex);
     let (image, _) = build(ModelKind::Image);
+    let (opencode, _) = build(ModelKind::Opencode);
     ModelCatalog {
         claude,
         codex,
+        opencode,
         image,
         codex_source,
     }

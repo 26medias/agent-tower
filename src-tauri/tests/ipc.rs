@@ -1385,12 +1385,13 @@ fn the_codex_sandbox_probe_and_switch_work_through_the_ipc() {
 #[test]
 fn program_test_and_the_reset_work_through_the_ipc() {
     let app = app();
-    // The overrides show in programs_get. The harness set all three.
+    // The overrides show in programs_get. The harness sets three. It does not set `opencode`.
     let programs = app.call("programs_get", json!({})).unwrap();
     assert_eq!(
         programs["overrides"],
         json!({ "claude": bin("fake-cli").to_str().unwrap(),
-                "codex": bin("fake-cli").to_str().unwrap(), "node": "/bin/true" })
+                "codex": bin("fake-cli").to_str().unwrap(), "node": "/bin/true",
+                "opencode": null })
     );
 
     // A good program: a script that prints a version.

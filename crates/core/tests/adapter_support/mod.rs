@@ -65,6 +65,7 @@ pub fn fixed_ctx(cli: CliKind, policy: PermissionPolicy) -> StartContext {
             claude: PathBuf::from("/opt/cli/bin/claude"),
             codex: PathBuf::from("/opt/node/bin/codex"),
             node: Some(PathBuf::from("/opt/node/bin/node")),
+            opencode: None,
         },
         parent_env,
         first_message: Some("Reply with only: OK".into()),
@@ -103,6 +104,7 @@ pub fn real_programs() -> Option<Programs> {
             claude,
             codex,
             node,
+            opencode: real_program("opencode"),
         }),
         _ => None,
     }

@@ -30,7 +30,14 @@ export function modelText(model: ModelOption): string {
 /** The list of the models of a CLI. An empty list while the catalog is not loaded. */
 export function listFor(catalog: ModelCatalog | null, cli: CliKind): ModelOption[] {
     if (!catalog) return [];
-    return cli === "claude" ? catalog.claude : catalog.codex;
+    if (cli === "claude") return catalog.claude;
+    if (cli === "codex") return catalog.codex;
+    return catalog.opencode;
+}
+
+/** OpenCode has no effort flag, so an OpenCode employee has no effort list at all. */
+export function hasEfforts(cli: CliKind): boolean {
+    return cli !== "opencode";
 }
 
 /**
@@ -52,8 +59,10 @@ export function effortsOf(list: ModelOption[], id: string): string[] | null {
  * The efforts to offer for a model. `model` is the selected model, "" for "no model chosen".
  * With no model chosen, `fallbackModel` is the model that will be used (the floor default), or null.
  * A model that is not in the list (a custom one, or a stored unknown one) gets the standard efforts.
+ * With `cli` set to a CLI that has no efforts (OpenCode), the list is always empty.
  */
-export function effortList(list: ModelOption[], model: string, fallbackModel: string | null): string[] {
+export function effortList(list: ModelOption[], model: string, fallbackModel: string | null, cli?: CliKind): string[] {
+    if (cli !== undefined && !hasEfforts(cli)) return [];
     const id = model !== "" ? model : fallbackModel;
     if (id === null) return [...STANDARD_EFFORTS];
     return effortsOf(list, id) ?? [...STANDARD_EFFORTS];
@@ -80,22 +89,29 @@ export function effortChoices(efforts: string[], current: string): Choice[] {
 /**
  * The operator changed the CLI. A model that is not in the new list goes to "" (floor default).
  * An effort that the new model does not have goes to "" (default). `fallbackModel` is the model of
- * the floor defaults for the new CLI.
+ * the floor defaults for the new CLI. `cli` is the new CLI (it matters for a CLI with no efforts).
  */
 export function afterCliChange(
     list: ModelOption[],
     model: string,
     effort: string,
     fallbackModel: string | null,
+    cli?: CliKind,
 ): { model: string; effort: string } {
     const nextModel = model !== "" && list.some((m) => m.id === model) ? model : "";
-    return { model: nextModel, effort: afterModelChange(list, nextModel, effort, fallbackModel) };
+    return { model: nextModel, effort: afterModelChange(list, nextModel, effort, fallbackModel, cli) };
 }
 
 /** The operator changed the model: an effort that the new model does not have goes to "". */
-export function afterModelChange(list: ModelOption[], model: string, effort: string, fallbackModel: string | null): string {
+export function afterModelChange(
+    list: ModelOption[],
+    model: string,
+    effort: string,
+    fallbackModel: string | null,
+    cli?: CliKind,
+): string {
     if (effort === "") return "";
-    return effortList(list, model, fallbackModel).includes(effort) ? effort : "";
+    return effortList(list, model, fallbackModel, cli).includes(effort) ? effort : "";
 }
 
 /** "floor default (X)", or "floor default (CLI default)" when the floor gives no model. */
