@@ -590,6 +590,14 @@ impl Session {
         locked(&self.inner.state).machine.quiet_turn_end()
     }
 
+    /// A turn of the CLI may run now: the status is `working`, or it is the `idle` or `done` of a
+    /// queued-mark quiet watch (T-76). One read under the lock. The Stop hook of the app delivers
+    /// only then.
+    pub fn turn_may_run(&self) -> bool {
+        let state = locked(&self.inner.state);
+        state.machine.status() == Status::Working || state.machine.quiet_turn_end()
+    }
+
     /// The draft flag (spec 4.5 rule 4).
     pub fn draft(&self) -> bool {
         locked(&self.inner.state).draft

@@ -9,7 +9,7 @@ use app_support::{Rig, call_tool_with, http, lock, rpc_body, wait_for};
 use serde_json::json;
 use std::time::{Duration, Instant};
 use tower_core::model::CliKind;
-use tower_core::status::Status;
+use tower_core::status::{QUIET_HOLD_MS, QUIET_MS, Status};
 
 /// A short wait to check that something does NOT happen.
 const QUIET: Duration = Duration::from_millis(500);
@@ -809,7 +809,7 @@ fn a_prompt_taken_in_during_a_turn_does_not_keep_working_after_the_turn_ends() {
     assert!(rig.paste_text(&eng).is_none(), "no paste until now");
 
     // T-76: this `idle` came from the quiet watch of the queued mark. A quiet queued turn can
-    // run in it, so the app does not paste. The message waits, with its mark.
+    // run in it, so the app does not paste at once. The message waits, with its mark.
     let result = rig.tool("ceo", "send", json!({"to": "eng", "text": "second"}));
     assert!(!result.is_error, "{result:?}");
     assert!(
@@ -817,24 +817,29 @@ fn a_prompt_taken_in_during_a_turn_does_not_keep_working_after_the_turn_ends() {
         "{}",
         result.text
     );
+    let sent = Instant::now();
     std::thread::sleep(Duration::from_millis(1000));
-    assert!(rig.paste_text(&eng).is_none(), "no paste in this idle");
-    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 1);
+    assert!(rig.paste_text(&eng).is_none(), "no paste at once");
     assert!(rig.events.latest(&eng).unwrap().message_waiting);
-    // The next turn delivers it at its `Stop`: the operator types two prompts.
-    rig.tower.pty_write(&eng, b"go on\r").unwrap();
-    rig.tower.pty_write(&eng, b"and more\r").unwrap();
-    wait_for("the Stop hook gives the second message", || {
-        rig.hook_texts(&eng).len() == 2
+    // No queued turn runs here: the CLI is silent. After QUIET_HOLD_MS with no output and no
+    // hook event, the hold ends and the message is pasted (the complaint 1 of the operator: a
+    // message must not wait forever after a really idle Claude).
+    wait_for("the second message is pasted", || {
+        rig.paste_text(&eng).is_some()
     });
+    assert!(
+        sent.elapsed() >= Duration::from_millis(QUIET_HOLD_MS - QUIET_MS),
+        "pasted after {:?}, before the hold ended",
+        sent.elapsed()
+    );
     assert_eq!(
-        rig.hook_text(&eng).unwrap(),
+        rig.paste_text(&eng).unwrap(),
         delivered("Ada", "CEO", "ceo", "second")
     );
     wait_for("it is marked delivered", || {
         rig.db().count_pending_messages("eng").unwrap() == 0
     });
-    assert!(rig.paste_text(&eng).is_none(), "never a paste");
+    assert_eq!(rig.hook_texts(&eng).len(), 1, "one block of the Stop hook");
 }
 
 /// T-76 (T-72 finding 2): a REAL queued turn of Claude that is quiet for more than 2 s before

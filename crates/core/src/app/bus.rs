@@ -25,6 +25,8 @@
 //!   the same messages as the paste, in the same order, with the same text (`format_waiting`) and
 //!   the same holds. The messages are marked delivered after the answer was written to the hook
 //!   program. A stop that is blocked keeps the status `working` (`Machine`, `StopBlockedByApp`).
+//!   It blocks in `working`, and also in the Claude `idle` of a queued-mark quiet watch, where the
+//!   paste is off (`Session::turn_may_run`, T-76).
 //!   The setup session never gets it. Codex acts on the text of a blocked stop (spec item N14,
 //!   PROBED on 2026-11-21: 3 of 3). The paste stays the fallback for all.
 //! - `inbox()`: the receiver takes its waiting messages. They are marked delivered after the
@@ -1735,8 +1737,7 @@ impl TowerCore {
         let _delivery = locked(&self.bus.delivery);
         // T-76: an `idle` of a queued-mark quiet watch is like `working`: the paste is off, and
         // the `Stop` of a quiet queued turn delivers.
-        let turn_runs = live.session.status() == Status::Working || live.session.quiet_turn_end();
-        if !turn_runs || !live.worked() {
+        if !live.session.turn_may_run() || !live.worked() {
             return false;
         }
         let Ok(waiting) = self.waiting_messages(&floor, slug) else {
