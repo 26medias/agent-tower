@@ -155,7 +155,8 @@ When the text goes as a message that waits, a toast says "Your message to <name>
 2. The session tabs, the org chart cards and the roster show "Claude · default" and "Codex · gpt-6-luna".
 3. Hover the character of the Codex employee in the room. The title has "Codex · gpt-6-luna".
 4. Hover a tab. The tooltip says "Configured model. The CLI can use another one after /model."
-5. Change the Claude employee to Codex in its form and start it. Its tab shows "Codex", and a fresh session starts, not a resume (T-31 C.4).
+5. Make the window 1280 × 800 and open 7 session tabs. Each tab shows its name and the line `<CLI> · <model>`, cut with an ellipsis when it is long; the tab row stays 33 px high, and no text overlaps (gate T-37, Ines Q4).
+6. Change the Claude employee to Codex in its form and start it. Its tab shows "Codex", and a fresh session starts, not a resume (T-31 C.4).
 
 ## 3. The Floor Manager
 
