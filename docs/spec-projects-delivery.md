@@ -95,7 +95,7 @@ Other dialogs:
 
 **DECISION A3 (default, operator can change at the gate).** While the draft flag of a terminal is set, the app does not paste into it. Reason: the app cannot read or move the text of the operator; a paste makes one prompt of the two (PROBED).
 - In `working`, the message goes into the turn through the hook path of A.7 (Claude), with no write into the input box. The text of the operator stays as it is.
-- Otherwise the message waits until the draft ends (`UserPromptSubmit`, or the click of the operator on the mark), as today. The tab shows "waits: you have unsent text here".
+- Otherwise the message waits until the draft ends (`UserPromptSubmit`, or the click of the operator on the mark), as today. The tab and the toast show "Waits: you have unsent text here." (one text, agreed with Ines).
 - The flag must be correct. A false "draft" (T-25 item 5) now delays messages, so its repair (task T-30) is a condition of this part.
 
 ### A.7 Each CLI, the probe, and the hook path as an extra
@@ -286,13 +286,15 @@ The decision C1 of the earlier version (`own`, `parent`, `none`) changes, becaus
 
 It runs only at the FIRST open of a floor in an app run: in `floor_handle`, before `repair_orphans` (`crates/core/src/app/mod.rs:1040-1054`). The app is single-instance (`src-tauri/src/lib.rs:172`), so no session of the floor runs. Each other open of the store (`reload`, `mod.rs:648-652`; `floor_open`, `mod.rs:794-810`) does not migrate: there a floor with `.swarm/state/floor.db` and no `.swarm/projects/` is an error.
 
+Before step 0, nothing is moved yet: the app lists the uncommitted changes of tracked files outside `.swarm/` of the main checkout (`gitwork::changes_outside_swarm`, `merge.rs:404-409`). They would not be in the new worktree of `main`, and they would block each later `project_merge` (B.8 step (c)). If the list is not empty, `floor_open` returns an error with the list, and the floor does not open. The UI shows the list (agreed with Ines, T-32): "Check again" opens the floor again; "Continue without them" (after "Sure?") opens it with the flag `migrate_with_changes`; Esc closes the dialog, and the floor stays closed and unchanged. With an empty list, the migration runs at once.
+
 0. Open `.swarm/state/floor.db`, run `PRAGMA wal_checkpoint(TRUNCATE)`, and close it (WAL mode, `store.rs:415`).
 1. Make the backup with `VACUUM INTO '.swarm/state/floor.db.before-projects'` (the app never deletes it).
 2. Make `.swarm/projects/main/project.toml` with the name of the floor, `base_branch` = the branch of the main checkout now.
 3. Move `.swarm/employees/` to `.swarm/projects/main/employees/`.
 4. Move `.swarm/state/floor.db` to `.swarm/projects/main/state/project.db` (and `floor.db-wal`, `floor.db-shm` if they still exist), and `.swarm/state/logs/` to `.swarm/projects/main/state/logs/`.
 5. Move each file of `.swarm/reports/` to `.swarm/projects/main/reports/`. In the database, in one transaction, change each `tasks.report` that starts with `.swarm/reports/` to the new folder.
-6. List the uncommitted changes of tracked files outside `.swarm/` of the main checkout (`gitwork::changes_outside_swarm`, `merge.rs:404-409`). They are not in the new worktree, and they block each later `project_merge` (step (c)). The migration message names them, so the operator commits or stashes them. Then make the branch `project/main` at the HEAD of the main checkout, and the worktree `.swarm/projects/main/worktree/` on it (`git worktree add`, with the git rules of spec 4.8). In a floor with no git, or with a detached HEAD: skip this step (B.4, last item).
+6. Make the branch `project/main` at the HEAD of the main checkout, and the worktree `.swarm/projects/main/worktree/` on it (`git worktree add`, with the git rules of spec 4.8). In a floor with no git, or with a detached HEAD: skip this step (B.4, last item).
 7. The open tasks: a task with a worktree keeps its worktree and branch. Its `base_branch` becomes `project/main`, so its `task_merge` merges into the project branch, in the project worktree (B.7). The task branch was made from an older commit of the same history, so the merge is a normal merge. Each other task gets `worktree_mode = project`.
 8. Add the new lines to `.swarm/.gitignore`.
 9. Write the new version number in `floor.toml` LAST. It is the mark that the migration is complete.
@@ -306,7 +308,7 @@ After the migration:
 
 ### B.11 Acceptance (a person)
 
-1. Open the floor of today. One tab "main" shows, with all the tasks, the reports, the team and the list "Resume the last team" of before. If the main checkout had uncommitted changes outside `.swarm/`, the migration message names them.
+1. Open the floor of today. One tab "main" shows, with all the tasks, the reports, the team and the list "Resume the last team" of before. If the main checkout has uncommitted changes outside `.swarm/`, a dialog lists them before any file moves; Esc leaves the floor closed and unchanged; after a commit, "Check again" opens it.
 2. Start an engineer in "main". Its terminal works in `.swarm/projects/main/worktree/`. It edits a file and calls `commit`: the commit is on `project/main`, and no prompt showed. Ask it to change its own employee file in the worktree and to commit it: `commit` refuses and names the file.
 3. Click "New project", type "Login page", choose "Import the team of main". A tab "Login page" shows, with the same employees, all `stopped`, and no task. The branch `project/login-page` and its worktree exist.
 4. Change the CLI of the CEO of "Login page". The CEO of "main" keeps its CLI.
@@ -335,6 +337,7 @@ After the migration:
 | J-13 (Rust) | `project_update` refuses while a session of the project is `working`; on a conflict it aborts and the worktree is clean | An update under a working session; a conflict left in the worktree |
 | J-14 (Rust) | Archive refuses a project with a live session or with an uncommitted change in its worktree | An archive that leaves uncommitted work |
 | J-15 (Rust) | The start command of a session gives no `git` allow rule to Claude | An allow rule `Bash(git commit:*)` |
+| J-16 (Rust) | A floor with an uncommitted tracked change outside `.swarm/`: `floor_open` returns the list and no file under `.swarm/` moved; with `migrate_with_changes` the migration runs | A migration that moves files before the check; a check after step 5 |
 
 ---
 
