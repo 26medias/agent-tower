@@ -1,0 +1,126 @@
+# Plan for V1.0 — layout, themes, mods (draft 1)
+
+Spec: `docs/spec.md` section 11, `docs/ipc-mods.md`, `docs/design/v1-layout-mods-theme.md` ("the note"). Gate 1 passed: `.swarm/reports/T-24.md`.
+Date: 2026-11-25. Status: draft for gate 2. Text: Maya (pm, `.swarm/reports/T-41.md`). Technical order: Viktor (tech lead, `.swarm/reports/T-42.md`).
+
+**No build start date.** The operator says when the build starts (order of 2026-11-23, confirmed 2026-11-24: "Specs only, correct."). Until then, only probes and spec work run.
+
+A change of the technical order by the tech lead is marked **(order)** in the column "Depends on". The reason is in `.swarm/reports/T-42.md`.
+
+## 1. Result of V1
+
+The operator opens the app and sees the new default layout. The operator moves, adds and removes panels, saves layouts and switches them, with the sessions alive. The operator applies a theme, and writes or installs a theme or a mod with the help of an agent. A third-party mod reads the floor in a sandboxed frame. A mod that acts (makes tasks, starts sessions) is the last milestone and needs a second security control (probe P7).
+
+The work model (projects in a floor, delivery during a turn, the new roles) is a slot in this plan (section 8). It goes in after its gate passes.
+
+## 2. Rules for all milestones
+
+- **One feature = one milestone.** One review by Hugo at the end of each milestone, not for each task. A repair gets one check of the repaired items by the same reviewer.
+- **Acceptance:** the list of actions in the note section 10, at 1280 x 800, on Linux, in the real app. Zoe (product-tester) runs it before the pm reports a milestone as done.
+- **Proofs:** each test of spec 11.9 with its broken build. A test that cannot go red on its broken build is not accepted.
+- **IPC first.** A change of an IPC contract (`docs/ipc-*.md`, `src-tauri`, `ui/src/lib/types.ts`, the mock) is the first task of its milestone, by `senior-engineer`. The other tasks start after it merges, except a task that needs only the schema of the contract (marked in "Depends on").
+- **The mock grows with each milestone** (spec 11.8: `ui/src/lib/ipc.ts`, `mock.ts`), so the mock page and the e2e tests work at each step.
+- **Each milestone ends with a usable build** that does more than the build before.
+- **Probe code is not merged.** A test that reuses a probe harness copies it into the product tests (spec 11.9).
+- **Owners** are the areas of the floor. A task that crosses areas goes to `senior-engineer`.
+- **Two steps of one owner** can be "parallel" in the order and still run one after the other. The order says only what is possible.
+
+## 3. Before the build (allowed now: probes and spec)
+
+| # | Item | Owner | Task | Needed before |
+|---|---|---|---|---|
+| 0.1 | `docs/ipc-mods.md` section 9: the JSON shapes of the commands and the event | Tomas | T-40 | V1-M1 step 1 |
+| 0.2 | Probe P1b (spec 11.10): the navigation of a mod frame, the CSP of the main window | Tomas | T-39 | V1-M3 |
+| 0.3 | The final texts E1 to E12 (note 12.2) | Elise | not made | the milestone that uses each text (E8 for M1, E7 and E10 for M2, E1 to E6 and E9 for M3) |
+| 0.4 | The icons K1 to K16 (note 12.1), and the `image-rendering: pixelated` question with Mila | Kenji | not made | K1 to K9 for M1; K10 to K16 for M3 |
+| 0.5 | The `AGENTS.md` outline content (contract section 10) and its UX part E12 | Viktor, Elise | not made | V1-M3 |
+| 0.6 | The fixture mod `examples/mods/team-pulse/` (note 10, M3 step 1) | Mila | not made | V1-M3 |
+| 0.7 **(order)** | Probe P7 (spec 11.10): a second control between a mod and the commands. It uses the P1 harness (branch of T-5), not product code | Tomas | not made | V1-M3 step M3.4 (it can change the broker) |
+| 0.8 **(order)** | Probe P2b, part 1: the P2 probe page of T-6 (`ui/src/routes/probe-p2/+page.svelte`, branch of T-6) in the real window with `pnpm tauri dev`: the DOM move of a live terminal, the cover layer, a real mouse over a frame | Mila or Zoe | not made | V1-M1 step M1.4 |
+
+0.3 to 0.6 are documents and assets. They can start before the build only if the operator permits them as "specs". Question for Ada (section 9). 0.7 and 0.8 are probes, so they are allowed now.
+
+## 4. V1-M1: the layout host, with the new default layout
+
+Acceptance: note 10, M1, steps 1 to 21. Proofs: L-1 to L-10. Probe P2b: part 1 before the milestone (0.8), part 2 inside it (M1.8).
+
+| Step | Work | Owner | Depends on | Proof |
+|---|---|---|---|---|
+| M1.1 | IPC: the M1 commands of contract 9 (`ui_state_get/set`, `layouts_list`, `layout_get`, `layout_save`, `layout_reset`, `layout_save_as`, `layout_delete`) and the event `mods-changed` (kind `layout`) in `src-tauri/src/lib.rs`, `types.ts`, the mock | Tomas | 0.1 | the IPC test of `src-tauri/tests/ipc.rs` |
+| M1.2 | Core: the layout files (validation of contract 7.2, the built-in `default` and `focus`, the changed copy in `<STATE>/layouts/`, the user folder `~/.config/agent-tower/` with `layouts/`), and the watcher for `layouts/` (the `notify` crate, the `Access` filter, the 100 ms debounce, the 500 ms grouping, the thread pattern of `floors_watch.rs`) | Lena (new core module next to `floors_watch.rs`) | M1.1 | L-1 (Rust part), L-4, a watcher test like T-6 |
+| M1.3 | UI: the layout tree and its operations (move, remove, add, resize, normal form), the size resolver (pixels, weights, `min`, the collapse order of note 4.5) | Mila | 0.1 **(order: the schema of contract 7 only; parallel with M1.1 and M1.2)** | L-1 (UI part), L-2, L-3 |
+| M1.4 | UI: the layout host, the app bar (`TopStrip` and Settings move into it), the split of `Office.svelte` and `BuildingColumn.svelte` into the 8 panels, the terminal in the overlay layer, the toasts on the box of the terminal leaf | Mila | M1.1, M1.3, 0.8 **(order)** | L-5, L-6, L-8, L-9 |
+| M1.5 | UI: the edit mode (`Ctrl+Shift+L`, headers, drag with a cover layer, drop preview, keyboard move, Undo, Cancel, `+ Add panel`, the locked terminal), the focus back to the terminal after `Done` | Mila | M1.4 | L-7, note M1 steps 9 to 15 |
+| M1.6 | UI: `Layout ▾` (switch, Save as, Reset, delete), the store of the active layout | Mila | M1.4, M1.2 **(order: parallel with M1.5)** | note M1 steps 16 to 19 |
+| M1.7 | Icons K1 to K9 in `ui/static/` | Kenji | 0.4 **(order: parallel from the start of M1)** | used by M1.5 |
+| M1.8 | Probe P2b, part 2, in the real window (the 5 checks of spec 11.10, on the layout host) | Zoe or Mila | M1.5, M1.6 **(order: step 1 of P2b needs the layout switch of M1.6)** | L-10 |
+| M1.9 | Review of the milestone | Hugo | M1.1 to M1.8 | — |
+| M1.10 | Acceptance, note M1 steps 1 to 21 | Zoe | M1.9 | — |
+
+## 5. V1-M2: themes
+
+Acceptance: note 10, M2, steps 1 to 9. Proofs: T-1 to T-8.
+
+| Step | Work | Owner | Depends on | Proof |
+|---|---|---|---|---|
+| M2.1 | IPC: `themes_list`, `theme_get`, `theme_delete`, `user_css_get`, `mods-changed` kinds `theme` and `user_css`, `safe` in `ui_state_get` | Tomas | M1.1 **(order: the same IPC files as M1.1; not all of M1)** | IPC test |
+| M2.2 | Shell: the argument `--safe` (`src-tauri/src/main.rs:4-6`, `lib.rs:164-171`) | Tomas | M2.1 | T-8 |
+| M2.3 | Core: the watcher for `themes/` and `user.css`; safe mode changes no setting | Lena | M2.1, M1.2 **(order: it extends the watcher of M1.2)** | T-6, T-8 |
+| M2.4 | UI: the 54 tokens (contract 8.3) in `app.css` and each component; `tokens.css` generated from the list; no colour literal outside the allowed art files; the xterm theme from `--tower-term-*` | Mila | M2.1, M1.4 **(order: M1.4 splits the same components; tokens before the split give two edits of each file)** | T-2, T-3, T-4 |
+| M2.5 | UI: the theme reader (only `--tower-*` of `:root`; refuse `url(` in any case, `image-set(`, `{ } ; <`; `setProperty` only), the contrast warnings, the Themes tab, the preview bar, live reload, the scene frame for the art (D11) | Mila | M2.4 | T-1, T-5 |
+| M2.6 | UI: safe mode (`Ctrl+Shift+0`, the safe-mode bar, no `user.css`, the built-in layout `default` with no changed copy) | Mila | M2.2, M2.5, M1.6 **(order: safe mode loads the built-in layout)** | T-7 |
+| M2.7 | The built-in themes `night` and `pixel` | Mila, Kenji for the art frame | M2.4 | note M2 steps 1 and 2 |
+| M2.8 | Texts E7, E8 (PREVIEW, SAFE MODE), E10, E11 | Elise | 0.3 | — |
+| M2.9 | Review | Hugo | M2.1 to M2.8, and M1 merged | — |
+| M2.10 | Acceptance, note M2 steps 1 to 9 | Zoe | M2.9 | — |
+
+Note: at V1-M2 the main window has no CSP (`src-tauri/tauri.conf.json:21`). The theme reader of M2.5 is the only control on a shared theme file (gate 1 finding 8). M2.5 is a security item for the review.
+
+## 6. V1-M3: mods that read
+
+Starts only when P1b (0.2) has a result. If P1b fails, M3 ships with the fallback texts of spec 11.6 (operator decision, 2026-11-24). Acceptance: note 10, M3, steps 1 to 13. Proofs: K-1 to K-4, S-1 to S-14.
+
+| Step | Work | Owner | Depends on | Proof |
+|---|---|---|---|---|
+| M3.1 | IPC: `mods_list`, `mod_set_enabled`, `mod_remove`, `mod_storage_*`, `mods-changed` kind `mod`; the `check` argument | Tomas | M2 merged, P1b result | IPC test |
+| M3.2 | Shell: the scheme `tower-mod://` (scheme handler: 403 rules, the mod CSP with path sources, `Access-Control-Allow-Origin`), the CSP of the main window (from P1b), rule K6 (the key never in a response), rule K8 | Tomas | M3.1, P1b | S-2, S-4 |
+| M3.3 | Core: the manifest validation (contract section 2), the approval record and its state table (contract section 3), the folder hash, the mod storage, the watcher for `mods/`, `check` with exit status 0, 1, 2 | Lena | M3.1 | S-1, S-3, S-11 (Rust part), S-13 |
+| M3.4 | UI: the broker module (rules K1 to K8: only plain JSON with `plain()` that refuses; the source check of each message; the mod id set by the broker; the fixed error texts; no event of another floor), the facade of `store.svelte.ts` (contract 5.3), the SDK `/@tower/v1/sdk.js`, `tower.css`, the generated `tower.d.ts` | Mila | M3.1, 0.7 **(order: the result of P7 can move the frames into a separate webview, and then the broker changes)** | K-2, K-3, K-4, S-6, S-7, S-8, S-9, S-10, S-11, S-12, S-14 |
+| M3.5 | UI: the frame slot and the cards S2 to S10, the reload of one mod's frames, the Mods window (Mods tab, review dialog, Remove), the toasts T1 to T12 and the grouped toast | Mila | M3.4, M3.2 **(order: a frame loads from the scheme of M3.2)** | S-5, note M3 steps 2 to 13 |
+| M3.6 | The hostile test mod and the app-level tests K-1 and S-4 (from the P1 harness, copied into the product tests) | Oskar | M3.2, M3.5 **(order: the host makes the frame in M3.5)** | K-1, S-4 |
+| M3.7 | The fixture mod `examples/mods/team-pulse/`; the `AGENTS.md` outline | Mila; Viktor and Elise | 0.5, 0.6 | note M3 step 1 |
+| M3.8 | Icons K10 to K16; texts E1 to E6, E9, E12 | Kenji; Elise | 0.3, 0.4 | — |
+| M3.9 | Review (lens: security, spec 11.6) | Hugo | M3.1 to M3.8 | — |
+| M3.10 | Acceptance, note M3 steps 1 to 13 | Zoe | M3.9 | — |
+
+## 7. V1-M4: mods that act
+
+Starts only when probe P7 (0.7) passes. Without a pass, M4 does not ship rights that act and goes back to its own gate (operator decision, 2026-11-24). Acceptance: note 10, M4, steps 1 to 4 (step 5 was removed at gate 1). Proofs: W-1 to W-5.
+
+| Step | Work | Owner | Depends on | Proof |
+|---|---|---|---|---|
+| M4.1 | IPC and shell: the second control of P7; `connect-src` from the approved `net:` capabilities | Tomas | M3 merged, 0.7 pass **(order: P7 moved to 0.7)** | W-2, W-5 |
+| M4.2 | Core: an update that adds `sessions:control` or `floor:control` turns the mod off; one that removes a capability keeps it on | Lena | M3 merged **(order: the approval rule does not need the second control)** | W-3 |
+| M4.3 | UI: the write methods of the SDK (`tasks:write` level 3, `sessions:control`), each to exactly its command; `floors.open` only for a listed path | Mila | M4.1 | W-1, W-4 |
+| M4.4 | Review (lens: security) | Hugo | M4.1 to M4.3 | — |
+| M4.5 | Acceptance, note M4 steps 1 to 4 | Zoe | M4.4 | — |
+
+## 8. Slot: the work model (T-31, T-32)
+
+Not planned yet. The gate of T-31 and T-32 is not passed: the operator changed 5 decisions on 2026-11-24 (G0, G1, G2, G4, L), and the documents are reworked. After that gate passes, this section gets the steps of Part A (the paste during a turn and the prompt gate, after probe P8), Part B (projects in a floor: a team, a worktree and a branch for each project, the migration) and Part C (the Floor Manager, the question queue, the CLI and model display, the Efficiency Officer).
+
+The order between this slot and V1-M1 to M4 is a decision of the operator. Technical points for that decision (tech lead):
+- **The migration does not grow with M1 to M4.** Each new state file of M1 to M4 is outside `.swarm/`: the changed copies of layouts (`<STATE>/layouts/`), the approval record (`<STATE>/mods.json`) and the mod storage (`<STATE>/mod-data/`) are in the state folder of the app, and the layouts, themes and mods in the user folder (`docs/ipc-mods.md` section 1). So the migration of Part B moves only the files of V0, in each order.
+- **Part B changes the keys that M1 to M3 build on.** The live session key becomes (floor, project, slug), and the UI store is keyed by floor and project. M1.4 splits the panels on the store of today, and M3.4 builds the facade of the store for the SDK. If Part B comes after them, both are changed again. If Part B comes first, they are built one time.
+- **The SDK freezes at M3.** Projects add `tower.projects` and a `project` field to `Session` (an addition, allowed in `api: 1`). Part B before M3 gives the SDK its project fields before it freezes; after M3 it is still possible, as an addition.
+- **Part A is independent of M1 to M4.** It changes the delivery code of the core and the hook program, not the UI layout. It can run beside any milestone, after probe P8.
+- So the technical recommendation is: Part B before V1-M1 (or at least before M1.4 and M3.4); Part A beside any milestone. The operator decides (question 4).
+
+V0 defect fixes that run now and are not part of this plan: T-26 (T-28, T-29, T-30, T-38) and T-34.
+
+## 9. Open questions
+
+1. Answered by the tech lead (technical order): steps can run at the same time where "Depends on" allows it (M1.3 beside M1.1 and M1.2; M1.6 beside M1.5; M1.7 from the start; M2.1 to M2.3 after M1.1, M2.4 only after M1.4). M2 can start beside M1 after M1.1, but its review needs M1 merged. M3 needs M2 (the tokens go to the frames) and P1b; M4 needs P7.
+2. Answered by the tech lead: P2b runs in two parts. Part 1 (0.8) on the P2 probe page in the real window before M1.4, because the overlay layer and the DOM move are the risk of M1. Part 2 (M1.8) on the layout host, after M1.5 and M1.6.
+3. For Ada and the operator: can the texts (0.3), the icons (0.4), the `AGENTS.md` content (0.5) and the fixture mod (0.6) start before the build, as "specs"?
+4. For Ada and the operator: section 8 first, or V1-M1 first? The technical points are in section 8.
