@@ -566,17 +566,14 @@ pub const KIND_TASK_ASSIGN: &str = "task_assign";
 /// The message that the app sends to the assigner of a task when its status changes.
 pub const KIND_TASK_STATUS: &str = "task_status";
 
-/// The most task messages (`task_assign` and `task_status`) that one employee can store for one
-/// other employee in `TASK_MESSAGE_WINDOW_MS`. These messages do not count for the loop limit of
-/// `send`, so two agents that assign and answer each other need a limit of their own. The messages
-/// of the operator do not count.
+/// The task messages (`task_assign` and `task_status`) of one employee to one other employee in
+/// `TASK_MESSAGE_WINDOW_MS` over which the operator gets a notice of a possible loop. These
+/// messages do not count for the loop limit of `send`. The limit refuses nothing (T-28). The
+/// messages of the operator do not count.
 pub const TASK_MESSAGE_LIMIT: i64 = 60;
 
 /// The window of `TASK_MESSAGE_LIMIT`: a rolling hour, in milliseconds.
 pub const TASK_MESSAGE_WINDOW_MS: i64 = 60 * 60 * 1000;
-
-/// The name that the app uses for the operator in the `from_slug` of a message.
-const OPERATOR_SLUG: &str = "operator";
 
 fn message_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MessageRecord> {
     Ok(MessageRecord {
@@ -709,6 +706,23 @@ impl Database {
         Ok(self.conn.query_row(
             "SELECT COUNT(*) FROM messages
              WHERE from_slug = ?1 AND to_slug = ?2 AND created_at >= ?3 AND kind = 'message'",
+            params![from_slug, to_slug, since],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// How many task messages (`task_assign` and `task_status`) `from_slug` sent to `to_slug` at
+    /// `since` or later (`TASK_MESSAGE_LIMIT`).
+    pub fn count_task_messages_since(
+        &self,
+        from_slug: &str,
+        to_slug: &str,
+        since: i64,
+    ) -> Result<i64, StoreError> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM messages
+             WHERE from_slug = ?1 AND to_slug = ?2 AND created_at >= ?3
+               AND kind IN ('task_assign', 'task_status')",
             params![from_slug, to_slug, since],
             |row| row.get(0),
         )?)
@@ -940,25 +954,8 @@ fn message_in(
     task_id: i64,
     at: i64,
 ) -> Result<i64, StoreError> {
-    if message.from_slug != OPERATOR_SLUG {
-        let sent: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM messages
-             WHERE from_slug = ?1 AND to_slug = ?2 AND created_at >= ?3
-               AND kind IN ('task_assign', 'task_status')",
-            params![
-                message.from_slug,
-                message.to_slug,
-                at - TASK_MESSAGE_WINDOW_MS
-            ],
-            |row| row.get(0),
-        )?;
-        if sent >= TASK_MESSAGE_LIMIT {
-            return Err(StoreError::Rule(format!(
-                "Task message limit: you sent {sent} task messages (assignments and status changes) to {} in the last hour, and the limit is {TASK_MESSAGE_LIMIT}. Stop now. Do not assign a task to {} or change a task status for {} again. Wait for the operator.",
-                message.to_slug, message.to_slug, message.to_slug
-            )));
-        }
-    }
+    // No limit refuses a task message (T-28): over `TASK_MESSAGE_LIMIT` the app only sends a
+    // notice to the operator (`bus.rs`, `signal_limits`).
     tx.execute(
         "INSERT INTO messages (from_slug, to_slug, text, created_at, delivered_at, task_id, kind, orders)
          VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, ?7)",

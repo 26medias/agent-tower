@@ -781,15 +781,15 @@ fn an_exchange_that_the_app_stops_comes_as_one_notice_with_the_slug_of_the_refus
         );
         assert_eq!(answer["result"]["isError"], false, "message {n}: {answer}");
     }
-    // The 9th and the 10th are refused. The UI gets ONE notice.
+    // The 9th and the 10th go out: no limit refuses a message (T-28). The UI gets ONE notice.
     for _ in 0..2 {
-        let refused = mcp_call(
+        let over = mcp_call(
             &app.mcp_url,
             &token,
             "send",
             json!({"to": "pm", "text": "more"}),
         );
-        assert_eq!(refused["result"]["isError"], true, "{refused}");
+        assert_eq!(over["result"]["isError"], false, "{over}");
     }
     app.wait_named("notice", "the notice exchange_stopped", |n| {
         n["kind"] == "exchange_stopped"
@@ -804,7 +804,7 @@ fn an_exchange_that_the_app_stops_comes_as_one_notice_with_the_slug_of_the_refus
         [json!({
             "path": path,
             "kind": "exchange_stopped",
-            "text": "The app stopped an exchange between Ada and Maya: 8 messages in 5 minutes.",
+            "text": "Ada and Maya sent each other more than 8 messages in 5 minutes. The app delivered all of them. Open their tabs and check that this exchange is useful work.",
             "slug": "ceo",
         })]
     );

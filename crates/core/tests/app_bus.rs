@@ -1110,7 +1110,7 @@ fn a_message_of_20000_characters_goes_through_and_a_longer_one_is_refused() {
 }
 
 #[test]
-fn the_loop_limit_stops_the_31st_message_of_one_pair_in_a_rolling_hour() {
+fn the_31st_message_of_one_pair_in_an_hour_goes_out_and_the_operator_gets_one_notice() {
     // The exchange limit (8 messages in 5 minutes) is off here: this test is about the loop limit.
     let rig = Rig::with(|config| config.exchange_window = Duration::ZERO);
     rig.create_floor();
@@ -1120,7 +1120,7 @@ fn the_loop_limit_stops_the_31st_message_of_one_pair_in_a_rolling_hour() {
     rig.live_idle("ceo");
     rig.live_idle("eng");
     rig.add_employee("qa", Some("ceo"));
-    // `eng` may not start `qa`, so each message just waits (no session is needed).
+    // `eng` may not start `qa`, so each message just waits for a session (no session is needed).
     for n in 1..=30 {
         let result = rig.tool(
             "eng",
@@ -1129,48 +1129,44 @@ fn the_loop_limit_stops_the_31st_message_of_one_pair_in_a_rolling_hour() {
         );
         assert!(!result.is_error, "message {n}: {result:?}");
     }
-    let result = rig.tool("eng", "send", json!({"to": "qa", "text": "message 31"}));
-    assert!(result.is_error);
-    assert!(result.text.contains("Loop limit"), "{}", result.text);
-    assert!(result.text.contains("Stop now") && result.text.contains("Wait for the operator"));
-    assert_eq!(
-        rig.db().count_pending_messages("qa").unwrap(),
-        30,
-        "the 31st is not stored"
-    );
-    // The count is for one pair: another receiver, and the other direction, still work.
-    assert!(
-        !rig.tool("eng", "send", json!({"to": "ceo", "text": "still fine"}))
-            .is_error
-    );
-    assert!(
-        !rig.tool("ceo", "send", json!({"to": "eng", "text": "still fine"}))
-            .is_error
-    );
-
-    // The window rolls: a message older than one hour does not count.
-    let db = rig.db();
-    let hour_and_more_ago = tower_core_now_ms() - 61 * 60 * 1000;
-    for _ in 0..30 {
-        db.insert_message(
+    assert!(limit_notices(&rig).is_empty(), "no notice at 30");
+    // The 31st and the 32nd are not refused (T-28): they are stored like the others.
+    for n in 31..=32 {
+        let result = rig.tool(
             "eng",
-            "pm",
-            "old",
-            hour_and_more_ago,
-            Some(hour_and_more_ago),
-        )
-        .unwrap();
+            "send",
+            json!({"to": "qa", "text": format!("message {n}")}),
+        );
+        assert!(!result.is_error, "message {n}: {result:?}");
+        assert!(!result.text.contains("limit"), "message {n}: {result:?}");
     }
-    assert!(
-        !rig.tool("eng", "send", json!({"to": "pm", "text": "new"}))
-            .is_error
+    assert_eq!(rig.db().count_pending_messages("qa").unwrap(), 32);
+    // One notice for the operator, for the 31st only.
+    assert_eq!(
+        limit_notices(&rig),
+        [(
+            "Possible loop: ENG sent more than 30 messages to QA in one hour. The app delivered all of them. Check the two sessions.".to_owned(),
+            "eng".to_owned()
+        )]
     );
 }
 
-/// The refusal text of the exchange limit, written out in full (the receiver is `name`).
-fn exchange_refusal(name: &str) -> String {
+/// The notices `exchange_stopped` (the signal of the limits): the text and the slug of the sender.
+fn limit_notices(rig: &Rig) -> Vec<(String, String)> {
+    rig.events
+        .employee_notices
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, kind, _, _)| kind == "exchange_stopped")
+        .map(|(_, _, text, slug)| (text.clone(), slug.clone()))
+        .collect()
+}
+
+/// The notice of the exchange limit for the pair `a`, `b` (names).
+fn exchange_notice(a: &str, b: &str) -> String {
     format!(
-        "The app stopped this exchange: you and {name} sent each other 8 messages in the last 5 minutes. Do not send again. End your turn now. If work is still open, write it in your task or report and wait for the operator."
+        "{a} and {b} sent each other more than 8 messages in 5 minutes. The app delivered all of them. Open their tabs and check that this exchange is useful work."
     )
 }
 
@@ -1215,9 +1211,9 @@ fn age_exchange(rig: &Rig, a: &str, b: &str, by_ms: i64) {
 }
 
 #[test]
-fn the_exchange_limit_counts_both_directions_and_the_9th_message_is_refused() {
-    let (rig, _ceo, _eng) = rig_with_two();
-    // Four messages each way, one after the other: 8 in all.
+fn the_9th_message_of_an_exchange_is_delivered_and_the_operator_gets_one_notice() {
+    let (rig, _ceo, eng) = rig_with_two();
+    // Four messages each way, one after the other: 8 in all. No notice yet.
     for n in 1..=4 {
         let one = rig.tool("ceo", "send", json!({"to": "eng", "text": format!("c{n}")}));
         assert!(!one.is_error, "ceo message {n}: {one:?}");
@@ -1225,27 +1221,42 @@ fn the_exchange_limit_counts_both_directions_and_the_9th_message_is_refused() {
         assert!(!two.is_error, "eng message {n}: {two:?}");
     }
     assert_eq!(plain_between(&rig, "ceo", "eng"), 8);
-    // The 9th is refused, from the side that sent the 8th and from the other side.
-    let refused = rig.tool("ceo", "send", json!({"to": "eng", "text": "ninth"}));
-    assert!(refused.is_error, "{refused:?}");
-    assert_eq!(refused.text, exchange_refusal("ENG"));
+    assert!(limit_notices(&rig).is_empty());
+    // The 9th is not refused (T-28): it is stored and delivered like the others.
+    let ninth = rig.tool("ceo", "send", json!({"to": "eng", "text": "the ninth"}));
+    assert!(!ninth.is_error, "{ninth:?}");
+    assert!(!ninth.text.contains("stopped"), "{ninth:?}");
+    wait_for("the 9th message is delivered", || {
+        rig.db()
+            .all_messages()
+            .unwrap()
+            .iter()
+            .any(|m| m.text == "the ninth" && m.delivered_at.is_some())
+    });
+    let mut texts = rig.hook_texts(&eng);
+    texts.extend(rig.paste_text(&eng));
+    assert!(
+        texts.iter().any(|text| text.contains("> the ninth")),
+        "{texts:?}"
+    );
+    // The other side and `employee_start` are not refused either.
     let other_side = rig.tool("eng", "send", json!({"to": "ceo", "text": "ninth too"}));
-    assert!(other_side.is_error, "{other_side:?}");
-    assert_eq!(other_side.text, exchange_refusal("Ada"));
-    // `employee_start` is a message too.
+    assert!(!other_side.is_error, "{other_side:?}");
     let start = rig.tool(
         "ceo",
         "employee_start",
         json!({"employee": "eng", "message": "tenth"}),
     );
-    assert!(start.is_error, "{start:?}");
-    assert_eq!(start.text, exchange_refusal("ENG"));
-    assert_eq!(plain_between(&rig, "ceo", "eng"), 8, "nothing was stored");
-    // Another pair is not affected.
-    rig.add_employee("qa", Some("ceo"));
-    assert!(
-        !rig.tool("ceo", "send", json!({"to": "qa", "text": "other pair"}))
-            .is_error
+    assert!(!start.is_error, "{start:?}");
+    assert_eq!(
+        plain_between(&rig, "ceo", "eng"),
+        11,
+        "each message is stored"
+    );
+    // ONE notice for the pair, whichever side went over.
+    assert_eq!(
+        limit_notices(&rig),
+        [(exchange_notice("Ada", "ENG"), "ceo".to_owned())]
     );
 }
 
@@ -1279,44 +1290,7 @@ fn the_5th_message_of_the_window_has_a_note_and_no_other_message_has_it() {
 }
 
 #[test]
-fn a_message_after_the_window_passes() {
-    // The window of the config, not the 5 minutes of the default. The test moves the clock of
-    // the messages (`age_exchange`), so it does not sleep and a slow machine cannot change it.
-    const WINDOW_MS: i64 = 60_000;
-    let rig = Rig::with(|config| {
-        config.exchange_window = Duration::from_millis(WINDOW_MS as u64);
-    });
-    rig.create_floor();
-    rig.add_employee("eng", Some("ceo"));
-    rig.start("ceo");
-    rig.start("eng");
-    rig.live_idle("ceo");
-    rig.live_idle("eng");
-    fill(&rig, "ceo", "eng", 4, 0);
-    fill(&rig, "eng", "ceo", 4, 0);
-    let refused = rig.tool("ceo", "send", json!({"to": "eng", "text": "too soon"}));
-    assert!(refused.is_error, "{refused:?}");
-    // 10 s before the end of the window: the 8 messages still count.
-    age_exchange(&rig, "ceo", "eng", WINDOW_MS - 10_000);
-    let still = rig.tool(
-        "ceo",
-        "send",
-        json!({"to": "eng", "text": "still too soon"}),
-    );
-    assert!(still.is_error, "{still:?}");
-    // 1 s after the end of the window: they do not count any more.
-    age_exchange(&rig, "ceo", "eng", 11_000);
-    let late = rig.tool(
-        "ceo",
-        "send",
-        json!({"to": "eng", "text": "now it is fine"}),
-    );
-    assert!(!late.is_error, "{late:?}");
-    assert_eq!(plain_between(&rig, "ceo", "eng"), 9);
-}
-
-#[test]
-fn the_operator_is_never_counted_and_never_refused() {
+fn the_operator_is_never_counted() {
     let (rig, _ceo, _eng) = rig_with_two();
     // Ten messages of the operator to the employee are in the window. They do not count.
     fill(&rig, "operator", "eng", 10, 0);
@@ -1326,14 +1300,15 @@ fn the_operator_is_never_counted_and_never_refused() {
         assert!(!result.is_error, "message {n}: {result:?}");
     }
     assert!(
-        rig.events.notices.lock().unwrap().is_empty(),
-        "the rows of the operator caused no refusal and no notice"
+        limit_notices(&rig).is_empty(),
+        "the rows of the operator caused no notice"
     );
     assert!(
-        rig.tool("ceo", "send", json!({"to": "eng", "text": "9"}))
+        !rig.tool("ceo", "send", json!({"to": "eng", "text": "9"}))
             .is_error
     );
-    // The operator gives a task at the limit: the command of the operator is not refused.
+    assert_eq!(limit_notices(&rig).len(), 1);
+    // The operator gives a task: the command of the operator is not refused.
     let made = rig.tool(
         "ceo",
         "task_create",
@@ -1343,49 +1318,6 @@ fn the_operator_is_never_counted_and_never_refused() {
     rig.tower
         .task_assign(&rig.cwd, 1, "eng")
         .expect("the operator can give a task");
-}
-
-#[test]
-fn a_task_assignment_and_a_task_status_still_go_out_at_the_exchange_limit() {
-    let (rig, _ceo, _eng) = rig_with_two();
-    fill(&rig, "ceo", "eng", 4, 0);
-    fill(&rig, "eng", "ceo", 4, 0);
-    assert!(
-        rig.tool("ceo", "send", json!({"to": "eng", "text": "plain"}))
-            .is_error
-    );
-    let made = rig.tool(
-        "ceo",
-        "task_create",
-        json!({"title": "Work", "description": "Do it"}),
-    );
-    assert!(!made.is_error, "{made:?}");
-    let assigned = rig.tool(
-        "ceo",
-        "task_assign",
-        json!({"task": "T-1", "employee": "eng"}),
-    );
-    assert!(!assigned.is_error, "{assigned:?}");
-    let status = rig.tool(
-        "eng",
-        "task_update",
-        json!({"task": "T-1", "status": "blocked", "note": "stuck"}),
-    );
-    assert!(!status.is_error, "{status:?}");
-    let kinds: Vec<String> = rig
-        .db()
-        .all_messages()
-        .unwrap()
-        .into_iter()
-        .filter(|m| m.task_id.is_some())
-        .map(|m| m.kind)
-        .collect();
-    assert_eq!(kinds, ["task_assign", "task_status"]);
-    assert_eq!(
-        plain_between(&rig, "ceo", "eng"),
-        8,
-        "no plain message came in"
-    );
 }
 
 #[test]
@@ -1416,35 +1348,18 @@ fn the_task_messages_do_not_count_for_the_exchange_limit() {
         )
         .is_error
     );
-    // Two more plain messages fit (the 7th and the 8th). The task messages did not use a place.
+    // Two more plain messages make 8: no notice. The task messages did not count.
     for n in 7..=8 {
         let result = rig.tool("ceo", "send", json!({"to": "eng", "text": format!("m{n}")}));
         assert!(!result.is_error, "plain message {n}: {result:?}");
     }
-    let refused = rig.tool("ceo", "send", json!({"to": "eng", "text": "m9"}));
-    assert!(refused.is_error, "{refused:?}");
-}
-
-#[test]
-fn a_refused_message_does_not_use_a_start_slot() {
-    // `eng` has no session, and `ceo` may start it. The exchange is full. Each refusal must leave the
-    // start slots alone: after more refusals than START_LIMIT, the text is still the exchange text.
-    let rig = Rig::new();
-    rig.create_floor();
-    rig.add_employee("eng", Some("ceo"));
-    rig.start("ceo");
-    rig.live_idle("ceo");
-    fill(&rig, "ceo", "eng", 4, 0);
-    fill(&rig, "eng", "ceo", 4, 0);
-    for n in 1..=(tower_core::app::START_LIMIT + 3) {
-        let result = rig.tool("ceo", "send", json!({"to": "eng", "text": "again"}));
-        assert!(result.is_error, "call {n}: {result:?}");
-        assert_eq!(result.text, exchange_refusal("ENG"), "call {n}");
-    }
+    assert!(limit_notices(&rig).is_empty(), "{:?}", limit_notices(&rig));
+    // The 9th plain message gives the notice.
     assert!(
-        rig.calls().iter().all(|c| c.slug != "eng"),
-        "eng was never started"
+        !rig.tool("ceo", "send", json!({"to": "eng", "text": "m9"}))
+            .is_error
     );
+    assert_eq!(limit_notices(&rig).len(), 1);
 }
 
 #[test]
@@ -1460,11 +1375,10 @@ fn the_operator_gets_one_notice_for_each_pair_and_window() {
     rig.start("eng");
     rig.live_idle("ceo");
     rig.live_idle("eng");
-    let notices = |rig: &Rig| rig.events.employee_notices.lock().unwrap().clone();
     fill(&rig, "ceo", "eng", 4, -600_000);
     fill(&rig, "eng", "ceo", 4, -600_000);
-    // Four refusals, from both sides, make one notice.
-    let first_refusal = Instant::now();
+    // Four messages over the limit, from both sides, make one notice.
+    let first_message = Instant::now();
     for (from, to) in [
         ("ceo", "eng"),
         ("ceo", "eng"),
@@ -1472,25 +1386,22 @@ fn the_operator_gets_one_notice_for_each_pair_and_window() {
         ("ceo", "eng"),
     ] {
         let result = rig.tool(from, "send", json!({"to": to, "text": "again"}));
-        assert!(result.is_error, "{result:?}");
+        assert!(!result.is_error, "{result:?}");
     }
-    let refusals_took = first_refusal.elapsed();
+    let took = first_message.elapsed();
     assert!(
-        refusals_took < WINDOW,
-        "the 4 refusals took {refusals_took:?}, longer than the window: the test cannot conclude"
+        took < WINDOW,
+        "the 4 messages took {took:?}, longer than the window: the test cannot conclude"
     );
-    let first = notices(&rig);
+    let first = rig.events.employee_notices.lock().unwrap().clone();
     assert_eq!(first.len(), 1, "{first:?}");
     let (path, kind, text, slug) = &first[0];
     assert_eq!(path, &rig.cwd);
     assert_eq!(kind, "exchange_stopped");
-    assert_eq!(
-        text,
-        "The app stopped an exchange between Ada and ENG: 8 messages in 5 minutes."
-    );
+    assert_eq!(text, &exchange_notice("Ada", "ENG"));
     assert_eq!(
         slug, "ceo",
-        "the button goes to the tab of the refused employee"
+        "the button goes to the tab of the employee that went over the limit"
     );
     // The plain `notice` list has it too, as one entry of its kind.
     assert_eq!(
@@ -1503,21 +1414,18 @@ fn the_operator_gets_one_notice_for_each_pair_and_window() {
             .count(),
         1
     );
-    // A new window: the old messages are gone, 8 new ones come, and the next refusal has a new
-    // notice. The sleep is at least one window after the first notice (a slow machine only makes
-    // it longer).
+    // A new window: the old messages are gone, 8 new ones come, and the next message over the
+    // limit has a new notice. The sleep is at least one window after the first notice (a slow
+    // machine only makes it longer).
     std::thread::sleep(WINDOW + Duration::from_millis(200));
     age_exchange(&rig, "ceo", "eng", 3_600_000);
     fill(&rig, "eng", "ceo", 8, -600_000);
     let result = rig.tool("eng", "send", json!({"to": "ceo", "text": "again"}));
-    assert!(result.is_error, "{result:?}");
-    let second = notices(&rig);
+    assert!(!result.is_error, "{result:?}");
+    let second = rig.events.employee_notices.lock().unwrap().clone();
     assert_eq!(second.len(), 2, "{second:?}");
     assert_eq!(second[1].3, "eng");
-    assert_eq!(
-        second[1].2,
-        "The app stopped an exchange between ENG and Ada: 8 messages in 5 minutes."
-    );
+    assert_eq!(second[1].2, exchange_notice("ENG", "Ada"));
 }
 
 fn tower_core_now_ms() -> i64 {
@@ -2023,7 +1931,7 @@ fn an_employee_in_a_manager_loop_has_no_authority_through_the_chain() {
 }
 
 /// R6 (d): at most `START_LIMIT` starts by employees for one floor in the window. The operator
-/// is not limited. A refused call stores nothing.
+/// is not limited. Over the limit the start is refused, and the message is stored (T-28).
 #[test]
 fn employees_can_start_only_twelve_sessions_for_each_floor_in_ten_minutes() {
     assert_eq!(START_LIMIT, 12);
@@ -2051,21 +1959,27 @@ fn employees_can_start_only_twelve_sessions_for_each_floor_in_ten_minutes() {
         "employee_start",
         json!({"employee": "w13", "message": "work"}),
     );
-    assert!(result.is_error, "{result:?}");
+    // The start is refused, but the message is stored and waits for a session (T-28).
+    assert!(!result.is_error, "{result:?}");
     assert!(
-        result.text.contains("Start limit") && result.text.contains("Wait for the operator"),
+        result.text.contains("Start limit")
+            && result.text.contains("Wait for the operator")
+            && result.text.starts_with("The message waits, and the app did not start W13. Start limit: employees started 12 sessions on this floor in the last 10 minutes. The limit is 12. Do not start more sessions now. Wait for the operator."),
         "{}",
         result.text
     );
-    // `send` is limited too, and it stores nothing.
+    // `send` is limited the same way: no start, the message is stored.
     let result = rig.tool("ceo", "send", json!({"to": "w14", "text": "work"}));
-    assert!(result.is_error, "{result:?}");
+    assert!(!result.is_error, "{result:?}");
+    assert!(result.text.contains("Start limit"), "{}", result.text);
     assert_eq!(rig.calls().len(), calls, "no session started");
     assert_eq!(
         rig.db().all_messages().unwrap().len(),
-        stored,
-        "nothing stored"
+        stored + 2,
+        "both messages are stored"
     );
+    assert_eq!(rig.db().count_pending_messages("w13").unwrap(), 1);
+    assert_eq!(rig.db().count_pending_messages("w14").unwrap(), 1);
     // A message to a live employee is no start: it is not limited.
     rig.wait_first_turn(
         &rig.calls()

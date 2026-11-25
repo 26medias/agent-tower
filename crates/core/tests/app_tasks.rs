@@ -423,19 +423,21 @@ fn a_start_that_an_assignment_causes_counts_for_the_start_limit_but_the_operator
     make(&rig, "ceo", "Work", "Do it");
     let calls = rig.calls().len();
     let stored = rig.db().all_messages().unwrap().len();
+    // Over the limit the task is assigned and its message is stored; only the start waits (T-28).
     let result = rig.tool(
         "ceo",
         "task_assign",
         json!({"task": "T-1", "employee": "w13"}),
     );
-    assert!(refused(&result).contains("Start limit"), "{result:?}");
+    assert!(ok(&result).contains("Start limit"), "{result:?}");
     assert_eq!(rig.calls().len(), calls, "no session started");
     assert_eq!(
         rig.db().all_messages().unwrap().len(),
-        stored,
-        "nothing stored"
+        stored + 1,
+        "the assignment message is stored"
     );
-    assert_eq!(task(&rig, 1).assignee, None);
+    assert_eq!(rig.db().count_pending_messages("w13").unwrap(), 1);
+    assert_eq!(task(&rig, 1).assignee.as_deref(), Some("w13"));
     // An assignee that is live needs no start.
     ok(&rig.tool(
         "ceo",
@@ -480,7 +482,8 @@ fn the_messages_of_a_task_do_not_count_for_the_loop_limit() {
             let result = rig.tool(from, "send", json!({"to": to, "text": format!("m{n}")}));
             assert!(!result.is_error, "{from} -> {to} message {n}: {result:?}");
         }
-        refused(&rig.tool(from, "send", json!({"to": to, "text": "one too many"})));
+        // The 31st is not refused (T-28): it goes out, and the operator gets a notice.
+        ok(&rig.tool(from, "send", json!({"to": to, "text": "one too many"})));
     }
     // At the limit, a task message still goes out.
     ok(&rig.tool(
@@ -529,10 +532,11 @@ fn the_text_for_a_waiting_task_message_orders_the_receiver_and_does_not_name_sen
 }
 
 /// Probe P12 (finding M4): two agents that assign and answer each other had no limit, because the
-/// task messages do not count for the loop limit of `send`. They have a limit of their own now:
-/// `TASK_MESSAGE_LIMIT` for the ordered pair in a rolling hour.
+/// task messages do not count for the loop limit of `send`. They have a signal of their own:
+/// over `TASK_MESSAGE_LIMIT` for the pair in a rolling hour, the operator gets one notice. Nothing
+/// is refused (T-28).
 #[test]
-fn the_task_messages_of_one_pair_have_a_limit_of_their_own() {
+fn the_task_messages_of_one_pair_over_their_limit_go_out_and_the_operator_gets_one_notice() {
     let rig = rig_with_team();
     make(&rig, "pm", "Ping", "Again and again");
     let limit = tower_core::store::TASK_MESSAGE_LIMIT;
@@ -556,44 +560,42 @@ fn the_task_messages_of_one_pair_have_a_limit_of_their_own() {
     }
     assert_eq!(messages_of_kind(&rig, KIND_TASK_ASSIGN), 60);
     assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 60);
-    let status_before = task(&rig, 1).status;
-    let events_before = rig.db().task_events(1).unwrap().len();
+    let notices = |rig: &Rig| -> Vec<String> {
+        rig.events
+            .employee_notices
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, kind, _, _)| kind == "exchange_stopped")
+            .map(|(_, _, text, _)| text.clone())
+            .collect()
+    };
+    assert!(notices(&rig).is_empty(), "{:?}", notices(&rig));
 
-    // The next assignment and the next status change are refused. The text tells the agent to stop.
-    let assign = rig.tool(
+    // The next assignment and the next status change go out. The task changes.
+    ok(&rig.tool(
         "pm",
         "task_assign",
         json!({"task": "T-1", "employee": "eng"}),
-    );
-    let text = refused(&assign);
-    assert!(
-        text.contains("Stop now") && text.contains("Wait for the operator"),
-        "{text}"
-    );
-    assert!(text.contains("60"), "{text}");
-    let update = rig.tool(
+    ));
+    ok(&rig.tool(
         "eng",
         "task_update",
         json!({"task": "T-1", "status": "review"}),
-    );
-    let text = refused(&update);
-    assert!(
-        text.contains("Stop now") && text.contains("Wait for the operator"),
-        "{text}"
-    );
-    // A refusal changes nothing.
-    assert_eq!(task(&rig, 1).status, status_before);
-    assert_eq!(rig.db().task_events(1).unwrap().len(), events_before);
-    assert_eq!(messages_of_kind(&rig, KIND_TASK_ASSIGN), 60);
-    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 60);
-    // Another pair has its own count, a plain message still goes, and the operator is free.
-    ok(&rig.tool(
-        "ceo",
-        "task_assign",
-        json!({"task": "T-1", "employee": "eng"}),
     ));
-    ok(&rig.tool("pm", "send", json!({"to": "eng", "text": "plain"})));
-    rig.tower.task_assign(&rig.cwd, 1, "eng").unwrap();
+    assert_eq!(task(&rig, 1).status, TaskStatus::Review);
+    assert_eq!(messages_of_kind(&rig, KIND_TASK_ASSIGN), 61);
+    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 61);
+    // ONE notice for the pair, whichever side went over.
+    let seen = notices(&rig);
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(
+        seen[0].starts_with("Possible loop: ")
+            && seen[0].contains("sent more than 60 task messages to")
+            && seen[0].ends_with("The app delivered all of them. Check the task board."),
+        "{}",
+        seen[0]
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -660,7 +662,70 @@ fn only_the_assignee_the_creator_the_ceo_and_the_pm_may_update_a_task() {
 }
 
 #[test]
-fn a_status_change_tells_the_assigner_or_the_creator_but_never_the_caller() {
+fn a_task_sent_back_to_in_progress_tells_the_assignee() {
+    // T-27 F2: the giver sends the task back. On main nobody was told: the giver is the caller,
+    // and the app told only the giver.
+    let rig = rig_with_team();
+    let eng = session_of(&rig, "eng");
+    make(&rig, "pm", "Work", "Do it");
+    ok(&rig.tool(
+        "pm",
+        "task_assign",
+        json!({"task": "T-1", "employee": "eng"}),
+    ));
+    ok(&rig.tool(
+        "eng",
+        "task_update",
+        json!({"task": "T-1", "status": "review"}),
+    ));
+    let before = rig
+        .db()
+        .all_messages()
+        .unwrap()
+        .iter()
+        .filter(|m| m.to_slug == "eng" && m.kind == KIND_TASK_STATUS)
+        .count();
+    assert_eq!(before, 0);
+    ok(&rig.tool(
+        "pm",
+        "task_update",
+        json!({"task": "T-1", "status": "in_progress", "note": "The test is missing. Add it."}),
+    ));
+    let to_eng: Vec<String> = rig
+        .db()
+        .all_messages()
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.to_slug == "eng" && m.kind == KIND_TASK_STATUS)
+        .map(|m| m.from_slug)
+        .collect();
+    assert_eq!(to_eng, ["pm"], "the assignee gets one status message");
+    // It goes out by the paste or by the Stop hook (eng can be in its turn of the assignment).
+    let got = || {
+        let mut texts = rig.hook_texts(&eng);
+        texts.extend(rig.paste_text(&eng));
+        texts
+            .into_iter()
+            .find(|text| text.contains("Note: The test is missing. Add it."))
+    };
+    wait_for("the assignee gets the message", || got().is_some());
+    let text = got().unwrap();
+    assert!(text.contains("> Status: in_progress"), "{text}");
+    assert!(text.contains("the task came back to you"), "{text}");
+    // The giver is the caller: it gets nothing.
+    assert_eq!(
+        rig.db()
+            .all_messages()
+            .unwrap()
+            .iter()
+            .filter(|m| m.to_slug == "pm" && m.kind == KIND_TASK_STATUS && m.from_slug == "pm")
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn a_status_change_tells_the_assigner_or_the_creator_and_the_assignee_but_never_the_caller() {
     let rig = rig_with_team();
     let ceo = session_of(&rig, "ceo");
     let pm = session_of(&rig, "pm");
@@ -703,28 +768,36 @@ fn a_status_change_tells_the_assigner_or_the_creator_but_never_the_caller() {
         json!({"task": "T-1", "status": "in_progress"}),
     ));
     assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 1);
-    // The assigner itself changes the status: nobody is told.
+    // The assigner itself changes the status: only the assignee (`eng`) is told (T-27 F2).
     ok(&rig.tool(
         "ceo",
         "task_update",
         json!({"task": "T-1", "status": "blocked"}),
     ));
-    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 1);
-    // The `pm` changes it: the assigner (`ceo`) is told.
+    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 2);
+    let last = rig.db().all_messages().unwrap().pop().unwrap();
+    assert_eq!(
+        (last.from_slug.as_str(), last.to_slug.as_str()),
+        ("ceo", "eng")
+    );
+    // The `pm` changes it: the assigner (`ceo`) and the assignee (`eng`) are told, one time each.
     ok(&rig.tool(
         "pm",
         "task_update",
         json!({"task": "T-1", "status": "in_progress"}),
     ));
-    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 2);
-    let last = rig.db().all_messages().unwrap().pop().unwrap();
+    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 4);
+    let all = rig.db().all_messages().unwrap();
+    let two: Vec<(&str, &str, &str)> = all[all.len() - 2..]
+        .iter()
+        .map(|m| (m.from_slug.as_str(), m.to_slug.as_str(), m.kind.as_str()))
+        .collect();
     assert_eq!(
-        (
-            last.from_slug.as_str(),
-            last.to_slug.as_str(),
-            last.kind.as_str()
-        ),
-        ("pm", "ceo", KIND_TASK_STATUS)
+        two,
+        [
+            ("pm", "ceo", KIND_TASK_STATUS),
+            ("pm", "eng", KIND_TASK_STATUS)
+        ]
     );
 
     // Nobody assigned the task: the creator is told.
@@ -1017,14 +1090,20 @@ fn the_operator_makes_gives_and_changes_tasks_and_reads_reports() {
     rig.tower.task_assign(&rig.cwd, 1, "qa").unwrap();
     assert!(rig.calls().iter().any(|c| c.slug == "qa"));
 
-    // A status change by the operator. The operator assigned the task: nobody is told.
+    // A status change by the operator. The operator assigned the task, so only the assignee
+    // (`qa`) is told (T-27 F2).
     let status_before = messages_of_kind(&rig, KIND_TASK_STATUS);
     let updated = rig
         .tower
         .task_update(&rig.cwd, 1, TaskStatus::Blocked, Some("waiting"))
         .unwrap();
     assert_eq!(updated.status, TaskStatus::Blocked);
-    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), status_before);
+    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), status_before + 1);
+    let told = rig.db().all_messages().unwrap().pop().unwrap();
+    assert_eq!(
+        (told.from_slug.as_str(), told.to_slug.as_str()),
+        ("operator", "qa")
+    );
     let events = rig.db().task_events(1).unwrap();
     let last = events.last().unwrap();
     assert_eq!(
