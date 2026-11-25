@@ -11,7 +11,6 @@ Labels:
 - **DECISION (default, operator can change at gate 1)**: the operator did not answer the question. The note uses the recommendation.
 - **NOT TRACED**: not verified. Do not build on it.
 - **AGREED WITH VIKTOR**: Viktor answered the point (T-18). Section 13 gives his answer.
-- **PENDING VIKTOR**: I sent the point to Viktor and wrote my default here. See section 13.
 
 Each `path:line` is for the branch `main` at commit `3915a25`. The files in `ui/src` are the same as at `3bb1fc0` (`git diff --stat 3bb1fc0 HEAD -- ui/src` gives no line).
 
@@ -34,19 +33,8 @@ All rows are **DECISION (default, operator can change at gate 1)**.
 | D11 | The pixel art keeps its night palette, in a scene frame. Art packs come later. | 7.5 |
 | D12 | No pop-out window and no floating panel in V1.0. | 2 |
 | D13 | Linux only for V1.0. | — |
-| D14 | The project tabs are in the app bar, right of the floor menu. The whole screen under the app bar shows the active project. | 15.1 |
-| D15 | All projects of a floor have the same team. Each project has its own sessions, tasks, reports and messages. | 15.1 |
-| D16 | A project can be renamed and archived. No delete in V1. | 15.1 |
-| D17 | One employee can have up to 3 open questions, each with its own subject. | 15.2 |
-| D18 | The question queue is kept on disk. A restart does not drop a question. | 15.2 |
-| D19 | The CLI questions (status `question`) are in the question queue too, with `Open the terminal`. | 15.2 |
-| D20 | The question dialog does not open by itself. A button in the app bar, a toast and the desktop notification announce a question. | 15.2 |
-| D21 | `Close it` (no answer) tells the agent that the operator closed its question. | 15.2 |
-| D22 | "Talk about it" does not send its text while the tab has a draft. | 15.2 |
-| D23 | The Floor Manager opens from the floor header, the floor menu and `Ctrl+Shift+M`. Its tab is the first tab of the session row. | 15.3 |
-| D24 | The Efficiency Officer is a staff card at the right of the CEO in the hierarchy. The operator can remove it. | 15.4 |
 
-D14 to D24 come from the issue list of the operator (T-25), section 15. The 9 questions of T-3 section 10 map to these decisions: 1 → D6, 2 → D7, 3 → D8, 4 → D5, 5 → D9, 6 → D11, 7 → D10, 8 → D12, 9 → answered by the operator: no Day 1 (D2).
+The 9 questions of T-3 section 10 map to these decisions: 1 → D6, 2 → D7, 3 → D8, 4 → D5, 5 → D9, 6 → D11, 7 → D10, 8 → D12, 9 → answered by the operator: no Day 1 (D2).
 
 ## 1. What the screen is today (verified)
 
@@ -111,8 +99,7 @@ One row, full window width, 30 px high (`--strip-h`, `ui/src/app.css:24`), above
 | Logo | Text "AGENT TOWER" | Font `--display`, 14 px, colour `--accent` (as `BuildingColumn.svelte:57`, `:206-209`). The badge "mock" stays beside it (`BuildingColumn.svelte:59-61`). |
 | Floor menu | Floor logo 18 × 18 px, floor name, `▾` | A ghost button. Section 3.2. |
 | Path | The path of the open floor | Colour `--dim`, cut with an ellipsis. It is the first part that hides when the bar is narrow. |
-| Project tabs | The projects of the open floor, and `+ New project` | Section 15.1. |
-| Attention block | The amber and red states of `TopStrip`, and the button of the question queue | Sections 3.3 and 15.2. |
+| Attention block | The amber and red states of `TopStrip` | Section 3.3. |
 | `Layout ▾` | Menu | Section 4.6. |
 | `Mods` | Opens the Mods window | A dot of 8 px in `--accent` with a count, when a mod waits for a review. The dot comes with M3. In M1 and M2 the button text is `Layouts`, and it opens the window "Layouts and themes" (section 6.2). From M3 the text is `Mods`. |
 | `Settings` | The button of today (`BuildingColumn.svelte:62-80`) | The same icon and text. |
@@ -131,7 +118,6 @@ A click on the floor name opens a menu, 320 px wide. It is there in each layout,
 |     /home/demo/second                  |
 | [G] gone                    missing    |
 | -------------------------------------- |
-|     Floor manager...      Ctrl+Shift+M |
 |     Open a folder...                   |
 +----------------------------------------+
 ```
@@ -149,7 +135,7 @@ The states and the texts of `TopStrip` do not change (`ui/src/lib/components/Top
 | State | Bar |
 |-------|-----|
 | Nothing needs attention | As in 3.1. |
-| One or more questions, or one or more requests | The whole bar turns amber, as the strip does today. The button of the question queue (15.2) sits between the project tabs and `Layout ▾`. It replaces the amber request row of today. The path hides first. |
+| One or more questions, or one or more requests | The whole bar turns amber, as the strip does today. The amber rows of today sit between the path and `Layout ▾`. The path hides first. |
 | The folder of the open floor is gone | The whole bar turns red, with "Forget this floor" and "Check again". A question is an amber box in it. |
 | Edit mode, preview, safe mode | The bar shows the mode (sections 5.3, 7.3, 7.6). The attention block stays, left of the buttons of the mode. A question always shows. |
 
@@ -801,11 +787,6 @@ The same flow, with these points:
 | `Ctrl+←`, `Ctrl+→` | Change the tab order. In edit mode only. | M1 |
 | `Ctrl+Shift+0` | Safe mode. | M2 |
 | `Ctrl+Shift+D` | The debug paste bar. It exists (`+page.svelte:65-73`). | today |
-| `Ctrl+Shift+Q` | Open the question dialog. | V1 (15.2) |
-| `Ctrl+Shift+M` | Open the Floor Manager of the open floor. | V1 (15.3) |
-| `Ctrl+Shift+PageDown`, `Ctrl+Shift+PageUp` | Next and previous project tab. | V1 (15.1) |
-| `F2` | Rename the focused project tab. | V1 (15.1) |
-| `Ctrl+Enter` | In the question dialog: `Send`. | V1 (15.2) |
 
 Each new key with `Ctrl+Shift` is caught in the capture phase, so that the terminal does not get it. The keys with no `Ctrl+Shift` work only in the edit mode, where the terminal is inert.
 
@@ -891,7 +872,6 @@ Save, switch and reset:
 | Panel slot | The panel decides (6.1). | S1, S2 | S3, S4, S5, S9 | The panel decides. The app bar always shows it. | The panel decides. |
 | Mods window | "No mod yet. Tell an agent to add one." | A spinner in the list while `Reload` runs. | The badge `error` and the error box. | The window is a modal; the app bar under the backdrop is amber, and the toast waits (`Toasts.svelte:14-15`). | no effect |
 | Review dialog | "This mod asks for no access to your floor." | none | The dialog closes if the files change (8.3). | As the Mods window. | no effect |
-| Project tabs, question dialog, Floor Manager | See the tables "States" in 15.1, 15.2 and 15.3. | | | | |
 | Token editor | none | none | A value that is not a colour: a border of 1 px `--danger` on the field, and the last good value stays active. | no effect | no effect |
 
 ## 12. Open work items (not done in this task)
@@ -918,8 +898,6 @@ All icons: PNG with a transparent background, drawn on a pixel grid at 32 × 32 
 | K14 | `state-review` | A clipboard with a magnifying glass | Card S8, the review dialog |
 | K15 | `state-empty` | A dotted square with a plus sign | Card S10 |
 | K16 | `mod-default` | A puzzle piece | A mod or a panel with no icon |
-| K17 | `floor-manager` | A hard hat with a wrench | The button `Floor manager`, its tab (16 × 16 px) (15.3) |
-| K18 | `question` | A speech bubble with `?`, in the question colour `#ffc56b` | The button of the question queue in the app bar (16 × 16 px), the empty dialog (32 × 32 px) (15.2) |
 
 Later, not for V1.0: a first art pack (a day office) with the 9 files of `ui/static/art/` at the same pixel sizes.
 
@@ -943,18 +921,10 @@ Elise owns the final wording. The texts in this note are the working texts.
 | E10 | The help text for safe mode in Settings, and one paragraph for the README. | 7.6 |
 | E11 | The one sentence about `user.css` ("A new version of Agent Tower can break it."). | 7.2 |
 | E12 | The UX parts of `AGENTS.md`: what the agent must tell the person after an install ("Open Mods and turn it on."). The content of `AGENTS.md` is owned by Viktor (T-2 section 8). | 8.1 |
-| E13 | The project tabs: the tab menu, the tooltips, the dialog "New project", its errors, the archived list. | 15.1 |
-| E14 | The question dialog: the title, the labels, the button texts, "Sent to <name>.", "No question waits. Good work.", the text for an asker with no session, the toast. | 15.2 |
-| E15 | The prompt of "Talk about it": "Let's talk about "<subject>". Explain it to me." and the toast for a draft. | 15.2 |
-| E16 | The messages to the agent: the answer body, and "The operator closed your question … with no answer." | 15.2 |
-| E17 | The Floor Manager: the button, the menu item, the line above its terminal. | 15.3 |
-| E18 | The chip `staff` and its tooltip. | 15.4 |
-| E19 | The tooltip of the model, and the text about a new session after a change of the CLI. | 15.5 |
-| E20 | The tooltip of the "draft" badge. | 15.6 |
 
 ## 13. Points sent to Viktor (T-18)
 
-I sent 10 points to Viktor at the start of this task. He answered all 10 (T-18). Point 11 came from his answer to point 6; he answered it too. Points 12 to 17 come from T-25 (section 15); I sent them on 2026-11-24.
+I sent 10 points to Viktor at the start of this task. He answered all 10 (T-18). Point 11 came from his answer to point 6; he answered it too. No point is open.
 
 | # | Point | State | Result in this note |
 |---|-------|-------|---------------------|
@@ -969,12 +939,6 @@ I sent 10 points to Viktor at the start of this task. He answered all 10 (T-18).
 | 9 | Safe mode: the key and the start option. | AGREED | `Ctrl+Shift+0` and `agent-tower --safe`. (7.6) |
 | 10 | The app bar and Day 1. | CLOSED | The operator removed Day 1. The app bar and the new default layout come with M1. |
 | 11 | `Remove` of an installed layout or theme in the Mods window. Viktor's rule of point 2 says that the app never writes in `layouts/` except for "Save as". | AGREED (fact of Viktor) | App commands `layout_delete(name)` and `theme_delete(name)`, after "Sure?". Both refuse a built-in item. A deleted active item gives `default` or `night`. The folder rule is now: the app never changes a file of `mods/`, `layouts/`, `themes/`; it makes a new layout file for "Save as"; it deletes only for "Remove" in the app (`.swarm/worktrees/T-18/docs/ipc-mods.md:52-54`). (6.2, 7.2, 8.2) |
-| 12 | Projects (T-25). | PENDING VIKTOR | Name 1-40 characters, slug `[a-z0-9-]`, folder `.swarm/projects/<slug>/`. One team for the floor; sessions, tasks, reports, messages and worktrees for each project. States `active` and `archived`, no delete. The app keeps the active project of each floor. The setup agent makes the first project, named as the floor. (15.1) |
-| 13 | The operator question (T-25). | PENDING VIKTOR | Fields: id, floor, project, from, subject (1-80), context (0-2000), choices (0-6, each 1-80), task id, at. States `open`, `talking`, `answered`, `closed`, `withdrawn`. Up to 3 open for each employee. Kept on disk. The CLI questions are in the queue. The answer and the close go to the agent as messages. (15.2) |
-| 14 | The Floor Manager (T-25). | PENDING VIKTOR | A reserved session for each floor, slug `floor-manager`, no employee file. It can change `floor.toml`, the employee files and the look; it cannot read the project. A raise of a permission policy needs the operator. (15.3) |
-| 15 | The Efficiency Officer (T-25). | PENDING VIKTOR | Slug `efficiency-officer`, role "Efficiency Officer", manager `ceo`, `read_only`, always proposed by the setup agent, removable. A field `staff: true` in place of a rule on the role text. (15.4) |
-| 16 | The CLI and the model (T-25). | PENDING VIKTOR | Does the data give the model of the live session? A change of the CLI gives a fresh session at the next start (item 3 of T-25). (15.5) |
-| 17 | The draft flag and delivery while working (items 5 and 7 of T-25). | PENDING VIKTOR | No data change from me. The draft gate stays when messages are sent while an agent works. (15.6) |
 
 ## 14. NOT TRACED
 
@@ -985,378 +949,3 @@ I sent 10 points to Viktor at the start of this task. He answered all 10 (T-18).
 - If the system colour picker (`<input type="color">`) works in WebKitGTK (7.7).
 - The control for a frame that navigates itself (6.3). Probe P1b must prove it before M3. Viktor confirms that no control is proven.
 - https://herdr.dev/: I did not read it. I used the facts of T-2 section 2.
-- 15.2: that Claude Code and Codex keep a prompt that the operator types while they work, and send it after the turn. OpenCode: not known.
-- 15.2: that the data can give the last lines of the terminal for a CLI question.
-- 15.4: the desk order of the room for a new employee.
-- 15.6: the real cause of "draft" with no key. The two causes in 15.6 are leads from the code, not proven.
-
-## 15. Additions from the issue list of the operator (T-25)
-
-The operator asked for these items in V1 (T-25, word for word). This section gives the screens and the flows. Viktor writes the data in T-18. Each name and each state here is my proposal until Viktor agrees: the label is **PENDING VIKTOR** (section 13, points 12 to 17).
-
-Each new decision is **DECISION (default, operator can change at gate 1)**. They are D14 to D24 in section 0.
-
-The milestone of each item is "V1, with M1", because the operator wants it in V1 and it does not need a mod. T-18 can put it in another milestone; then the acceptance test moves with it.
-
-### 15.1 Project tabs and "New project"
-
-**Purpose.** One floor can hold more than one project of the same repository. Each project has its own sessions, tasks, reports and messages, in `.swarm/projects/<project-slug>/` (T-25). So a new piece of work starts with fresh sessions and a clean board.
-
-**The model, for the operator** (PENDING VIKTOR, point 12):
-
-- A project has a name (1 to 40 characters) and a slug (`[a-z0-9-]`, made from the name). The slug is the folder name.
-- The team is the team of the floor: all projects of a floor have the same employees. A project has its own sessions of these employees. **DECISION D15.** Reason: the Floor Manager changes the team of the floor (15.3), and one team is one place to change it.
-- A new floor has one project. The setup agent makes it while it sets up the floor. Its default name is the name of the floor.
-
-**Place: in the app bar (D14).** The project tabs are in the app bar, right of the floor menu, because the project changes the whole screen: the session tabs, the roster status, the room, the hierarchy, the team activity and the task board. The app bar is in each layout (D6), so the tabs are always there.
-
-```
-+--------------------------------------------------------------------------------------------------+
-| AGENT TOWER | [D] Demo Tower v | Login rework | Billing (*)1 | + New project |   [Layout v] [Mods] [Settings] |
-+--------------------------------------------------------------------------------------------------+
-                                   active tab      a project with a question
-```
-
-| Part | Size and style |
-|------|----------------|
-| A project tab | Height 22 px, padding 0 10 px, text 12 px `--text`, max width 180 px (the name is cut with an ellipsis, the tooltip has the full name and the folder). A gap of 2 px between tabs. |
-| Active tab | Background `--panel-2`, bottom border 2 px `--accent`, bold text. |
-| Other tab | Background transparent, text `--dim`. Hover: text `--text`. |
-| Attention mark | A project that is not active, with one or more questions (15.2) or a CLI in `question`: a dot of 6 px `--st-question` and the count, 11 px, left of the name. The active project shows no mark: the attention block shows it. |
-| `+ New project` | A ghost button, 22 px high, text 12 px `--dim`. |
-| Too many tabs | When the tabs do not fit, the last ones go into a menu `▸ <n> more` at the end of the row. The active tab is always visible. |
-
-When the bar is narrow, the path of the floor hides first (3.1), then the tabs collapse into the menu, then `+ New project` shows as `+` with its text in the tooltip.
-
-**Actions.**
-
-| Action | Pointer | Keyboard |
-|--------|---------|----------|
-| Switch project | Click a tab. | `Ctrl+Shift+PageDown` next, `Ctrl+Shift+PageUp` previous (caught in the capture phase). |
-| Rename | Double-click the tab, or `Rename` in its menu (right-click). An edit field in the tab: `Enter` saves, `Esc` cancels. | `F2` on a focused tab. |
-| Archive | `Archive` in the menu of the tab. | — |
-| New project | `+ New project`. | — |
-
-- A switch keeps the sessions of the other project running. The terminal shows the last active session of the new project. The app keeps the active project of each floor, also after a restart.
-- The menu of a tab: `Rename`, `Open the folder`, `Archive`. **DECISION D16: no "Delete" in V1.** A delete removes tasks and reports for ever. `Archive` hides the tab, and the files stay on disk.
-- `Archive` is disabled while a session of the project is live. Its tooltip: "Stop the sessions of this project first." It has the "Sure?" step (`ConfirmButton.svelte:7`).
-- The list "Archived projects" is in the dialog "New project", under the form. Each row has `Restore`.
-- The last project of a floor cannot be archived.
-
-**The dialog "New project".** A modal, 420 px wide, with the rules of `modal.ts`.
-
-```
-+----------------------------------------------+
-| New project in Demo Tower                    |
-|                                              |
-| Name                                         |
-| [ Billing                                  ] |
-| Folder: .swarm/projects/billing/             |
-|                                              |
-| The same team, with new sessions. The task   |
-| board, the reports and the messages start    |
-| empty. The other projects keep running.      |
-|                                              |
-| [x] Start Ada (CEO) now                      |
-|                                              |
-|                      [Cancel] [Create project]|
-| -------------------------------------------- |
-| ARCHIVED PROJECTS                            |
-|   Old login     archived 2026-11-20 [Restore]|
-+----------------------------------------------+
-```
-
-- The focus starts in the name field. `Create project` is disabled while the name is empty.
-- The folder line shows the slug while the operator types, in `--dim` 11 px `--mono`.
-- Errors under the field, in `--danger` 12 px: "A project with this name exists." (the same slug), "Use letters or digits." (no slug can be made).
-- The checkbox names the CEO of the floor. Default: checked. The CEO session starts in the new project and waits for the first request of the operator.
-- After `Create project`: the dialog closes, the new tab is active, and the terminal shows the CEO (or "No live session" when the box was not checked).
-- An archived list with no row does not show.
-
-**A new floor.** A new floor starts with the setup agent only (T-25). The app bar shows one tab with the floor name. `+ New project` is disabled while the floor has no team. Its tooltip: "The setup agent must make the team first." The session tabs show "Setup" only, as today (`Tabs.svelte:19`).
-
-**States.**
-
-| State | What the operator sees |
-|-------|------------------------|
-| Empty | A floor always has one project. No empty state. |
-| Loading | A switch shows the old project until the data of the new one is there. If it takes more than 300 ms, a spinner of 12 px shows in the new tab. |
-| Error | The project folder is missing or not readable: the tab shows `!` in `--danger`, and the work area shows "The folder .swarm/projects/<slug>/ is missing." with `Open the floor folder`. |
-| `question` | The attention mark on the tab (above). |
-| `stopped` | A project with no live session has no mark. |
-
-**Acceptance test (V1).**
-
-1. Open a new folder as a floor. The app bar shows one project tab with the floor name. The session tabs show "Setup". `+ New project` is disabled, and its tooltip says why.
-2. Let the setup agent make the team. `+ New project` becomes active.
-3. Click `+ New project`. Type "Billing". The folder line says `.swarm/projects/billing/`. Click `Create project`.
-4. The tab "Billing" is active. The terminal shows the CEO of a new session: the CLI does not know the work of the first project. The task board is empty.
-5. Give the CEO a small request in "Billing". A task shows on the board of "Billing" only. Click the first tab: its board does not have this task.
-6. On disk, the task and its report are under `.swarm/projects/billing/`.
-7. In the first project, an agent asks a question while "Billing" is active. The first tab shows the amber dot and "1". The attention block shows the question.
-8. Press `Ctrl+Shift+PageUp`. The first project is active. The sessions of "Billing" still run.
-9. Restart the app. The active project of the floor is the same as before the restart.
-10. Stop the sessions of "Billing". `Archive` → `Sure?`. The tab goes away. The folder stays. `+ New project` lists "Billing" under "Archived projects". `Restore` brings the tab back.
-
-### 15.2 The operator question dialog
-
-**Purpose.** An agent that needs the operator asks through the MCP tool (today `ask_operator`, `docs/ipc-final.md:456-488`). The app keeps the questions in a queue and shows them in a dialog, with the context, a choice or a text field, and a button to talk about the question with the agent. It replaces the amber request row of today (`TopStrip.svelte:94-112`) and its "Done" button (T-25).
-
-**The question, for the operator** (PENDING VIKTOR, point 13):
-
-| Field | On the screen |
-|-------|---------------|
-| From | The name and the role of the employee, the floor, the project. |
-| Subject | One line, 1 to 80 characters. The title of the question. |
-| Context | 0 to 2000 characters: paragraphs and `code`. The agent writes why it asks, what it tried, and the effect of each choice. |
-| Choices | 0 to 6 buttons, each 1 to 80 characters. |
-| Text answer | A text field. It shows when the question has no choice, and under the choices as "Or type your answer". |
-| Task | The task id, if the agent gives one. A click opens the task. |
-| At | The time of the question. |
-
-States of a question: `open`, `talking` (the operator pressed "Talk about it"), `answered`, `closed` (closed by the operator with no answer), `withdrawn` (the agent asked again with the same subject, or withdrew it). Only `open` and `talking` are in the queue.
-
-- **DECISION D17.** One employee can have up to 3 open questions, each with its own subject. Today the app keeps one request for each employee, and a new one replaces the old one (`docs/ipc-final.md:474-475`). The operator can lose a question that way.
-- **DECISION D18.** The queue is kept on disk. A restart does not drop a question (today it does: `docs/ipc-final.md:460`). Item 2 of T-25: a lost question stalls the work.
-- The CLI questions (the status `question`: a permission prompt in the terminal) are in the queue too, as items with no answer field. Reason: the operator must see at once which employee asks (the role of this product), in one place. **DECISION D19.**
-
-**The app bar.** The amber request row of today goes away. The attention block (3.3) shows one amber button:
-
-```
-| ... | (?) 3 questions  [Answer] | [Layout v] [Mods] [Settings] |
-```
-
-- The button has the background `--st-question` and the text `--accent-ink`, 12 px bold, as the asking pulse of today (`@keyframes ask-pulse`, `Tabs.svelte:198`). It pulses for 3 s when a new question comes, then it stays amber with no pulse.
-- Text: "1 question: <name> (<role>)" for one item, "<n> questions" for more.
-- Click or `Ctrl+Shift+Q`: open the dialog. When the only item is a CLI question, the click opens the terminal of that employee, as `Open` does today.
-- The whole bar is amber, as today (3.3), while an item is in the queue. So the rule for the eye does not change.
-
-**DECISION D20: the dialog does not open by itself.** It opens on a click only. Reason: a dialog that opens while the operator types in a terminal takes the keys, and a key such as `Enter` can send a wrong answer. A new question gives: the pulse of the button, a toast "<name> (<role>) asks: <subject>" with `Answer` (an information toast, 10 s), the amber tab of the employee ("needs you", `Tabs.svelte:50-52`), and the desktop notification of today when the window has no focus (`docs/ipc-final.md:480-482`).
-
-**The dialog.** A modal, 760 × 520 px, with the rules of `modal.ts`. In a smaller window: the window less 48 px on each side. The list is 240 px wide.
-
-```
-+------------------------------------------------------------------------------+
-| QUESTIONS FOR YOU  3                                                      x  |
-+--------------------------+---------------------------------------------------+
-| > Ada (CEO)        12:41 | Demo Tower · Billing · task T-4                   |
-|   Pick the colour of the | Ada (CEO) asked at 12:41                          |
-|   login button           |                                                   |
-|                          | PICK THE COLOUR OF THE LOGIN BUTTON               |
-|   Lin (Engineer)   12:38 |                                                   |
-|   Run sudo apt install   | The design note gives two colours. Blue matches   |
-|   libwebkit2gtk          | the logo. Green matches the "start" buttons.      |
-|                          | Mila waits for this to build the page.            |
-|   Maya (PM) talking 12:30|                                                   |
-|   Second Floor           |  [ Blue ]  [ Green ]  [ Keep the old colour ]     |
-|   Merge T-12 now?        |                                                   |
-|                          |  Or type your answer                              |
-|   CLI: Sam (Engineer)    |  [                                             ]  |
-|   asks in the terminal   |  [                                             ]  |
-|                          |                                                   |
-|                          | [Talk about it]             [Close it]  [Send]    |
-+--------------------------+---------------------------------------------------+
-```
-
-The list:
-
-- One row for each item, oldest first. A row is 2 or 3 lines: name and role (12 px bold), the time at the right (11 px `--dim`); the floor and the project, only when they are not the open ones (11 px `--dim`); the subject (12 px, 2 lines at most, ellipsis).
-- The selected row has a left border of 2 px `--st-question` and background `--panel-2`.
-- An item in `talking` has the badge `talking` (11 px, border 1 px `--st-working`).
-- A CLI question has the text "CLI: <name> (<role>)" and "asks in the terminal".
-- `↑` `↓` move in the list. The dialog opens on the oldest item.
-
-The detail of a question from the MCP tool:
-
-- A line in 11 px `--dim`: the floor, the project, the task id (a link). A second line: "<name> (<role>) asked at <time>".
-- The subject: 14 px, bold, `--text`.
-- The context: 13 px, line height 1.5, `--text`. It scrolls inside the detail when it is long. `code` uses `--mono`.
-- The choices: one button for each one, 32 px high, padding 0 12 px, in one row that wraps. A click selects it: border 2 px `--accent`. A second click on the same button removes the selection.
-- The text field: 3 rows, it grows to 8 rows. The placeholder is "Type your answer" when there is no choice, else the label "Or type your answer" is above it.
-- The operator can select a choice AND type a text. Both go to the agent.
-- `Send`: the primary button. It is disabled until a choice is selected or the text is not empty. `Ctrl+Enter` in the dialog does the same. `Enter` in the text field adds a line.
-- `Close it`: closes the question with no answer. It has the "Sure?" step. The agent gets a message: "The operator closed your question "<subject>" with no answer." **DECISION D21.** Reason: today "Done" does not tell the employee (`TopStrip.svelte:110`), and the employee waits for ever.
-- `Talk about it`: section "Talk about it" below.
-- `Esc`, `x` and a click on the backdrop close the dialog. The questions stay in the queue.
-
-The detail of a CLI question: the subject is "<name> (<role>) asks in the terminal". The body shows the last 6 lines of the terminal in `--mono` 12 px, if the data gives them (NOT TRACED: T-18 decides). One button: `Open the terminal`. It closes the dialog and opens the tab.
-
-**After `Send`.**
-
-- The detail shows "Sent to <name>." in `--st-done` for 1 s. Then the next item shows. When the queue is empty, the dialog shows "No question waits. Good work." for 1.5 s and closes.
-- The answer goes to the employee as a message, with the header of the bus (`docs/spec.md` 4.5) and this body: `Answer to your question "<subject>": <choice>. <text>`. PENDING VIKTOR, point 13: the exact header and the delivery rule.
-- If the employee has no live session, the detail shows "<name> has no live session. The answer waits until it starts." and `Start <name>`. The answer is kept.
-
-**Talk about it.**
-
-1. The operator clicks `Talk about it`.
-2. The dialog closes. The tab of the employee opens, with the focus in the terminal.
-3. The app sends this text to the CLI as input of the operator, with `Enter`: `Let's talk about "<subject>". Explain it to me.` (T-25: "Let's talk about {subject}, explain".)
-4. The question goes to the state `talking`. It stays in the queue, so the operator can answer it later in the dialog. The button in the app bar still counts it.
-
-- The text goes as input of the operator, not as a message of the bus, because the operator then talks in the terminal.
-- If the tab has a draft (15.6), the app does not send the text, because the two texts become one prompt (spec 4.5 rule 4). It opens the tab and shows the toast "You have unsent text in <name>'s terminal. Send it or delete it, then press Talk about it again." **DECISION D22.**
-- If the CLI is `working`, the app sends the text. The CLI keeps it until its turn ends (Claude Code and Codex queue a typed prompt). NOT TRACED for OpenCode.
-- If the employee has no live session, `Talk about it` reads `Start <name> and talk`. It starts the session, waits for `idle`, then sends the text.
-- When the agent asks again with the same subject, the old item is `withdrawn` and the new one is `open`.
-
-**States.**
-
-| State | What the operator sees |
-|-------|------------------------|
-| Empty | The app bar has no button. `Ctrl+Shift+Q` opens the dialog with "No question waits." and `Close`. |
-| Loading | none: the queue is in memory. |
-| Error | `Send` fails: the text "The answer did not go: <reason>." under the buttons in `--danger`, and the text stays in the field. |
-| `question` | This dialog is the question state. |
-| `stopped` | The asker has no live session: the line above, with `Start <name>`. |
-
-**Acceptance test (V1).**
-
-1. Ask an agent to call the question tool with a subject, a context and 3 choices. The app bar turns amber and shows "1 question: Ada (CEO)". The button pulses. A toast shows. No dialog opens.
-2. Type in the terminal of another agent while the question comes: the keys still go to that terminal.
-3. Click the button. The dialog shows the subject, the context and the 3 choices. The focus is on the first choice.
-4. Click the second choice and type a short text. Press `Ctrl+Enter`. "Sent to Ada." shows, and the dialog closes. The terminal of Ada shows the answer with the subject, the choice and the text.
-5. Let 3 agents of 2 floors ask. The button says "3 questions". The list shows the floor of the other floor's question.
-6. Select a question and click `Talk about it`. The tab of the agent opens, and the terminal shows "Let's talk about "<subject>". Explain it to me." as a sent prompt. The list shows the question with `talking`.
-7. Type a text in the terminal of an agent with a question, and do not press Enter. Click `Talk about it` for that question. Nothing is sent, and the toast about the unsent text shows.
-8. Restart the app. The questions that were `open` or `talking` are still in the queue.
-9. `Close it` → `Sure?` on a question. The agent gets "The operator closed your question … with no answer."
-10. Make a CLI ask for a permission. The queue shows "CLI: <name> asks in the terminal". `Open the terminal` opens its tab.
-
-### 15.3 The Floor Manager
-
-**Purpose.** A helper that the operator can open at any time to change the floor itself: the look, the employees, the hierarchy. It is not in the hierarchy. It does not read or change the project (T-25).
-
-**The model, for the operator** (PENDING VIKTOR, point 14): one Floor Manager for each floor, not for each project. It is a reserved session like "Setup" (`SETUP_SLUG`, `ui/src/lib/types.ts:87`). It has no employee file, so it is not in the roster, the hierarchy or the room. It can change `floor.toml`, the employee files and the look of the floor. It cannot read the project files.
-
-**How the operator opens it (D23).** Three ways, the same result:
-
-1. The button `Floor manager` in the floor header panel (`builtin/office-header`), beside `Run setup` and `More ▾`. A ghost button with the icon K17 (16 × 16 px) and the text.
-2. The item `Floor manager…` in the floor menu of the app bar (3.2), under the floor rows. So it is there in a layout with no floor header panel.
-3. The key `Ctrl+Shift+M` (caught in the capture phase).
-
-The first open starts its session (with the floor default CLI) and opens its tab. If it is live, it opens its tab only.
-
-**The tab.** The Floor Manager tab is the first tab of the session row, left of the employee tabs, with a gap of 8 px and a line of 1 px `--line` after it. Text "Floor manager", the icon K17, background `--panel`, text `--dim` when not active. It shows the status dot, "asks" and "draft" as each tab (`Tabs.svelte:45-79`). It is the same in each project of the floor: the Floor Manager belongs to the floor.
-
-**The terminal header.** When its tab is active, a line of 24 px above the terminal says, in 12 px `--dim`: "The Floor Manager changes the floor: its look, its employees and its hierarchy. It does not touch the project." with `Stop` at the right.
-
-**What changes on the screen.** When the Floor Manager adds, changes or removes an employee, the roster, the hierarchy and the room change at once (the event `floor-changed` of today), and the team activity shows a row "Floor manager added Lin (Engineer)". A change of the permission policy of an employee needs the operator: PENDING VIKTOR, point 14 (the Floor Manager must not raise a policy with no consent of the operator, T-18 decision D6).
-
-**States.**
-
-| State | What the operator sees |
-|-------|------------------------|
-| Empty | No session: the button opens it. |
-| Loading | `starting` in its tab, as each session. |
-| Error | The start fails: the toast of today for a failed start. |
-| `question` | Its tab is amber, and the item is in the question queue (15.2). |
-| `stopped` | Its tab shows `x` to close it, as a stopped tab today (`Tabs.svelte:81-90`). |
-
-**Acceptance test (V1).**
-
-1. In a floor with a team, click `Floor manager` in the floor header. A tab "Floor manager" opens at the left of the session row, and its session starts.
-2. Ask it: "Add an engineer named Lin." The roster and the hierarchy show Lin. The team activity has the row.
-3. Ask it to read a source file of the project. It refuses or cannot read it.
-4. Remove the floor header panel from the layout. Open the floor menu: `Floor manager…` is there. Press `Ctrl+Shift+M`: its tab opens.
-5. Switch to another project of the floor. The same Floor Manager tab is there, with the same session.
-6. The Floor Manager is in no hierarchy card and in no roster row.
-
-### 15.4 The Efficiency Officer
-
-**Purpose.** A default employee of each new floor. It reports to the CEO. It checks that the work goes on without waste of time or tokens, and that nobody is stuck (T-25). This floor already has one, "Hermione", with the role "Efficiency Lead" (`.swarm/employees/efficiency-lead.md:1-6`).
-
-**The model, for the operator** (PENDING VIKTOR, point 15): slug `efficiency-officer`, role "Efficiency Officer", manager `ceo`, policy `read_only`. The setup agent always puts it in the team that it proposes. **DECISION D24:** the operator can remove it, as each employee that is not CEO or Project Manager. Reason: a small floor can find it too costly.
-
-**In the hierarchy chart.** It is a staff position of the CEO, not a line report:
-
-```
-                 +------------------+
-                 | o Ada        CEO |- - - - +--------------------------+
-                 +------------------+        | o Hermione               |
-                          |                  | Efficiency Officer  STAFF|
-            +-------------+---------+        +--------------------------+
-            |                       |
-   +----------------+      +----------------+
-   | o Maya      PM |      | o Viktor   TL  |
-   +----------------+      +----------------+
-```
-
-- Its card is at the right of the CEO card, on the same row, with a gap of 32 px. A dashed line of 1 px `--line` (dash 4 px, gap 4 px) links the two cards at mid-height.
-- The card is the size of the other cards (160 px wide, `HierarchyChart.svelte:245`). It has a chip `staff` (the `n-chip` style, `HierarchyChart.svelte:66-70`) in `--dim`.
-- The rule is for each employee whose manager is the CEO and whose role is "Efficiency Officer". PENDING VIKTOR, point 15: a field `staff: true` in the employee file is better than a rule on the role text.
-- The role colour: `#ff8fb1` (pink). Add it to `roleColor` (`ui/src/lib/office-layout.ts:287-292`). It differs from the CEO (`#ffd166`), the Project Manager (`#7cc4ff`), the others (`#9fb0cc`) and each status colour (`office-layout.ts:21-28`).
-
-**On the floor (the room).** It has a desk as each employee. The room places it by the rule of today (NOT TRACED: I did not read the desk order). Its name tag uses the role colour. No new art.
-
-**In the roster.** A row as each employee, under the CEO and the Project Manager.
-
-**What it shows to the operator.** It works through tasks and reports, as each employee. When it finds a stuck task, it writes a comment on the task. The task board shows the comment count of today. No new screen.
-
-**Acceptance test (V1).**
-
-1. Open a new folder as a floor and run the setup agent. The proposed team has "Efficiency Officer", reporting to the CEO.
-2. Open the tab "Hierarchy". The Efficiency Officer card is at the right of the CEO card, linked by a dashed line, with the chip `staff`. It is not in the row of the Project Manager.
-3. The roster and the room show it, with the pink role colour.
-4. Remove it in its employee form. The hierarchy has no staff card.
-
-### 15.5 The CLI and the model of each employee
-
-**Purpose.** The operator sees which CLI and which model each employee uses, without a click (T-25). Today only the employee bar shows them, for the selected employee (`EmployeeBar.svelte:59-62`).
-
-**The text.** The CLI is the chip of today: `CLAUDE`, `CODEX`, `OPENCODE`, 11 px uppercase, border 1 px in the colour of the CLI (`EmployeeBar.svelte:187-205`: `#ff9a62`, `#7dbcff`, `#c3a3ff`). The model is the text of `modelDisplay` (`ui/src/lib/models.ts:127-134`): the model of the employee, else "<model> (floor default)", else "CLI default". The effort follows the model when there is one: "opus-4 · high".
-
-**Where.**
-
-| Place | What shows | Size and style |
-|-------|-----------|----------------|
-| Roster row (`Roster.svelte:37-43`) | A short CLI chip after the name: `CL`, `CX`, `OC`, then the model, cut with an ellipsis. | Chip 10 px, height 14 px, padding 0 3 px. Model 11 px `--dim`. The role stays. When the row is narrower than 260 px, the model hides and the chip stays. |
-| Hierarchy card (`HierarchyChart.svelte:60-72`) | A third line `n-foot`: the CLI chip and the model. The status moves to the right of this line. | Chip 10 px. Model 11 px `--dim`, ellipsis inside 160 px. |
-| Session tab (`Tabs.svelte:45`) | The tooltip of the tab: "<name>, <role>. <CLI>, <model>." | Text only. |
-| Employee bar (`EmployeeBar.svelte:59-62`) | No change. It shows the full text. | — |
-| Room name tag | No change: the tag stays short. | — |
-
-**The real model of a live session.** A person can change the model inside the CLI (for example `/model`). Then the configured model and the real model differ. PENDING VIKTOR, point 16: if the data gives the model of the live session, the screen shows it, and a configured model that differs shows in the tooltip: "Configured: <model>". If not, the screen shows the configured model, and the tooltip says "Configured model. The CLI can use another one after /model."
-
-**A change of the CLI.** Item 3 of T-25: after a change of the CLI, the next start must use a fresh session. The employee form shows this text under the CLI field when the operator changes it: "The next start of <name> uses a new session. The old conversation stays in the old CLI." PENDING VIKTOR, point 16.
-
-**Acceptance test (V1).**
-
-1. Open a floor with one Claude employee with no model, one Codex employee with a model, and a floor default model for Claude.
-2. The roster shows `CL` and "<model> (floor default)" for the first one, and `CX` and the model for the second one.
-3. The hierarchy cards show the same chips and models on their third line.
-4. Hover a session tab: the tooltip has the CLI and the model.
-5. Make the left column 240 px wide. The roster rows keep the chip, and the model hides.
-6. Change the CLI of an employee in its form. The text about the new session shows. Start it: a new session starts with the new CLI.
-
-### 15.6 The "draft" badge
-
-**Purpose.** The badge tells the operator that the app holds the messages for this session, because the operator has unsent text in its input box. A paste then would join the message and the text into one prompt (`docs/spec.md` 4.5 rule 4). The operator saw "draft" on a tab and had typed nothing (T-25). Maya repairs the defect in T-26.
-
-**The badge today.** A button `draft` in the tab, 11 px uppercase, border 1 px dashed `--dim` (`Tabs.svelte:70-80`, `:238-247`). A click clears the flag. When a message waits, the amber `msg` mark takes its place (`Tabs.svelte:60-69`).
-
-**The rule: when the badge shows.** The badge shows when, and only when, all these conditions are true:
-
-1. The operator pressed a key in that terminal, or pasted in it. The key or the paste can put text into the input box of the CLI: a printable character, a paste, or one of the keys of `puts_text_in_box` (Ctrl+V, Ctrl+Y, Ctrl+R, Ctrl+P, Tab, Ctrl+G, Ctrl+S, Ctrl+J, Ctrl+X, Up, and Alt+y, Alt+v, Alt+Enter: `crates/core/src/session.rs:165-192`).
-2. The status of the session was `idle`, `done` or `working` at that key (`session.rs:161`).
-3. Since that key, the CLI did not report a sent prompt (`UserPromptSubmit`), and the operator did not click the badge (`session.rs:280-286`).
-
-These never show the badge:
-
-- A click on the tab, a focus of the terminal, a resize, a scroll with the mouse wheel.
-- An automatic answer of the terminal to the CLI: an answer to a colour query, a cursor position report, a device report. xterm.js sends these through `onData` with the keys (`ui/src/lib/terminal.ts:93-108`). They are not keys of the operator.
-- A key while the status is `question`, `starting` or `stopped`.
-- A text that the app sends: a message, "Talk about it" (15.2).
-
-Possible causes of the defect (NOT TRACED, sent to Maya for T-26): the classifier counts an escape sequence that starts with `ESC ]` or `ESC P` as an Alt key, so the printable bytes after it set the flag (`session.rs:142`); xterm.js can send Up for a wheel scroll in the alternate screen, and Up sets the flag (`session.rs:131-132`).
-
-**Text.** The tooltip of today stays, shorter: "You have unsent text here. The app holds messages until you send it or click this." (`Tabs.svelte:74`). Elise owns the final text (E20).
-
-**Acceptance test (V1, for T-26).**
-
-1. Start an agent. Wait for `idle`. Click its tab 5 times, click in its terminal, scroll the terminal up and down with the wheel, and resize the window. The tab shows no "draft".
-2. Switch between 4 tabs of agents of 2 floors for one minute, with no key. No tab shows "draft".
-3. Type "hello" in the terminal of an idle agent, and do not press Enter. The tab shows "draft". Send a message to that agent from another agent: the tab shows `msg`, and the message waits.
-4. Press Enter. The CLI sends the prompt. "draft" goes away, and the waiting message is delivered after the turn.
-5. Type "x", then delete it with Backspace. "draft" stays (the app cannot see the box). Click "draft": it goes away.
-6. Press Up in the terminal of an idle agent. "draft" shows (the CLI puts an old prompt in the box).
