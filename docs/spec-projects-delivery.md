@@ -59,18 +59,20 @@ So the operator is right: the CLIs take the text during a turn. Two dangers stay
 - `stopped`: no process;
 - a draft of the operator in that terminal (A.6).
 
+**Claude in `working` is the exception (probe P8, T-60; DECISION default, task T-71; operator question with G7).** Claude draws its permission dialog before the `PermissionRequest` hook gets the event, so the gate of A.5 cannot protect a paste (P8: a paste approved 25 of 50 dialogs with the gate ON). So the app never pastes into a working Claude. Each message for a working Claude goes into the turn at its NEXT tool call through the hook path of A.7 (P5 passed in the TUI), and at the end of the turn through the `Stop` block. In `idle` and `done` the paste for Claude follows the rules of spec 4.5, as today. Codex passed P8, so the rule above applies to Codex in full.
+
 The first-turn guard of today (no paste before the first turn of a session ends, `bus.rs:1615-1622`) changes: no paste before the first turn STARTS (the first `working`). After that the first message cannot mix with a paste.
 
 The rules 1, 3 and 4 of spec 4.5 change to this rule. Rules 2 (one write lock for each PTY, the status read again inside the lock) and 5 (operator input has priority) stay.
 
 ### A.5 How the app knows a dialog before it shows: the prompt gate
 
-The app cannot see the screen. It sees the hook events. The design uses one fact for each CLI, which probe P8 must prove: the CLI runs its `PermissionRequest` hook, and WAITS for it, before it draws the permission dialog. (Claude: a `PermissionRequest` hook can answer "allow" or "deny", so Claude must run it before it shows the dialog; documented, code.claude.com/docs/en/hooks; NOT PROBED. Codex: the same hook event exists, learn.chatgpt.com/docs/hooks; NOT PROBED.)
+The app cannot see the screen. It sees the hook events. The design uses one fact for each CLI, which probe P8 proved or refuted (`.swarm/reports/T-60.md`): the CLI runs its `PermissionRequest` hook, and WAITS for it, before it draws the permission dialog. **Codex 0.171.0: PROBED, it waits** (a hook of 2 s: the dialog showed 2160 ms after the event, 159 ms after the answer). **Claude 2.1.331: PROBED, it does not wait**: it draws the dialog before the hook gets the event; it waits for `PreToolUse` instead. So the gate below is for Codex; Claude in `working` gets no paste (A.4).
 
 **DECISION A2 (default, operator can change at the gate).** The prompt gate:
 1. The hook program asks the app for an answer on `PermissionRequest` (today only on `Stop`). It also asks on `PreToolUse` of a tool that shows a question (Claude `AskUserQuestion` and `ExitPlanMode`; the question tool of OpenCode). The list is a constant of each adapter.
 2. The app takes the write lock of that session (the lock of spec 4.5 rule 2), sets the status `question`, and notes the time.
-3. If a paste was written less than `SETTLE` ago (default 250 ms), the app waits until `SETTLE` has passed since that write. Then it answers with no decision (an empty answer). The CLI then draws its dialog as usual.
+3. If a paste was written less than `SETTLE` ago (for Codex 128 ms, measured in P8 step 3: the largest time 42.7 ms, times 3), the app waits until `SETTLE` has passed since that write. Then it answers with no decision (an empty answer). The CLI then draws its dialog as usual.
 4. A paste takes the same lock, reads the status inside the lock, and writes only when the status is not `question`, `starting` or `stopped` and no draft is set. It notes the time of the write.
 5. **The gate mark (gate check T-53, finding 1).** Today the paste is ONE `write_all` inside the session mutex (`crates/core/src/session.rs:5-8`, `:500-543`), and a message can have 20,000 characters (`MESSAGE_MAX_CHARS`, `bus.rs:82`). A write of that size can block while the CLI does not read, so the hook could not take the lock in time. So:
    - The hook receiver sets a per-session mark `gate_pending` (an atomic value, OUTSIDE the session mutex) at once when the event comes, BEFORE it waits for the mutex.
@@ -102,13 +104,14 @@ Other dialogs:
 
 | CLI | Paste during a turn | The prompt gate | The hook path (extra) |
 |---|---|---|---|
-| Claude 2.1.331 | Taken into the turn or queued (A.3, PROBED) | `PermissionRequest` waits for the hook: documented, NOT PROBED | `PostToolUse` `additionalContext`: **P5 passes** in the TUI (`.swarm/reports/T-35.md` section 1): the message reached the model in the same turn and Claude acted on it 2 of 2, also at the last tool call; a permission prompt and a draft did not change. In print mode a text that read as an injection was refused |
-| Codex 0.171.0 | Steered into the turn (PROBED) | Documented, NOT PROBED | **P5 fails for "acts on it"** (T-35 section 1): the text reached the model 4 of 4, as a developer message, but Codex acted on it 1 of 4; at the last tool call of its plan it said "done" and ignored the message. The `Stop` block acted 1 of 1 (and 3 of 3 in N14) |
+| Claude 2.1.331 | Taken into the turn or queued (A.3, PROBED); but a paste with Enter 3 to 17 ms after `PreToolUse` approved the command with no dialog drawn, and the message was lost (P8, gate OFF) | **P8 FAILS** (T-60): the dialog is drawn before the `PermissionRequest` hook gets the event; with the gate ON a paste approved 17 of 30 short and 8 of 20 long dialogs | `PostToolUse` `additionalContext`: **P5 passes** in the TUI (`.swarm/reports/T-35.md` section 1): the message reached the model in the same turn and Claude acted on it 2 of 2, also at the last tool call; a permission prompt and a draft did not change. In print mode a text that read as an injection was refused |
+| Codex 0.171.0 | Steered into the turn (PROBED) | **P8 PASSES** (T-60): with the gate ON a paste approved 0 of 50 short and 0 of 50 dialogs of 20,000 characters (37 pastes stopped in the middle); gate OFF: 7 of 20 approved (the instrument check). The hook time-out of Codex is more than 90 s. A hook that starts to answer on `PermissionRequest` causes no new trust review if its command text stays the same | **P5 fails for "acts on it"** (T-35 section 1): the text reached the model 4 of 4, as a developer message, but Codex acted on it 1 of 4; at the last tool call of its plan it said "done" and ignored the message. The `Stop` block acted 1 of 1 (and 3 of 3 in N14) |
 | OpenCode 1.19.6 | NOT TRACED | NOT TRACED: whether the plugin can hold the permission question before OpenCode shows it | `promptAsync` from the plugin during the turn: NOT TRACED (T-35 section 5: ready, runs after the Z.AI usage limit resets) |
 
 **DECISION A4 (default, operator can change at the gate).**
-- For each CLI, the paste during a turn (A.4) is on only after probe P8 passes for that CLI. A CLI that fails P8 keeps the delivery at the end of the turn of today (G3), and its message shows "waits for the end of the turn".
-- The hook path stays as an extra, not the default. It is for **Claude only** (P5 passed; decision of 2026-11-25 on the result of T-35). It is used only for a message that cannot be pasted because of a draft (A.6). Its rules: the hook program asks for an answer on `PostToolUse` only for Claude; at most 300 ms of wait; at most 8,000 characters at one time, and a cut never splits a message; the header line of the Stop hook; marked delivered only after the answer was written; a message read and not acted on is accepted as a risk (risk 3).
+- The paste during a turn (A.4) is on for **Codex** (P8 passed). It is off for **Claude** (P8 failed). A CLI that has not passed P8 keeps the delivery at the end of the turn of today (G3), and its message shows "waits for the end of the turn".
+- **The hook path is the delivery of a working Claude** (P5 passed; T-35 and T-71). Each message for a working Claude goes in at its next `PostToolUse`, with a draft or not. Its rules: the hook program asks for an answer on `PostToolUse` only for Claude; at most 300 ms of wait; at most 8,000 characters at one time, and a cut never splits a message; the header line of the Stop hook; marked delivered only after the answer was written; a message read and not acted on is accepted as a risk (risk 3). A turn with no tool call gives the message at its end, through the `Stop` block.
+- **Not chosen for Claude: a gate on `PreToolUse`** (P8 option (i): 0 of 70 dialogs approved, `Bash` only). It would hold every tool call of every Claude agent, hold each paste during the whole run of each tool, and need to cover each tool that can ask; a rule that releases it is NOT TRACED. Its delay to the message is the same as the hook path (the next tool boundary).
 - **Codex gets no delivery at `PostToolUse`.** The text arrives but is often ignored, and a mark "delivered" would lose it. A Codex message goes by the paste of A.4 (after P8), and with a draft or a failed P8 by the `Stop` block at the end of the turn.
 - For OpenCode with no paste, the plugin can give the message with `promptAsync` if P5 shows that OpenCode queues it with no abort. Until then, the end of the turn.
 
@@ -122,8 +125,10 @@ Other dialogs:
 7. OpenCode: record the field of a payload that names the model, if one exists (C.4; Claude and Codex are done, T-35).
 Pass for a CLI: steps 1, 2 and 4 (gate ON) pass.
 
+**The record of P8 (T-60, 2026-11-25).** Codex 0.171.0: PASS, `SETTLE` 128 ms. Claude 2.1.331: FAIL at step 1 (it waits for `PreToolUse`, not for `PermissionRequest`); its `SETTLE` would be 368 ms. OpenCode: NOT TRACED (the run waits for the reset of the Z.AI plan). The time between `PreToolUse` and a Claude dialog also depends on the hooks of the operator, which run in each session (an `rtk` hook rewrote `ls`).
+
 **Acceptance (a person).**
-1. Give the CEO a long task. While it works, the PM sends it a correction. The correction shows in the terminal of the CEO at once, and the CEO acts on it (for each CLI that P8 passed).
+1. Give the CEO a long task. While it works, the PM sends it a correction. For a Codex CEO the correction shows in its terminal at once. For a Claude CEO it reaches the turn at its next tool call (no terminal write). The CEO acts on it before its turn ends.
 2. While a permission prompt shows, a message for that agent waits. The prompt stays, and nothing is approved. After the answer of the operator, the message goes in.
 3. Type text in the terminal of a working agent, do not send it, and let a message come. The typed text stays as it was. For Claude the message reaches the turn through the hook; for another CLI it waits, and the tab says why.
 4. For a CLI that P8 did not pass, the message shows "waits for the end of the turn" and arrives at the end of the turn.
@@ -132,13 +137,13 @@ Pass for a CLI: steps 1, 2 and 4 (gate ON) pass.
 
 | Test | Proves | Must go red on |
 |---|---|---|
-| G-1 (Rust) | A paste goes out in `working` for a CLI whose paste is on; it waits in `question`, `starting`, `stopped` and with a draft | The rules of today (no paste in `working`); a paste in `question` |
+| G-1 (Rust) | A paste goes out in `working` for Codex; it waits in `question`, `starting`, `stopped` and with a draft | The rules of today (no paste in `working`); a paste in `question` |
 | G-2 (Rust) | A `PermissionRequest` that comes less than `SETTLE` after a paste is answered only after `SETTLE`; the status is `question` before the answer | An answer at once after a paste; a status set after the answer |
 | G-3 (Rust) | A paste that tries to start while a `PermissionRequest` holds the lock waits, then finds `question` and does not write | A paste that reads the status outside the lock |
 | G-4 (Rust) | The hook program never prints "allow" or "deny"; it waits while the connection lives, at most 20 s, and prints nothing at once when the connection closes | A hook program that waits forever, that stops after 200 ms, or that prints a decision |
 | G-8 (Rust, with the fake CLI) | A `PermissionRequest` during a paste whose write blocks longer than 2 s: `gate_pending` is set before the mutex; no byte of the paste after the mark, no `\r`, no second paste; the message is not delivered and the draft flag is set; the hook answer comes after the paste stopped | The design of the earlier version (one `write_all` under the mutex, a 200 ms time-out) |
-| G-5 (Rust) | With a draft in `working`, the message goes through the hook path for Claude and is not pasted; for a CLI with no hook path it waits | A paste with a draft set |
-| G-6 (Rust) | A CLI that failed P8 gets no paste in `working` | A paste in `working` for each CLI |
+| G-5 (Rust) | A message for a working Claude goes through the hook path at the next `PostToolUse`, with a draft and with no draft; it is never pasted | A paste into a working Claude; a hook path only with a draft |
+| G-6 (Rust) | Claude in `working` gets no paste; Codex does; a CLI with no P8 pass gets no paste in `working` | A paste in `working` for each CLI |
 | D-3 (Rust) | The hook path (Claude) cuts at 8,000 characters, keeps the order, never splits a message | A cut in the middle of a message |
 | D-4 (Rust) | A failed write of the hook answer marks nothing delivered | A mark before the write |
 | D-7 (Rust) | Codex and OpenCode get no `PostToolUse` reply; Claude gets one only with a draft; a reply after 300 ms is ignored | A hook path for each CLI; no time-out |
@@ -393,10 +398,10 @@ Other rules (as before):
 - The table `operator_questions` of the project database: `id`, `slug`, `subject`, `context`, `choices`, `allow_text`, `task_id`, `asked_at`, `state` (`open`, `discussing`, `answered`, `closed`, `withdrawn`), `answer`, `answered_at`. `closed` = the operator closed it with no answer. `withdrawn` = the agent closed it. A restart keeps them.
 - The tool `withdraw_question(id)`: the agent closes its own question.
 - An answer goes to the agent as an operator message: `Answer to your question "<subject>": <choice>. <text>`. "Close it" sends: `The operator closed your question "<subject>" with no answer.`
-- "Talk about it": the app sends `Let's talk about "<subject>". Explain it to me.` as operator input by the paste of Part A (at once, also in `working`; it waits only in `question`, `starting`, `stopped` and with a draft). The state becomes `discussing`.
+- "Talk about it": the app sends `Let's talk about "<subject>". Explain it to me.` as operator input by the delivery of Part A (Codex: the paste, at once, also in `working`; Claude in `working`: the hook path at its next tool call; each waits in `question`, `starting`, `stopped` and with a draft). The state becomes `discussing`.
 - A CLI permission prompt (status `question`) is an item of the same queue: it only opens its terminal and never answers (G6). The UI takes its last lines from the xterm buffer of the session.
 
-**Tests.** Q-1: "Talk about it" uses the paste of Part A, and waits in `question` and with a draft; red on a write in `question`. Q-2: 3 open questions, a 4th refused; the open questions survive a restart of the core; red on questions in memory only. Q-3: an answer and a close are operator messages; red on an answer that is not delivered.
+**Tests.** Q-1: "Talk about it" uses the delivery of Part A (no paste into a working Claude), and waits in `question` and with a draft; red on a write in `question` or a paste into a working Claude. Q-2: 3 open questions, a 4th refused; the open questions survive a restart of the core; red on questions in memory only. Q-3: an answer and a close are operator messages; red on an answer that is not delivered.
 
 ### C.4 The CLI and the model of each employee (T-25)
 
@@ -440,7 +445,7 @@ These changes go into `docs/ipc-mods.md` when this spec has passed its gate. The
 ## 9. Risks
 
 1. **The migration moves the files of each floor, the floor of this team too** (B.10), and it makes a branch and a worktree. The backup, the "done" mark written last, and the tests J-1 and J-2 are the controls.
-2. **The prompt gate depends on one behaviour of each CLI** (A.5): the CLI waits for the `PermissionRequest` hook before it draws the dialog. A CLI update can change it. Probe P8 runs again after each CLI update (test G-7). A CLI that fails it loses the paste during a turn, not more.
+2. **The prompt gate depends on one behaviour of Codex** (A.5): Codex waits for the `PermissionRequest` hook before it draws the dialog (P8). A Codex update can change it; P8 runs again after each CLI update (test G-7), and a CLI that fails it loses the paste during a turn, not more. Claude does not have this behaviour (P8), so a working Claude never gets a paste.
 3. **A message that reads as an injection is refused** (A.7, the hook path). The header line and the role line are the control.
 4. **Agents of one project share one worktree** (B.6). Two agents can change the same file at the same time, and a commit of one takes the changes of the other. `own` (B.7) is the way out for a risky change. The project manager plans the work so that two engineers do not work on one file.
 5. **No limit on messages** (A.8). A loop costs tokens until the operator or the Efficiency Officer acts. The notice and the check task are the controls.
@@ -451,7 +456,7 @@ These changes go into `docs/ipc-mods.md` when this spec has passed its gate. The
 
 ## 10. Questions for the gate
 
-- G7: A2: the `SETTLE` time of the prompt gate comes from probe P8. Accepted that the paste during a turn is on for a CLI only after P8 passes for it?
+- G7: The paste during a turn is on for Codex (P8 passed). Claude cannot take a terminal paste safely while it works: in P8 it approved 25 of 50 permission prompts. So a message for a working Claude goes in at its next tool call (usually seconds), not at once; Codex gets it at once. Recommendation: accept.
 - G8: A3: a draft of the operator keeps the message from the terminal (Claude: the hook path). Accepted?
 - G9: A5: no limit holds or refuses a message; a loop makes a notice and a check task; `START_LIMIT` stays for session starts. Accepted?
 - G10: B3: tasks work in the project worktree by default; `own` is an option for a task worktree. Accepted?
