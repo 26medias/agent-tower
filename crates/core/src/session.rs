@@ -90,6 +90,15 @@ impl Clock {
 pub struct KeyClass {
     /// The chunk sets the draft flag.
     pub sets_draft: bool,
+    /// The chunk is one Ctrl+C (`\x03` and nothing else) in `idle` or `done`. Ctrl+C at the
+    /// idle prompt empties the input box of Claude Code, Codex and OpenCode (probe
+    /// `probes/logs/t38-draft-keys.md`). The session clears the flag only if the draft is
+    /// "typed only" (see `State::draft_typed`).
+    pub clears_draft: bool,
+    /// Each key of the chunk is text, a paste, a key that only edits the text at the cursor
+    /// (see [`edits_text_only`], [`csi_is_neutral`]) or an answer of the terminal, and `status`
+    /// is `idle`, `done` or `working`. An empty chunk is `true`.
+    pub edit_only: bool,
     /// The key that the machine gets. `None` for an empty chunk.
     pub key: Option<KeyKind>,
 }
@@ -104,52 +113,23 @@ pub struct KeyClass {
 ///   flag only delays a paste (the operator can clear it); a missing flag merges text.
 /// - Other escape sequences (arrows and so on), other Alt keys, other control keys, backspace,
 ///   Enter (`\r`), Ctrl-C (`\x03`) and a lone ESC never set it.
+/// - Answers of the terminal never set it: an OSC, DCS, APC, PM or SOS string (`ESC ]`,
+///   `ESC P`, `ESC _`, `ESC ^`, `ESC X` up to BEL or `ESC \`), and an X10 mouse report
+///   (`ESC [ M` and 3 bytes). Their bodies are not text (T-38).
 /// - `key`: a lone `\x1b` is `Esc`, `\x03` is `CtrlC`, `\r` is `Enter`, an ASCII digit is `Digit`.
 ///   Anything else is `Other`. If a chunk has several keys, the first one that is not `Other`
 ///   wins. A bracketed paste is text, so it is `Other` whatever it contains.
+/// - `clears_draft` and `edit_only`: see [`KeyClass`].
 pub fn classify(bytes: &[u8], status: Status) -> KeyClass {
     let mut printable = false;
+    let mut edit_only = true;
     let mut key: Option<KeyKind> = None;
     let mut at = 0;
     while at < bytes.len() {
         let rest = &bytes[at..];
-        let (kind, is_text, length) = match rest[0] {
-            0x1b => {
-                if rest.starts_with(PASTE_START) {
-                    let body = &rest[PASTE_START.len()..];
-                    let length = match find(body, PASTE_END) {
-                        Some(end) => PASTE_START.len() + end + PASTE_END.len(),
-                        // The end of the paste is in a later chunk.
-                        None => rest.len(),
-                    };
-                    (KeyKind::Other, true, length)
-                } else {
-                    match rest.get(1) {
-                        None => (KeyKind::Esc, false, 1),
-                        Some(b'[') => {
-                            let length = csi_length(rest);
-                            // Up arrow: it recalls an old prompt into the box (history).
-                            (KeyKind::Other, &rest[..length] == b"\x1b[A", length)
-                        }
-                        Some(b'O') => {
-                            let length = rest.len().min(3);
-                            // Up arrow in application cursor mode: the same as `ESC [ A`.
-                            (KeyKind::Other, &rest[..length] == b"\x1bOA", length)
-                        }
-                        // ESC ESC: the first one is a lone ESC.
-                        Some(0x1b) => (KeyKind::Esc, false, 1),
-                        // Alt + a key.
-                        Some(&alt) => (KeyKind::Other, alt_puts_text_in_box(alt), 2),
-                    }
-                }
-            }
-            0x03 => (KeyKind::CtrlC, false, 1),
-            b'\r' => (KeyKind::Enter, false, 1),
-            b'0'..=b'9' => (KeyKind::Digit, true, 1),
-            0x00..=0x1f | 0x7f => (KeyKind::Other, puts_text_in_box(rest[0]), 1),
-            _ => (KeyKind::Other, true, 1),
-        };
+        let (kind, is_text, is_edit, length) = scan_key(rest);
         printable |= is_text;
+        edit_only &= is_edit;
         key = match key {
             None => Some(kind),
             Some(KeyKind::Other) if kind != KeyKind::Other => Some(kind),
@@ -157,10 +137,150 @@ pub fn classify(bytes: &[u8], status: Status) -> KeyClass {
         };
         at += length.max(1);
     }
+    let takes_draft = matches!(status, Status::Idle | Status::Done | Status::Working);
     KeyClass {
-        sets_draft: printable && matches!(status, Status::Idle | Status::Done | Status::Working),
+        sets_draft: printable && takes_draft,
+        clears_draft: bytes == b"\x03" && matches!(status, Status::Idle | Status::Done),
+        edit_only: edit_only && takes_draft,
         key,
     }
+}
+
+/// Read the key at the start of `rest` (never empty): (kind, the key is text, the key only
+/// edits text or is an answer of the terminal, length in bytes).
+fn scan_key(rest: &[u8]) -> (KeyKind, bool, bool, usize) {
+    match rest[0] {
+        0x1b => {
+            if rest.starts_with(PASTE_START) {
+                let body = &rest[PASTE_START.len()..];
+                let length = match find(body, PASTE_END) {
+                    Some(end) => PASTE_START.len() + end + PASTE_END.len(),
+                    // The end of the paste is in a later chunk.
+                    None => rest.len(),
+                };
+                (KeyKind::Other, true, true, length)
+            } else {
+                match rest.get(1) {
+                    None => (KeyKind::Esc, false, false, 1),
+                    Some(b'[') if rest.get(2) == Some(&b'M') => {
+                        // X10 mouse report: `ESC [ M` and 3 raw bytes (button, x, y).
+                        let length = rest.len().min(6);
+                        let neutral = length == 6 && mouse_is_neutral(rest[3].wrapping_sub(32));
+                        (KeyKind::Other, false, neutral, length)
+                    }
+                    Some(b'[') => {
+                        let length = csi_length(rest);
+                        let sequence = &rest[..length];
+                        // Up arrow: it recalls an old prompt into the box (history).
+                        let up = sequence == b"\x1b[A";
+                        (KeyKind::Other, up, csi_is_neutral(sequence), length)
+                    }
+                    Some(b'O') => {
+                        let length = rest.len().min(3);
+                        let sequence = &rest[..length];
+                        // Up arrow in application cursor mode: the same as `ESC [ A`.
+                        let up = sequence == b"\x1bOA";
+                        let cursor =
+                            matches!(sequence, b"\x1bOC" | b"\x1bOD" | b"\x1bOH" | b"\x1bOF");
+                        (KeyKind::Other, up, cursor, length)
+                    }
+                    // A control string (an answer of the terminal), up to BEL or ST.
+                    Some(b']' | b'P' | b'_' | b'^' | b'X') => match string_length(rest) {
+                        Some(length) => (KeyKind::Other, false, true, length),
+                        // No end in this chunk: not text, and not neutral.
+                        None => (KeyKind::Other, false, false, rest.len()),
+                    },
+                    // ESC ESC: the first one is a lone ESC.
+                    Some(0x1b) => (KeyKind::Esc, false, false, 1),
+                    // Alt + a key.
+                    Some(&alt) => (
+                        KeyKind::Other,
+                        alt_puts_text_in_box(alt),
+                        alt_edits_text_only(alt),
+                        2,
+                    ),
+                }
+            }
+        }
+        0x03 => (KeyKind::CtrlC, false, false, 1),
+        b'\r' => (KeyKind::Enter, false, false, 1),
+        b'0'..=b'9' => (KeyKind::Digit, true, true, 1),
+        0x00..=0x1f | 0x7f => (
+            KeyKind::Other,
+            puts_text_in_box(rest[0]),
+            edits_text_only(rest[0]),
+            1,
+        ),
+        _ => (KeyKind::Other, true, true, 1),
+    }
+}
+
+/// A control byte that only moves the cursor or deletes text in the box. After such a key the
+/// box still holds only text that the operator typed, so a Ctrl+C can still empty it.
+/// Ctrl+A, B, E, F (cursor), Ctrl+H and 0x7f (backspace), Ctrl+K, U, W (delete).
+/// Not in the list (when in doubt, a key is not neutral): Ctrl+D (on an empty box it is the
+/// first press of "exit"), Ctrl+J (a new line; a CLI can read it as Enter), Tab, and all keys of
+/// [`puts_text_in_box`].
+fn edits_text_only(byte: u8) -> bool {
+    matches!(
+        byte,
+        0x01 | 0x02 | 0x05 | 0x06 | 0x08 | 0x0b | 0x15 | 0x17 | 0x7f
+    )
+}
+
+/// `ESC` + a byte (an Alt key) that only moves or deletes: Alt+b, Alt+f (word), Alt+d,
+/// Alt+Backspace (delete a word).
+fn alt_edits_text_only(byte: u8) -> bool {
+    matches!(byte, b'b' | b'f' | b'd' | 0x7f | 0x08)
+}
+
+/// A CSI sequence that does not change what is in the box: the cursor keys Left, Right, Home,
+/// End (also with modifiers), Delete (`ESC[3~`), and the answers of the terminal: focus in and
+/// out (`I`, `O`), cursor position (`R`), device attributes (`c`), status (`n`), mode report
+/// (`y`), and an SGR mouse report of a move or the wheel. Up and Down recall history, so they
+/// are not neutral. A click (SGR mouse, buttons 0 to 2) is not neutral: it can act on the UI.
+fn csi_is_neutral(sequence: &[u8]) -> bool {
+    if sequence == b"\x1b[3~" {
+        return true;
+    }
+    let Some(&last) = sequence.last() else {
+        return false;
+    };
+    if sequence.len() < 3 || !(0x40..=0x7e).contains(&last) {
+        // An unfinished sequence.
+        return false;
+    }
+    if sequence.get(2) == Some(&b'<') && matches!(last, b'M' | b'm') {
+        let button = sequence[3..sequence.len() - 1]
+            .split(|byte| *byte == b';')
+            .next()
+            .and_then(|field| std::str::from_utf8(field).ok())
+            .and_then(|field| field.parse::<u32>().ok());
+        return button.is_some_and(|button| mouse_is_neutral(button.min(255) as u8));
+    }
+    matches!(
+        last,
+        b'C' | b'D' | b'H' | b'F' | b'I' | b'O' | b'R' | b'c' | b'n' | b'y'
+    )
+}
+
+/// A mouse button code (xterm): bit 32 is a move, bit 64 is the wheel. Clicks are not neutral.
+fn mouse_is_neutral(button: u8) -> bool {
+    button & (32 | 64) != 0
+}
+
+/// The length of a control string at the start of `rest` (`ESC ]`, `ESC P` and so on), up to
+/// and with its end: BEL (`\x07`) or ST (`ESC \`). `None` if the end is not in the chunk.
+fn string_length(rest: &[u8]) -> Option<usize> {
+    let mut index = 2;
+    while index < rest.len() {
+        match rest[index] {
+            0x07 => return Some(index + 1),
+            0x1b if rest.get(index + 1) == Some(&b'\\') => return Some(index + 2),
+            _ => index += 1,
+        }
+    }
+    None
 }
 
 /// A single control byte that can put text into the input box of a CLI, with no printable byte
@@ -223,6 +343,84 @@ pub fn sanitize_paste(text: &str) -> String {
         .collect()
 }
 
+/// The most groups of keys that the "draft on" log line shows.
+const DRAFT_LOG_GROUPS: usize = 8;
+
+/// The log line when the draft flag goes from off to on (T-38). It shows the session, the
+/// status, the class of each key of the chunk and the length of the chunk. It NEVER shows a byte
+/// of typed or pasted text (review T-56: a pasted token must not go to a log): text is `text`, a
+/// paste is `paste`. Equal neighbours are grouped (`text x5`).
+fn draft_on_line(session_id: &str, status: Status, bytes: &[u8]) -> String {
+    let mut groups: Vec<(&'static str, usize)> = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let length = scan_key(&bytes[at..]).3.max(1);
+        let label = key_label(&bytes[at..at + length]);
+        match groups.last_mut() {
+            Some((last, count)) if *last == label => *count += 1,
+            _ => groups.push((label, 1)),
+        }
+        at += length;
+    }
+    let mut shown: Vec<String> = groups
+        .iter()
+        .take(DRAFT_LOG_GROUPS)
+        .map(|(label, count)| match count {
+            1 => (*label).to_string(),
+            _ => format!("{label} x{count}"),
+        })
+        .collect();
+    if groups.len() > DRAFT_LOG_GROUPS {
+        shown.push("...".to_string());
+    }
+    format!(
+        "agent-tower: draft on: session {session_id}, status {}, keys [{}], {} bytes",
+        status.as_str(),
+        shown.join(", "),
+        bytes.len()
+    )
+}
+
+/// The class of one key (one `scan_key` unit) for the log line. A fixed name, so that no byte
+/// of the input can go to the log.
+fn key_label(key: &[u8]) -> &'static str {
+    const CTRL: [&str; 32] = [
+        "ctrl+@", "ctrl+A", "ctrl+B", "ctrl+C", "ctrl+D", "ctrl+E", "ctrl+F", "ctrl+G", "ctrl+H",
+        "tab", "ctrl+J", "ctrl+K", "ctrl+L", "enter", "ctrl+N", "ctrl+O", "ctrl+P", "ctrl+Q",
+        "ctrl+R", "ctrl+S", "ctrl+T", "ctrl+U", "ctrl+V", "ctrl+W", "ctrl+X", "ctrl+Y", "ctrl+Z",
+        "esc", "ctrl+\\", "ctrl+]", "ctrl+^", "ctrl+_",
+    ];
+    if key.starts_with(PASTE_START) {
+        return "paste";
+    }
+    match key {
+        [] => "empty",
+        [0x7f] => "backspace",
+        [byte @ 0x00..=0x1f] => CTRL[usize::from(*byte)],
+        [0x1b, b'[', b'M', ..] | [0x1b, b'[', b'<', ..] => "mouse",
+        [0x1b, b'[' | b'O', ..] => match &key[2..] {
+            b"A" => "up",
+            b"B" => "down",
+            b"C" => "right",
+            b"D" => "left",
+            b"H" => "home",
+            b"F" => "end",
+            b"Z" => "shift+tab",
+            b"I" => "focus-in",
+            b"O" => "focus-out",
+            b"3~" => "delete",
+            _ => "escape-sequence",
+        },
+        [0x1b, b']', ..] => "osc",
+        [0x1b, b'P', ..] => "dcs",
+        [0x1b, b'_' | b'^' | b'X', ..] => "control-string",
+        [0x1b, alt] if alt_puts_text_in_box(*alt) => "alt-text-key",
+        [0x1b, alt] if alt_edits_text_only(*alt) => "alt-edit-key",
+        [0x1b, _] => "alt-key",
+        _ => "text",
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------------------------
@@ -276,15 +474,24 @@ struct State {
     machine: Machine,
     /// The operator has text in the input box of the CLI (spec 4.5 rule 4).
     ///
-    /// RULE: this flag ends in two ways ONLY. A `UserPromptSubmit` hook clears it (`on_hook`),
-    /// or the operator clears it by hand (`clear_draft`). It is NOT cleared by a timer, and an
-    /// Enter from the operator does not clear it. Reason (defect N1): after `/help` + Enter the
-    /// CLI fires no `UserPromptSubmit`, but its dialog is still open. If a timer cleared the
-    /// flag, a paste would be accepted then: the message is lost in the dialog, and the `\r`
-    /// of the paste can select an option of a picker (`/model`, `/resume`, `/permissions`).
-    /// A flag that stays too long only delays a paste, and the operator can clear it. Do not
-    /// add an automatic clear.
+    /// RULE: this flag ends in three ways ONLY. A `UserPromptSubmit` hook clears it (`on_hook`),
+    /// the operator clears it by hand (`clear_draft`), or the operator presses Ctrl+C in `idle`
+    /// or `done` while `draft_typed` is set (`operator_input`, T-38). It is NOT cleared by a
+    /// timer, and an Enter from the operator does not clear it. Reason (defect N1): after
+    /// `/help` + Enter the CLI fires no `UserPromptSubmit`, but its dialog is still open, and
+    /// Ctrl+C does not close it (probe `probes/logs/t38-draft-keys.md`). If the flag ended
+    /// then, a paste would be accepted: the message is lost in the dialog, and the `\r` of the
+    /// paste can select an option of a picker (`/model`, `/resume`, `/permissions`). A flag
+    /// that stays too long only delays a paste, and the operator can clear it. Do not add an
+    /// automatic clear.
     draft: bool,
+    /// The draft is "typed only": since the flag went on, each chunk of the operator was text,
+    /// a paste, a key that only edits the text, or an answer of the terminal
+    /// (`KeyClass::edit_only`), and no chunk came in `question`, `starting` or `stopped`. Then
+    /// the box holds only typed text and no dialog is open, so Ctrl+C empties it. Any other
+    /// chunk (Enter, Esc, Up, Tab, Ctrl+R, a click and so on) ends it until the flag goes on
+    /// again.
+    draft_typed: bool,
     message_waiting: bool,
     /// `ProcessExit` was applied. The writer is gone.
     exited: bool,
@@ -333,6 +540,7 @@ impl Session {
             writer: Some(writer),
             machine: Machine::new(cli, now),
             draft: false,
+            draft_typed: false,
             message_waiting: false,
             exited: false,
             last_time: now,
@@ -482,19 +690,35 @@ impl Session {
         if state.exited {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        let class = classify(bytes, state.machine.status());
-        if class.sets_draft {
+        let status = state.machine.status();
+        let class = classify(bytes, status);
+        let mut draft_on = false;
+        if class.clears_draft && state.draft && state.draft_typed {
+            // Ctrl+C at the prompt emptied a box of typed text (T-38).
+            state.draft = false;
+            state.draft_typed = false;
+        } else if class.sets_draft {
+            draft_on = !state.draft;
+            state.draft_typed = class.edit_only && (draft_on || state.draft_typed);
             state.draft = true;
+        } else if !class.edit_only {
+            state.draft_typed = false;
         }
         if let Some(key) = class.key {
             let now = self.inner.stamp(&mut state, None);
             self.inner.apply(&mut state, Input::OperatorKey(key), now);
         }
-        match state.writer.as_mut() {
+        let written = match state.writer.as_mut() {
             // The write happens inside the lock (spec 4.5 rule 2).
             Some(writer) => writer.write_all(bytes),
             None => Err(io::ErrorKind::BrokenPipe.into()),
+        };
+        drop(state);
+        if draft_on {
+            // Diagnostic (T-38): the next false "draft" mark shows the chunk that set it.
+            eprintln!("{}", draft_on_line(&self.inner.id, status, bytes));
         }
+        written
     }
 
     /// Paste a message: `ESC[200~ text ESC[201~ \r` in ONE `write_all` call (spec 4.5).
@@ -1279,6 +1503,267 @@ mod tests {
         // All input went to the writer, in every status.
         assert_eq!(question.writer.all_bytes(), b"1\ryes");
         assert_eq!(starting.writer.all_bytes(), b"abc");
+    }
+
+    // ---- T-38: false "draft" marks -------------------------------------------------------------
+
+    /// Answers of the terminal (xterm.js) to queries of a TUI. They are not keys of the
+    /// operator, so they never set the flag. On the T-38 base, the body of an OSC or DCS answer
+    /// was read as printable text.
+    #[test]
+    fn terminal_answers_do_not_set_the_draft() {
+        let answers: [(&str, &[u8]); 9] = [
+            ("OSC 11 colour, ST", b"\x1b]11;rgb:0000/0000/0000\x1b\\"),
+            ("OSC 10 colour, BEL", b"\x1b]10;rgb:ffff/ffff/ffff\x07"),
+            ("OSC 4 palette", b"\x1b]4;1;rgb:cdcd/0000/0000\x1b\\"),
+            ("OSC, end in a later chunk", b"\x1b]11;rgb:00"),
+            ("DECRQSS, DCS", b"\x1bP1$r0m\x1b\\"),
+            ("XTGETTCAP, DCS", b"\x1bP1+r544e=787465726d\x1b\\"),
+            ("DCS, end in a later chunk", b"\x1bP1$r"),
+            ("DA1", b"\x1b[?62;22c"),
+            ("focus out", b"\x1b[O"),
+        ];
+        for status in [Status::Idle, Status::Done, Status::Working] {
+            for (name, bytes) in answers {
+                assert_eq!(
+                    class(bytes, status),
+                    (false, Some(KeyKind::Other)),
+                    "{name}, {status:?}"
+                );
+            }
+        }
+        // Text after an answer in the same chunk is still text.
+        assert!(classify(b"\x1b]11;rgb:0000/0000/0000\x07a", Status::Idle).sets_draft);
+        assert!(classify(b"\x1bP1$r0m\x1b\\a", Status::Idle).sets_draft);
+        // Through the session too.
+        let rig = Rig::claude_idle();
+        for (_, bytes) in answers {
+            rig.session.operator_input(bytes).unwrap();
+        }
+        assert!(!rig.session.draft());
+        rig.session.paste("m").unwrap();
+    }
+
+    /// Probe T-38 step 5 (Claude), step 4 (Codex), step 2 (OpenCode): Ctrl+C at the idle
+    /// prompt clears the typed text.
+    #[test]
+    fn ctrl_c_after_typed_text_clears_the_draft() {
+        for cli in [CliKind::Claude, CliKind::Codex, CliKind::Opencode] {
+            let rig = Rig::new(cli);
+            rig.hook("SessionStart");
+            rig.hook("UserPromptSubmit");
+            rig.hook("Stop");
+            assert_eq!(rig.session.status(), Status::Idle, "{cli:?}");
+            rig.session.operator_input(b"hello").unwrap();
+            assert!(rig.session.draft(), "{cli:?}");
+            rig.session.operator_input(b"\x03").unwrap();
+            assert!(!rig.session.draft(), "{cli:?}: Ctrl+C cleared the box");
+            rig.session.paste("m").unwrap();
+        }
+        // Edit keys between the text and Ctrl+C: the box still has only typed text.
+        let rig = Rig::claude_idle();
+        for keys in [
+            &b"helo"[..],
+            b"\x1b[D",
+            b"l",
+            b"\x1b[C",
+            b"\x7f",
+            b"\x08",
+            b"o world",
+            b"\x1b[H",
+            b"\x1b[F",
+            b"\x1b[3~",
+            b"\x01",
+            b"\x05",
+            b"\x17",
+            b"\x15",
+            b"\x0b",
+            b"\x1b[1;5D",
+        ] {
+            rig.session.operator_input(keys).unwrap();
+        }
+        assert!(rig.session.draft());
+        rig.session.operator_input(b"\x03").unwrap();
+        assert!(
+            !rig.session.draft(),
+            "edit keys keep the draft 'typed only'"
+        );
+        // In done too.
+        let rig = Rig::claude_idle();
+        rig.hook("UserPromptSubmit");
+        rig.session.mark_task_done();
+        rig.hook("Stop");
+        assert_eq!(rig.session.status(), Status::Done);
+        rig.session.operator_input(b"x").unwrap();
+        rig.session.operator_input(b"\x03").unwrap();
+        assert!(!rig.session.draft(), "done");
+    }
+
+    /// The cases where Ctrl+C does NOT empty the box, or where the box can hold text that the
+    /// operator did not type. The flag stays.
+    #[test]
+    fn ctrl_c_keeps_the_draft_when_the_box_may_not_be_empty() {
+        // Probe step 10: Ctrl+C does not close the Claude /help dialog (N1).
+        let rig = Rig::claude_idle();
+        rig.session.operator_input(b"/help").unwrap();
+        rig.session.operator_input(b"\r").unwrap();
+        rig.session.operator_input(b"\x03").unwrap();
+        assert!(rig.session.draft(), "/help + Enter + Ctrl+C");
+        assert_eq!(rig.session.paste("m"), Err(PasteRefused::Draft));
+        // Enter in the same chunk as the text.
+        let rig = Rig::claude_idle();
+        rig.session.operator_input(b"/help\r").unwrap();
+        rig.session.operator_input(b"\x03").unwrap();
+        assert!(rig.session.draft(), "/help\\r + Ctrl+C");
+        // Probe step 15: Ctrl+C in working keeps the text in the box.
+        let rig = Rig::claude_idle();
+        rig.hook("UserPromptSubmit");
+        rig.session.operator_input(b"queued").unwrap();
+        rig.session.operator_input(b"\x03").unwrap();
+        assert!(rig.session.draft(), "Ctrl+C in working");
+        // Probe step 17: Ctrl+R + Enter puts an old prompt in the box. Up and the other
+        // keys of `puts_text_in_box` can put text in the box that we cannot see.
+        for keys in [
+            &b"\x12"[..],
+            b"\x1b[A",
+            b"\x10",
+            b"\t",
+            b"\x16",
+            b"\x19",
+            b"\x07",
+            b"\x13",
+            b"\x18",
+            b"\x1by",
+        ] {
+            let rig = Rig::claude_idle();
+            rig.session.operator_input(keys).unwrap();
+            rig.session.operator_input(b"\x03").unwrap();
+            assert!(rig.session.draft(), "{keys:?} then Ctrl+C");
+            // Also after typed text.
+            let rig = Rig::claude_idle();
+            rig.session.operator_input(b"abc").unwrap();
+            rig.session.operator_input(keys).unwrap();
+            rig.session.operator_input(b"\x03").unwrap();
+            assert!(rig.session.draft(), "text, {keys:?}, then Ctrl+C");
+        }
+        // Probe steps 2, 3 and 6: Esc is not a clear. A fast Esc Esc clears the Claude box,
+        // but on an empty box it opens the Rewind dialog. Esc then Ctrl+C keeps the flag too.
+        let rig = Rig::claude_idle();
+        rig.session.operator_input(b"abc").unwrap();
+        rig.session.operator_input(b"\x1b").unwrap();
+        assert!(rig.session.draft(), "Esc");
+        rig.session.operator_input(b"\x1b").unwrap();
+        assert!(rig.session.draft(), "Esc Esc");
+        rig.session.operator_input(b"\x03").unwrap();
+        assert!(rig.session.draft(), "Esc, then Ctrl+C");
+        // A permission dialog came while the text was in the box; the operator answered it.
+        let rig = Rig::claude_idle();
+        rig.session.operator_input(b"abc").unwrap();
+        rig.hook("UserPromptSubmit");
+        rig.session.operator_input(b"more").unwrap();
+        rig.hook("PreToolUse");
+        rig.hook("PermissionRequest");
+        assert_eq!(rig.session.status(), Status::Question);
+        rig.session.operator_input(b"1").unwrap();
+        rig.hook("PostToolUse");
+        rig.hook("Stop");
+        assert_eq!(rig.session.status(), Status::Idle);
+        rig.session.operator_input(b"\x03").unwrap();
+        assert!(rig.session.draft(), "keys in question end 'typed only'");
+        // Text and Ctrl+C in ONE chunk: the flag is set, not cleared.
+        let rig = Rig::claude_idle();
+        rig.session.operator_input(b"ab\x03").unwrap();
+        assert!(rig.session.draft(), "ab + Ctrl+C in one chunk");
+        // A new draft after a clear starts as 'typed only' again.
+        let rig = Rig::claude_idle();
+        rig.session.operator_input(b"\x12").unwrap();
+        rig.session.clear_draft();
+        rig.session.operator_input(b"abc").unwrap();
+        rig.session.operator_input(b"\x03").unwrap();
+        assert!(!rig.session.draft(), "a new draft after clear_draft");
+    }
+
+    /// Mouse reports. On the T-38 base, the 3 raw bytes of an X10 report were read as text.
+    #[test]
+    fn mouse_reports_do_not_set_the_draft() {
+        let reports: [(&str, &[u8]); 5] = [
+            ("X10 click", b"\x1b[M !!"),
+            ("X10 wheel up", b"\x1b[M`!!"),
+            ("SGR click", b"\x1b[<0;10;5M"),
+            ("SGR release", b"\x1b[<0;10;5m"),
+            ("SGR wheel down", b"\x1b[<65;10;5M"),
+        ];
+        for (name, bytes) in reports {
+            assert_eq!(
+                class(bytes, Status::Idle),
+                (false, Some(KeyKind::Other)),
+                "{name}"
+            );
+        }
+        // A move, the wheel and a focus change keep a typed draft "typed only"; a click does not.
+        for (keys, clears) in [
+            (&b"\x1b[<64;10;5M"[..], true),
+            (b"\x1b[<35;10;5M", true),
+            (b"\x1b[M`!!", true),
+            (b"\x1b[O", true),
+            (b"\x1b[I", true),
+            (b"\x1b]11;rgb:0000/0000/0000\x1b\\", true),
+            (b"\x1b[<0;10;5M", false),
+            (b"\x1b[M !!", false),
+        ] {
+            let rig = Rig::claude_idle();
+            rig.session.operator_input(b"abc").unwrap();
+            rig.session.operator_input(keys).unwrap();
+            rig.session.operator_input(b"\x03").unwrap();
+            assert_eq!(rig.session.draft(), !clears, "{keys:?}");
+        }
+    }
+
+    /// Review T-56: the line shows no byte of typed or pasted text, only key classes.
+    #[test]
+    fn the_draft_log_line_shows_no_text_byte() {
+        let cases: [(&[u8], &str); 7] = [
+            (b"h", "keys [text]"),
+            (b"hunter2", "keys [text x7]"),
+            (b"\x1b[200~sk-ant-SECRET-token\x1b[201~", "keys [paste]"),
+            (b"\x1b[200~sk-ant-SECRET", "keys [paste]"),
+            (b"\x12", "keys [ctrl+R]"),
+            (b"\x1b[A", "keys [up]"),
+            ("é€".as_bytes(), "keys [text x5]"),
+        ];
+        for (bytes, tail) in cases {
+            let line = draft_on_line("s1", Status::Idle, bytes);
+            assert_eq!(
+                line,
+                format!(
+                    "agent-tower: draft on: session s1, status idle, {tail}, {} bytes",
+                    bytes.len()
+                ),
+                "{bytes:?}"
+            );
+        }
+        // No byte of the text, in any form.
+        let secret = b"\x1b[Dab\x1b[200~Q7Z-TOKEN\x1b[201~xyz\x1byQ";
+        let line = draft_on_line("s2", Status::Working, secret);
+        for word in ["Q7Z", "TOKEN", "ab", "xyz", "yQ", "\\x"] {
+            assert!(!line.contains(word), "{word} in {line}");
+        }
+        assert_eq!(
+            line,
+            format!(
+                "agent-tower: draft on: session s2, status working, \
+             keys [left, text x2, paste, text x3, alt-text-key, text], {} bytes",
+                secret.len()
+            )
+        );
+        // Many groups are cut.
+        let line = draft_on_line("s3", Status::Idle, b"a\x01b\x01c\x01d\x01e\x01");
+        assert!(
+            line.ends_with(
+                "keys [text, ctrl+A, text, ctrl+A, text, ctrl+A, text, ctrl+A, ...], 10 bytes"
+            ),
+            "{line}"
+        );
     }
 
     #[test]
