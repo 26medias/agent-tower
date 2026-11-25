@@ -5,7 +5,7 @@ Source of each text: `docs/design/v1-layout-mods-theme.md` ("the note"), section
 
 Rules for the code:
 - `<NAME>` is the product name of `docs/spec.md` 11.1 ("Agent Tower" today). Take it from one constant, so that a rename changes one place.
-- `<USER>` is the real absolute path of the user folder (`~/.config/agent-tower/`, or `$XDG_CONFIG_HOME/agent-tower/`). Show the real path, not the placeholder.
+- `<USER>` is the real absolute path of the user folder (`~/.config/agent-tower/`, always). Show the real path, not the placeholder.
 - `<BIN>` is the program name, `agent-tower`.
 - Other words in `<...>` are values: `<mod>` is the mod name, `<mod-id>` the mod id, `<panel>` the panel title, `<version>` a version, `<n>` a number.
 - Plural: when `<n>` is 1, use the singular form that each text gives in brackets.
