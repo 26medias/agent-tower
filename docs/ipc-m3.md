@@ -298,8 +298,12 @@ session that never had a turn cannot resume, and `FloorView.resumable` drops it)
 the operator stops with `session_stop` leaves the list. A session that ends by itself (the CLI
 exits) leaves the list, unless the app is closing. The setup session never has a mark.
 `shutdown` still replaces the list with the sessions that are live, BEFORE it kills them. A floor
-with no live session at the close keeps its old list. Nothing resumes by itself at the start of the
-app.
+with no live session at the close keeps its old list. The list itself starts nothing at the start of
+the app. Changed by T-34: the floor watcher starts each employee that has open work (a waiting
+message, or an assigned task in `todo` or `in_progress`) and no live session, also at the start of
+the app. Each start costs tokens: it is a real session on the plan of the operator, often a resume
+of a long context. `auto_start = false` at the top of `.swarm/floor.toml` turns these starts off for
+the floor. The rules are in `docs/spec.md` 4.9.
 
 ## Limits on task messages (changed by T-28)
 
