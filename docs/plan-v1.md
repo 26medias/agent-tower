@@ -20,7 +20,7 @@ The operator: "Up to the team and Hermione." Ada decided from Hermione's check (
 1. Finish the V0 repairs now (T-26: T-28, T-29, T-30, T-38; and T-34).
 2. First V1 milestone: the work model **Part A + Part C** (section 8).
 3. Then **Part B** (projects in a floor, the migration). The migration runs when no task worktree is open. **V1-M1 is the first new project.**
-4. If the Part B gate is late when A + C are done: start V1-M1, and do Part B after V1-M1 or V1-M2.
+4. If the Part B gate is late when A + C are done: start V1-M1, and do Part B after V1-M1 or V1-M2. The rule for this case is "M1 before Part B" below.
 5. **Never start V1-M3 before the work model is on `main`.** The work model renames an SDK name that freezes at M3: the type `OperatorRequest` of `tower.attention.requests()` (`floor:read`, M3) becomes `OperatorQuestion` (`docs/ipc-mods.md:229`, `:263`, `:314`). `tower.attention.clearRequest` becomes `closeQuestion`; it needs `attention:write`, an M4 capability (`:165`, `:288`, `:324`), so it freezes only at M4.
 
 The build start still waits for the operator.
@@ -30,6 +30,11 @@ Technical points of the tech lead on this order (the reworked spec of T-31, `doc
 - **Part A needs probe P8 first** (the paste during a turn, for each CLI). A CLI that fails P8 keeps the delivery at the end of the turn. The rule "no limit holds a message" of Part A is already built in V0 (T-28, option (a)).
 - **Part C before Part B is possible.** The question queue (C.3) and the CLI and model columns (C.4) go into `.swarm/state/floor.db`, and the migration of Part B moves that file whole into the project `main`. The Floor Manager tools take a project (C.2); before Part B there is one project, so the argument has one value.
 - **The migration does not need "no task worktree open".** Step 7 of B.10 keeps each open task worktree and changes its merge target to `project/main`. The condition is still the simple and safe choice.
+
+**The rule "M1 before Part B" (tech lead).** All steps of V1-M1 can run before Part B. No step waits. Reason: the layouts are global (V8), so the layout files, the watcher and the tree (M1.1, M1.2, M1.3) have no project in them. Only M1.4 touches what Part B changes: the key of the open floor in the UI store, and the app bar, where the project tabs go (the note of T-32). Two rules keep the second change of M1.4 to one place:
+- **R1.** A panel reads "the open floor" only through store values and one store accessor for the open place (for example `store.isOpen(path)`). No component compares with `store.openPath` itself. Today 10 components do it, in 15 places (VERIFIED: `grep -n openPath ui/src/lib/components/*.svelte` at `1846934`: `BuildingColumn.svelte:151`, `:158`, `Building.svelte:51`, `:56`, `HierarchyChart.svelte:25`, `OfficeRoom.svelte:114`, `TaskBoard.svelte:123`, `:142`, `TaskDetail.svelte:22`, `:117`, `TaskReader.svelte:10`, `:17`, `TeamActivity.svelte:12`, `TerminalArea.svelte:13`, `TopStrip.svelte:42`). M1.4 moves them to the accessor. Part B then changes the accessor to (floor, project), in the store only.
+- **R2.** The app bar of M1.4 has an empty place for the project tabs, next to the floor menu. Part B fills it.
+- The review M1.9 checks R1: no `store.openPath` in a component, except the floor list itself (a floor is not a project).
 
 ## 2. Rules for all milestones
 
