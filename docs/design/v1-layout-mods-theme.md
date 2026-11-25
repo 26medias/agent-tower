@@ -14,6 +14,10 @@ Labels:
 
 Colour, font and shape names such as `--dim`, `--panel-2`, `--accent`, `--accent-ink`, `--danger`, `--st-question`, `--mono` and `--display` are the CSS names of today (`ui/src/app.css:3-28`). From M2 each one is the token of the contract 8.3 with the prefix: `--dim` is `--tower-dim`, `--st-question` is `--tower-st-question`, `--mono` is `--tower-font-mono`, `--display` is `--tower-font-display` (gate 1, T-24, minor list).
 
+IPC names: the note uses the IPC field names of `docs/ipc-mods.md` section 9 (camelCase, as in each IPC file since T-40): `sourceChanged`, `byApp`, `approvedVersion`, `capabilitiesChanged`, `keepOn`, `newName` (`docs/ipc-mods.md:638`). The record file `mods.json` keeps its snake_case keys.
+
+A citation `.swarm/worktrees/T-18/docs/ipc-mods.md:N` is a line of the contract at commit `72ce7f6` (the branch of T-18; its worktree is removed). Read it with `git show 72ce7f6:docs/ipc-mods.md`. The contract on `main` changed after it (T-40); its section 9.4 maps each screen of this note to its fields and commands (`docs/ipc-mods.md:787-804`).
+
 Each `path:line` is for the branch `main` at commit `3915a25`. The files in `ui/src` are the same as at `3bb1fc0` (`git diff --stat 3bb1fc0 HEAD -- ui/src` gives no line).
 
 ## 0. Decisions
@@ -276,7 +280,7 @@ row
 
 - The app saves each change to the active layout at once. There is no "Save" button.
 - A built-in layout or an installed layout is a source that the app never changes. The changes of the operator are a changed copy. The row shows `changed` in `--dim`. (AGREED WITH VIKTOR, point 2.) The app keeps the copy in its state folder, `~/.config/dev.agenttower.app/layouts/<name>.json`, not in the agent folder. The app writes a file in `~/.config/agent-tower/layouts/` only for `Save as a new layout...` (a new file).
-- The copy wins while it exists. When the source file changes on disk and a copy exists, the row shows `changed on disk` in `--st-question` in place of `changed`, and toast T14 shows (8.2). After a restart the row keeps this text: it uses the flag `source_changed` of `layouts_list` (AGREED WITH VIKTOR, point 12). The app does not apply the new source until the operator resets.
+- The copy wins while it exists. When the source file changes on disk and a copy exists, the row shows `changed on disk` in `--st-question` in place of `changed`, and toast T14 shows (8.2). After a restart the row keeps this text: it uses the flag `sourceChanged` of `layouts_list` (AGREED WITH VIKTOR, point 12). The app does not apply the new source until the operator resets.
 - `Reset "<name>"` deletes the changed copy. The entry is disabled when the layout has no change. The first click changes the text to `Sure? Reset "<name>"` for 3 s; the second click does it. This is the pattern of `ConfirmButton.svelte:7`.
 - `Save as a new layout...` asks for a title in a small dialog (one text field, `Save` and `Cancel`). The app makes the file name from the title: lower case, each run of other characters becomes `-`, at most 40 characters (the pattern of the contract 7.1). The line under the field shows it: "File: layouts/<name>.json" in 11 px `--mono` `--dim`. The title goes into the field `title` of the layout, so `layout_save_as(new_name, layout)` needs no change. When the name exists, the app adds a number: `mine-2`, then `mine-3` (AGREED WITH VIKTOR, point 12); the file line shows the final name. A title that gives no letter or digit gives "Use at least one letter or digit." The new layout becomes active. The source layout goes back to its state with no change.
 - A click on a layout name applies it at once. The terminal keeps its session, its text and its scroll position: with the overlay layer its node does not move (T-18 spec 11.4 items 2 and 4).
@@ -435,7 +439,7 @@ For a target stack of width W and height H:
 
 - One group for each mod, the built-in group first, then by name. The group title is the mod name and its version, 11 px, upper case, `--dim`.
 - A card is 56 px high, with a gap of 6 px: icon 32 × 32 px, the panel title, and `Add` or the text `in the layout` in `--dim`.
-- `Add`, or a drop of the card, adds the panel. `Add` uses the `place` hint of the panel (AGREED WITH VIKTOR, point 13): `left`, `right`, `bottom` = a new stack at that window edge; `center` = a new stack above the terminal, with half of its slot; `tab:<full panel id>` = a tab in the stack that holds that panel, for example `tab:builtin/task-board` or `tab:weather/main`. The default is `right`. When the hint is not possible (the target panel is not in the layout), `right` applies.
+- `Add`, or a drop of the card, adds the panel. `Add` uses the `place` hint of the panel (AGREED WITH VIKTOR, point 13): `left`, `right`, `bottom` = a new stack at that window edge; `center` = a new stack above the terminal, with half of its slot; `tab:<full panel id>` = a tab in the stack that holds that panel, for example `tab:builtin/task-board` or `tab:weather/main`. The default is `right`. When the hint is not possible (the target panel is not in the layout), `right` applies. An unknown `place` value in a manifest gives a warning of `check` and the value `right`; the mod still loads (`docs/spec.md:907`, test S-20, T-66).
 - A click on a card that is `in the layout` flashes that panel: border 2 px `--accent` for 1.5 s.
 - The search filters by panel title and mod name. With no result: "No panel has this name."
 - In M1 and M2 the drawer has only the group "AGENT TOWER", and the bottom block is absent. The mod groups and the bottom block come with M3.
@@ -463,7 +467,7 @@ The card: max width 320 px, padding 16 px, background `--panel`, border 1 px `--
 | S10 | Empty stack | Edit mode only: the last panel left a stack, before the tree removes it. | K15 | "Empty" | "Drop a panel here." | `+ Add panel` |
 
 - A built-in panel can show S3 and S4 only. Then the body is "This is a part of Agent Tower." and the buttons are `Reload` and `Copy error`.
-- S3 for a mod with an inline script: one line above the error text, 12 px `--st-question`: "This mod has an inline script. <NAME> blocks inline scripts." (E4 of `docs/guide/v1-texts.md`). It shows only when the validation of the mod gave the inline-script warning of `check` (contract 11). The UI needs that warning in `mods_list`: a field `warnings` (a list of text). OPEN WITH VIKTOR (T-52). Until it exists, the line does not show, and the error text alone stays.
+- S3 for a mod with an inline script: one line above the error text, 12 px `--st-question`: "This mod has an inline script. <NAME> blocks inline scripts." (E4 of `docs/guide/v1-texts.md`). It shows only when the validation of the mod gave the inline-script warning of `check` (contract 11). The UI takes that warning from the field `warnings: string[]` of `mods_list` (AGREED, Viktor and Ines, T-52; written by Tomas in T-40: `docs/ipc-mods.md:713`, rule at `:719`). The entry is the E4 text itself, with no `warning: <file>:` prefix. With an empty list the line does not show.
 - `Turn on` for a mod that was never approved opens the review dialog (6.4).
 - `Remove from layout` works out of edit mode too. A toast offers `Undo`.
 - `Copy error` copies a text for an agent: the mod id, the version, the path of the mod folder, the path of the file `errors/mod-<id>.error` (`.swarm/worktrees/T-18/docs/ipc-mods.md:38`, `:147`), and the full error text. The exact text is E6 of `docs/guide/v1-texts.md` ("For a mod"). The operator pastes it to an agent.
@@ -510,7 +514,7 @@ The list:
 
 - 4 groups, in this order: `NEEDS YOUR REVIEW`, `ON`, `OFF`, `BUILT IN`. A group with no row does not show. In a group the rows are in order of the name.
 - A row is 36 px high: name, version (`--dim`), one badge, a switch.
-- Badges, 11 px, border 1 px in their colour: `new` (`--accent`: never approved), `update` (`--st-working`: the manifest version differs from `approved_version`, AGREED WITH VIKTOR, point 12), `needs review` (`--st-question`), `error` (`--danger`), `local` (`--dim`), `auto-update` (`--dim`). When a row has more than one, it shows the first of this order: `error`, `needs review`, `new`, `update`, `local`, `auto-update`.
+- Badges, 11 px, border 1 px in their colour: `new` (`--accent`: never approved), `update` (`--st-working`: the manifest version differs from `approvedVersion`, AGREED WITH VIKTOR, point 12), `needs review` (`--st-question`), `error` (`--danger`), `local` (`--dim`), `auto-update` (`--dim`). When a row has more than one, it shows the first of this order: `error`, `needs review`, `new`, `update`, `local`, `auto-update`.
 - The switch of a mod that needs a review opens the review dialog. It does not turn the mod on.
 - The row "Agent Tower panels (8)" has no switch. Its detail lists the 8 panels with `Add to layout` for each one.
 - `Reload` in the title bar reads the folders again. It is the fallback when the watcher misses a change (T-2 section 8).
@@ -528,7 +532,7 @@ The detail of a mod:
 - The checkbox of 6.5, for a mod that is on.
 - Buttons: `Turn on` or `Turn off`; `Copy the update prompt` (only for a mod with a source URL); `Remove`. There is no button that copies a remove sentence for an agent: `Remove` is a command of the app (`mod_remove`), and an agent that deletes the folder is the case of toast T7. So the sentence E1.6 of `docs/guide/v1-texts.md` does not show (T-52: Elise removes it).
 - `Remove` has the "Sure?" step. Before the second click the detail shows: "This deletes the folder of the mod, its approval and its saved data. Its panels leave your layouts." (AGREED WITH VIKTOR, point 6: `Remove` is the app command `mod_remove(id)`. The app deletes `mods/<id>/`, the approval record and the storage of the mod after the "Sure?" step.)
-- After `Remove`, the host removes each leaf of the mod from the active layout and from each changed copy (4.6). If the active layout has no changed copy, this makes one. A stack with no panel left goes away, as in edit mode. Toast T13 shows (8.2). T7 does not show for a removal by the app: the field `by_app` of `mods-changed` is true for it (`.swarm/worktrees/T-18/docs/ipc-mods.md:623`, `:630`).
+- After `Remove`, the host removes each leaf of the mod from the active layout and from each changed copy (4.6). If the active layout has no changed copy, this makes one. A stack with no panel left goes away, as in edit mode. Toast T13 shows (8.2). T7 does not show for a removal by the app: the field `byApp` of `mods-changed` is true for it (`.swarm/worktrees/T-18/docs/ipc-mods.md:623`, `:630`).
 - A layout source that holds a leaf of the mod keeps it, because the app does not change a source file. When the operator applies that layout, the slot shows S6.
 - `Copy the update prompt` copies a sentence for an agent. The app never downloads a mod itself (AGREED WITH VIKTOR, point 6).
 - A mod with an error shows the error text in `--mono` in a box with a border of 1 px `--danger`, and `Copy error`.
@@ -611,7 +615,7 @@ A modal, 480 px wide. It opens from: the toast of a new mod, a switch or `Turn o
 
 - The focus starts on `Keep it off`. `Esc` and a click on the backdrop do the same as `Keep it off`.
 - A mod with no source URL shows "A local mod, in ~/.config/agent-tower/mods/<id>" in place of the "from" line.
-- After an update with more capabilities, the title is "Turn on "<mod>" again?", the second line is "Version 1.0.0 → 1.1.0" (from `approved_version` to the manifest version, AGREED WITH VIKTOR, point 12), and the list has two parts: "New in this version:" (the new lines) and "As before:" (the other lines, in `--dim`).
+- After an update with more capabilities, the title is "Turn on "<mod>" again?", the second line is "Version 1.0.0 → 1.1.0" (from `approvedVersion` to the manifest version, AGREED WITH VIKTOR, point 12), and the list has two parts: "New in this version:" (the new lines) and "As before:" (the other lines, in `--dim`).
 - After a change of the files with the same capabilities (a mod from a URL, checkbox off): the title is "Turn on "<mod>" again?", and the line "Its files changed. The permissions are the same." is above the list.
 - A built-in panel needs no review.
 
@@ -711,8 +715,15 @@ A theme with `user.css`, or a layout, can make the app hard to use. Safe mode is
 ```
 
 - The bar has a bottom border of 2 px in `--st-question`. The style of the bar itself uses fixed colours, not tokens, so it is readable in each case.
-- Safe mode itself deletes nothing and changes no record (`.swarm/worktrees/T-18/docs/ipc-mods.md:149`, `:682`). The Mods window still works: `Remove` of a mod, a layout or a theme works as usual, and the operator can choose another layout or theme. A slot of a third-party panel shows the card S7 with the body "Mods are off in safe mode." and no button.
-- `Leave safe mode` loads the layout, the theme and the mods of the settings again.
+- Safe mode itself deletes nothing and changes no record (`.swarm/worktrees/T-18/docs/ipc-mods.md:149`, `:682`). The Mods window still works, with the rules of "A choice in safe mode" below. A slot of a third-party panel shows the card S7 with the body "Mods are off in safe mode." and no button.
+- **A choice in safe mode** (T-40 open question 2; AGREED with Tomas and Viktor; `docs/spec.md:761` on `main` after T-66, tests S-19 at `:906`). The operator can choose another layout or theme in the Mods window. The app stores it (`ui_state_set`), and the screen keeps "Default" and "Night" until `Leave safe mode`. Reason: safe mode is the way out of a broken layout or theme, and a choice that applies at once can break the screen again.
+    - `Apply` stores the choice. Its row gets the badge `next` (11 px, border 1 px `--accent`), and one toast shows, 5 s: "Saved. It applies when you leave safe mode."
+    - `Preview` is disabled, with the tooltip "Leave safe mode to preview."
+    - The edit mode is disabled (`Layout ▾` → `Edit layout` and `Ctrl+Shift+L`), with the tooltip "Leave safe mode to change the layout.", because `layout_save` refuses in safe mode (`SAFE_MODE:`, T-40).
+    - A mod can be turned off (a repair: a broken mod is often the reason for safe mode). The switch of a mod that is on stays active. `Turn on`, and the switch of a mod that is off, are disabled, with the tooltip "Leave safe mode to turn a mod on." (`mod_set_enabled(enabled: true)` refuses with `SAFE_MODE:`).
+    - A resize of a panel works on the screen but is not saved (`layout_save` refuses in safe mode). `Leave safe mode` puts back the sizes of the saved layout.
+    - `Remove` of a mod, a layout or a theme works (`mod_remove`, `layout_delete`, `theme_delete`).
+- `Leave safe mode` (`safe_mode_set(false)`, `docs/ipc-mods.md:727`) loads the layout, the theme and the mods of the settings again: the stored choice when the operator made one in safe mode.
 - The key is in Settings, section "Interface" (`SettingsPanel.svelte:290`), as one line of text: "Safe mode: Ctrl+Shift+0". Under it, one help line in 12 px `--dim`, the width of the section: the text E10 of `docs/guide/v1-texts.md` ("Safe mode starts the built-in layout …").
 
 ### 7.7 The token editor (later, not designed for V1.0)
@@ -792,9 +803,9 @@ The toasts use the stack of today (`ui/src/lib/components/Toasts.svelte`). The s
 | T8 | A new layout is valid. | "New layout: <name>" | "It needs <n> mods that are not installed." (only if so) | `Preview` `Apply` | Until a click or `×` |
 | T9 | A new theme is valid. | "New theme: <name>" | none | `Preview` `Apply` | Until a click or `×` |
 | T10 | A layout or a theme file is not valid. | "The layout <file> is not valid" / "The theme <file> is not valid" | The first line of the error. | `Copy error` | Until a click or `×` |
-| T11 | The active layout or theme file was removed, not by the app (`by_app` is false). | "The layout <name> was removed" / "The theme <name> was removed" | "Agent Tower uses Default." / "Agent Tower uses Night." | none | 5 s |
+| T11 | The active layout or theme file was removed, not by the app (`byApp` is false). | "The layout <name> was removed" / "The theme <name> was removed" | "Agent Tower uses Default." / "Agent Tower uses Night." | none | 5 s |
 | T12 | `Remove from layout` out of edit mode. | "Removed <panel>" | none | `Undo` | 10 s |
-| T13 | `Remove` in the Mods window is complete (`by_app` is true). | "Removed the mod <name>" / "Removed the layout <name>" / "Removed the theme <name>" | Mod: "Its panels left your layouts." (only if it had some). Active layout: "Agent Tower uses Default." Active theme: "Agent Tower uses Night." | none | 5 s |
+| T13 | `Remove` in the Mods window is complete (`byApp` is true). | "Removed the mod <name>" / "Removed the layout <name>" / "Removed the theme <name>" | Mod: "Its panels left your layouts." (only if it had some). Active layout: "Agent Tower uses Default." Active theme: "Agent Tower uses Night." | none | 5 s |
 | T14 | The source file of a layout changed on disk, and the operator has a changed copy of it. | "The layout <name> changed on disk" | "You use your changed copy. Reset it to use the new file." | `Reset` (with the "Sure?" step) | Until a click or `×` |
 
 - T7 is for a folder that an agent or a person deleted. The leaves stay in the layout, and their slots show S6, because the removal can be a mistake. T13 is for `Remove` in the app: the operator wants the mod gone, so its leaves leave the layouts (6.2).
@@ -893,7 +904,8 @@ Save, switch and reset:
 6. Set the question colour near the panel colour. The warning "A question can be hard to see." shows.
 7. Write a line with an error in the file. The toast names the theme, and the other lines apply.
 8. Put a `user.css` that hides the layout host. Start a session of an agent before this step. Press `Ctrl+Shift+0`. The app is usable, and the bar says "SAFE MODE". The session still runs.
-9. `Leave safe mode` after the removal of `user.css`. The theme "paper" is back.
+9. In safe mode, open the Mods window, tab "Themes", and click `Apply` on "Pixel". The row shows `next`, and the toast says "Saved. It applies when you leave safe mode." The screen keeps "Night". `Preview` and `Edit layout` are disabled.
+10. Remove `user.css` and click `Leave safe mode`. The theme "Pixel" applies (the choice of step 9).
 
 ### M3: third-party mods, read-only
 
@@ -990,12 +1002,12 @@ I sent 10 points to Viktor at the start of this task. He answered all 10 (T-18).
 | 4 | P1 fact 2: a frame can navigate itself. | AGREED (fact of Viktor) | No control is proven. Probe P1b must pass before M3. Two sets of text, one for each result of P1b. (6.3, "Blocked text") |
 | 5 | The installer name in a toast. | AGREED | Not shown. (6.2, 8.2) |
 | 6 | `Update` and `Remove` in the Mods window. | AGREED (fact of Viktor) | `Remove` is the app command `mod_remove(id)`: it deletes the folder, the approval record and the storage after "Sure?". `Update` copies a prompt; the app never downloads. My design choice, sent to Viktor: after `Remove` the host removes the leaves of the mod from the active layout and from each changed copy. Source files keep the leaf (S6). (6.2, 8.2 T13) |
-| 7 | The content of the event `mods-changed`. | AGREED | Payload of Viktor: `items: [{ kind: mod\|layout\|theme\|user_css, id, change: added\|changed\|removed, capabilities_changed?: bool, by_app: bool, valid: bool, error?: text }]`. `by_app` selects T13 or T7 and T11 (`.swarm/worktrees/T-18/docs/ipc-mods.md:623`). (8.2) |
+| 7 | The content of the event `mods-changed`. | AGREED | Payload of Viktor: `items: [{ kind: mod\|layout\|theme\|user_css, id, change: added\|changed\|removed, capabilitiesChanged?: bool, byApp: bool, valid: bool, error?: text }]`. `byApp` selects T13 or T7 and T11 (`.swarm/worktrees/T-18/docs/ipc-mods.md:623`). (8.2) |
 | 8 | The overlay layer: a hidden tab stays alive; the cover layer in a drag. | AGREED | A hidden leaf gets `visibility: hidden` and keeps its last box (`.swarm/worktrees/T-8/ui/src/lib/probe/HandTree.svelte:69-73`). The cover layer is on during each drag. Any move of a frame node in the DOM reloads it; a mod must accept a reload at any time. (5.1, 6.1) |
 | 9 | Safe mode: the key and the start option. | AGREED | `Ctrl+Shift+0` and `agent-tower --safe`. (7.6) |
 | 10 | The app bar and Day 1. | CLOSED | The operator removed Day 1. The app bar and the new default layout come with M1. |
 | 11 | `Remove` of an installed layout or theme in the Mods window. Viktor's rule of point 2 says that the app never writes in `layouts/` except for "Save as". | AGREED (fact of Viktor) | App commands `layout_delete(name)` and `theme_delete(name)`, after "Sure?". Both refuse a built-in item. A deleted active item gives `default` or `night`. The folder rule is now: the app never changes a file of `mods/`, `layouts/`, `themes/`; it makes a new layout file for "Save as"; it deletes only for "Remove" in the app (`.swarm/worktrees/T-18/docs/ipc-mods.md:52-54`). (6.2, 7.2, 8.2) |
-| 12 | Gate 1 (T-24): three contract items that the note needs. | AGREED (Viktor writes them in the contract) | (a) `tasks:write` level 3 in the contract row (`ipc-mods.md:163`), as in the note (finding 10). (b) `approved_version` in the mod record and in `mods_list`, for the badge `update` and "Version 1.0.0 → 1.1.0". (c) `source_changed` in `layouts_list`, for "changed on disk" after a restart. Also: "Save as" takes a title; the app makes the name, with a number suffix on a clash; the layout carries `title`. (6.2, 6.3, 6.4, 4.6) |
+| 12 | Gate 1 (T-24): three contract items that the note needs. | AGREED (Viktor writes them in the contract) | (a) `tasks:write` level 3 in the contract row (`ipc-mods.md:163`), as in the note (finding 10). (b) `approvedVersion` in the mod record and in `mods_list`, for the badge `update` and "Version 1.0.0 → 1.1.0". (c) `sourceChanged` in `layouts_list`, for "changed on disk" after a restart. Also: "Save as" takes a title; the app makes the name, with a number suffix on a clash; the layout carries `title`. (6.2, 6.3, 6.4, 4.6) |
 | 13 | Gate 1 (T-24) finding 13: the `place` hint. | AGREED (Viktor writes it in the contract) | One form: `left`, `right`, `bottom`, `center`, `tab:<full panel id>` (`builtin/...` is valid). Default `right`. A hint that is not possible gives `right`. The contract text (`ipc-mods.md:101`) must say the same. (5.7) |
 
 ## 14. NOT TRACED
