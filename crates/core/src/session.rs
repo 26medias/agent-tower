@@ -127,71 +127,7 @@ pub fn classify(bytes: &[u8], status: Status) -> KeyClass {
     let mut at = 0;
     while at < bytes.len() {
         let rest = &bytes[at..];
-        // (kind, the key is text, the key only edits text or is an answer, length)
-        let (kind, is_text, is_edit, length) = match rest[0] {
-            0x1b => {
-                if rest.starts_with(PASTE_START) {
-                    let body = &rest[PASTE_START.len()..];
-                    let length = match find(body, PASTE_END) {
-                        Some(end) => PASTE_START.len() + end + PASTE_END.len(),
-                        // The end of the paste is in a later chunk.
-                        None => rest.len(),
-                    };
-                    (KeyKind::Other, true, true, length)
-                } else {
-                    match rest.get(1) {
-                        None => (KeyKind::Esc, false, false, 1),
-                        Some(b'[') if rest.get(2) == Some(&b'M') => {
-                            // X10 mouse report: `ESC [ M` and 3 raw bytes (button, x, y).
-                            let length = rest.len().min(6);
-                            let neutral = length == 6 && mouse_is_neutral(rest[3].wrapping_sub(32));
-                            (KeyKind::Other, false, neutral, length)
-                        }
-                        Some(b'[') => {
-                            let length = csi_length(rest);
-                            let sequence = &rest[..length];
-                            // Up arrow: it recalls an old prompt into the box (history).
-                            let up = sequence == b"\x1b[A";
-                            (KeyKind::Other, up, csi_is_neutral(sequence), length)
-                        }
-                        Some(b'O') => {
-                            let length = rest.len().min(3);
-                            let sequence = &rest[..length];
-                            // Up arrow in application cursor mode: the same as `ESC [ A`.
-                            let up = sequence == b"\x1bOA";
-                            let cursor =
-                                matches!(sequence, b"\x1bOC" | b"\x1bOD" | b"\x1bOH" | b"\x1bOF");
-                            (KeyKind::Other, up, cursor, length)
-                        }
-                        // A control string (an answer of the terminal), up to BEL or ST.
-                        Some(b']' | b'P' | b'_' | b'^' | b'X') => match string_length(rest) {
-                            Some(length) => (KeyKind::Other, false, true, length),
-                            // No end in this chunk: not text, and not neutral.
-                            None => (KeyKind::Other, false, false, rest.len()),
-                        },
-                        // ESC ESC: the first one is a lone ESC.
-                        Some(0x1b) => (KeyKind::Esc, false, false, 1),
-                        // Alt + a key.
-                        Some(&alt) => (
-                            KeyKind::Other,
-                            alt_puts_text_in_box(alt),
-                            alt_edits_text_only(alt),
-                            2,
-                        ),
-                    }
-                }
-            }
-            0x03 => (KeyKind::CtrlC, false, false, 1),
-            b'\r' => (KeyKind::Enter, false, false, 1),
-            b'0'..=b'9' => (KeyKind::Digit, true, true, 1),
-            0x00..=0x1f | 0x7f => (
-                KeyKind::Other,
-                puts_text_in_box(rest[0]),
-                edits_text_only(rest[0]),
-                1,
-            ),
-            _ => (KeyKind::Other, true, true, 1),
-        };
+        let (kind, is_text, is_edit, length) = scan_key(rest);
         printable |= is_text;
         edit_only &= is_edit;
         key = match key {
@@ -207,6 +143,75 @@ pub fn classify(bytes: &[u8], status: Status) -> KeyClass {
         clears_draft: bytes == b"\x03" && matches!(status, Status::Idle | Status::Done),
         edit_only: edit_only && takes_draft,
         key,
+    }
+}
+
+/// Read the key at the start of `rest` (never empty): (kind, the key is text, the key only
+/// edits text or is an answer of the terminal, length in bytes).
+fn scan_key(rest: &[u8]) -> (KeyKind, bool, bool, usize) {
+    match rest[0] {
+        0x1b => {
+            if rest.starts_with(PASTE_START) {
+                let body = &rest[PASTE_START.len()..];
+                let length = match find(body, PASTE_END) {
+                    Some(end) => PASTE_START.len() + end + PASTE_END.len(),
+                    // The end of the paste is in a later chunk.
+                    None => rest.len(),
+                };
+                (KeyKind::Other, true, true, length)
+            } else {
+                match rest.get(1) {
+                    None => (KeyKind::Esc, false, false, 1),
+                    Some(b'[') if rest.get(2) == Some(&b'M') => {
+                        // X10 mouse report: `ESC [ M` and 3 raw bytes (button, x, y).
+                        let length = rest.len().min(6);
+                        let neutral = length == 6 && mouse_is_neutral(rest[3].wrapping_sub(32));
+                        (KeyKind::Other, false, neutral, length)
+                    }
+                    Some(b'[') => {
+                        let length = csi_length(rest);
+                        let sequence = &rest[..length];
+                        // Up arrow: it recalls an old prompt into the box (history).
+                        let up = sequence == b"\x1b[A";
+                        (KeyKind::Other, up, csi_is_neutral(sequence), length)
+                    }
+                    Some(b'O') => {
+                        let length = rest.len().min(3);
+                        let sequence = &rest[..length];
+                        // Up arrow in application cursor mode: the same as `ESC [ A`.
+                        let up = sequence == b"\x1bOA";
+                        let cursor =
+                            matches!(sequence, b"\x1bOC" | b"\x1bOD" | b"\x1bOH" | b"\x1bOF");
+                        (KeyKind::Other, up, cursor, length)
+                    }
+                    // A control string (an answer of the terminal), up to BEL or ST.
+                    Some(b']' | b'P' | b'_' | b'^' | b'X') => match string_length(rest) {
+                        Some(length) => (KeyKind::Other, false, true, length),
+                        // No end in this chunk: not text, and not neutral.
+                        None => (KeyKind::Other, false, false, rest.len()),
+                    },
+                    // ESC ESC: the first one is a lone ESC.
+                    Some(0x1b) => (KeyKind::Esc, false, false, 1),
+                    // Alt + a key.
+                    Some(&alt) => (
+                        KeyKind::Other,
+                        alt_puts_text_in_box(alt),
+                        alt_edits_text_only(alt),
+                        2,
+                    ),
+                }
+            }
+        }
+        0x03 => (KeyKind::CtrlC, false, false, 1),
+        b'\r' => (KeyKind::Enter, false, false, 1),
+        b'0'..=b'9' => (KeyKind::Digit, true, true, 1),
+        0x00..=0x1f | 0x7f => (
+            KeyKind::Other,
+            puts_text_in_box(rest[0]),
+            edits_text_only(rest[0]),
+            1,
+        ),
+        _ => (KeyKind::Other, true, true, 1),
     }
 }
 
@@ -338,25 +343,82 @@ pub fn sanitize_paste(text: &str) -> String {
         .collect()
 }
 
-/// The most bytes of a chunk that the "draft on" log line shows.
-const DRAFT_LOG_BYTES: usize = 16;
+/// The most groups of keys that the "draft on" log line shows.
+const DRAFT_LOG_GROUPS: usize = 8;
 
-/// The log line when the draft flag goes from off to on (T-38). It shows the session, the status
-/// and the first [`DRAFT_LOG_BYTES`] bytes of the chunk, escaped (`\x1b`, `\r` and so on), and
-/// the length of the chunk. It never shows more of the text.
+/// The log line when the draft flag goes from off to on (T-38). It shows the session, the
+/// status, the class of each key of the chunk and the length of the chunk. It NEVER shows a byte
+/// of typed or pasted text (review T-56: a pasted token must not go to a log): text is `text`, a
+/// paste is `paste`. Equal neighbours are grouped (`text x5`).
 fn draft_on_line(session_id: &str, status: Status, bytes: &[u8]) -> String {
-    let shown = &bytes[..bytes.len().min(DRAFT_LOG_BYTES)];
-    let escaped: String = shown
+    let mut groups: Vec<(&'static str, usize)> = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let length = scan_key(&bytes[at..]).3.max(1);
+        let label = key_label(&bytes[at..at + length]);
+        match groups.last_mut() {
+            Some((last, count)) if *last == label => *count += 1,
+            _ => groups.push((label, 1)),
+        }
+        at += length;
+    }
+    let mut shown: Vec<String> = groups
         .iter()
-        .flat_map(|byte| std::ascii::escape_default(*byte))
-        .map(char::from)
+        .take(DRAFT_LOG_GROUPS)
+        .map(|(label, count)| match count {
+            1 => (*label).to_string(),
+            _ => format!("{label} x{count}"),
+        })
         .collect();
-    let more = if bytes.len() > shown.len() { "..." } else { "" };
+    if groups.len() > DRAFT_LOG_GROUPS {
+        shown.push("...".to_string());
+    }
     format!(
-        "agent-tower: draft on: session {session_id}, status {}, chunk \"{escaped}{more}\" ({} bytes)",
+        "agent-tower: draft on: session {session_id}, status {}, keys [{}], {} bytes",
         status.as_str(),
+        shown.join(", "),
         bytes.len()
     )
+}
+
+/// The class of one key (one `scan_key` unit) for the log line. A fixed name, so that no byte
+/// of the input can go to the log.
+fn key_label(key: &[u8]) -> &'static str {
+    const CTRL: [&str; 32] = [
+        "ctrl+@", "ctrl+A", "ctrl+B", "ctrl+C", "ctrl+D", "ctrl+E", "ctrl+F", "ctrl+G", "ctrl+H",
+        "tab", "ctrl+J", "ctrl+K", "ctrl+L", "enter", "ctrl+N", "ctrl+O", "ctrl+P", "ctrl+Q",
+        "ctrl+R", "ctrl+S", "ctrl+T", "ctrl+U", "ctrl+V", "ctrl+W", "ctrl+X", "ctrl+Y", "ctrl+Z",
+        "esc", "ctrl+\\", "ctrl+]", "ctrl+^", "ctrl+_",
+    ];
+    if key.starts_with(PASTE_START) {
+        return "paste";
+    }
+    match key {
+        [] => "empty",
+        [0x7f] => "backspace",
+        [byte @ 0x00..=0x1f] => CTRL[usize::from(*byte)],
+        [0x1b, b'[', b'M', ..] | [0x1b, b'[', b'<', ..] => "mouse",
+        [0x1b, b'[' | b'O', ..] => match &key[2..] {
+            b"A" => "up",
+            b"B" => "down",
+            b"C" => "right",
+            b"D" => "left",
+            b"H" => "home",
+            b"F" => "end",
+            b"Z" => "shift+tab",
+            b"I" => "focus-in",
+            b"O" => "focus-out",
+            b"3~" => "delete",
+            _ => "escape-sequence",
+        },
+        [0x1b, b']', ..] => "osc",
+        [0x1b, b'P', ..] => "dcs",
+        [0x1b, b'_' | b'^' | b'X', ..] => "control-string",
+        [0x1b, alt] if alt_puts_text_in_box(*alt) => "alt-text-key",
+        [0x1b, alt] if alt_edits_text_only(*alt) => "alt-edit-key",
+        [0x1b, _] => "alt-key",
+        _ => "text",
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1657,22 +1719,51 @@ mod tests {
         }
     }
 
+    /// Review T-56: the line shows no byte of typed or pasted text, only key classes.
     #[test]
-    fn the_draft_log_line_shows_at_most_16_bytes() {
-        let line = draft_on_line("s1", Status::Idle, b"\x1b]11;rgb:0000/0000/0000\x1b\\");
+    fn the_draft_log_line_shows_no_text_byte() {
+        let cases: [(&[u8], &str); 7] = [
+            (b"h", "keys [text]"),
+            (b"hunter2", "keys [text x7]"),
+            (b"\x1b[200~sk-ant-SECRET-token\x1b[201~", "keys [paste]"),
+            (b"\x1b[200~sk-ant-SECRET", "keys [paste]"),
+            (b"\x12", "keys [ctrl+R]"),
+            (b"\x1b[A", "keys [up]"),
+            ("é€".as_bytes(), "keys [text x5]"),
+        ];
+        for (bytes, tail) in cases {
+            let line = draft_on_line("s1", Status::Idle, bytes);
+            assert_eq!(
+                line,
+                format!(
+                    "agent-tower: draft on: session s1, status idle, {tail}, {} bytes",
+                    bytes.len()
+                ),
+                "{bytes:?}"
+            );
+        }
+        // No byte of the text, in any form.
+        let secret = b"\x1b[Dab\x1b[200~Q7Z-TOKEN\x1b[201~xyz\x1byQ";
+        let line = draft_on_line("s2", Status::Working, secret);
+        for word in ["Q7Z", "TOKEN", "ab", "xyz", "yQ", "\\x"] {
+            assert!(!line.contains(word), "{word} in {line}");
+        }
         assert_eq!(
             line,
-            "agent-tower: draft on: session s1, status idle, chunk \"\\x1b]11;rgb:0000/00...\" (25 bytes)"
+            format!(
+                "agent-tower: draft on: session s2, status working, \
+             keys [left, text x2, paste, text x3, alt-text-key, text], {} bytes",
+                secret.len()
+            )
         );
-        let line = draft_on_line("s2", Status::Working, b"h");
-        assert_eq!(
-            line,
-            "agent-tower: draft on: session s2, status working, chunk \"h\" (1 bytes)"
+        // Many groups are cut.
+        let line = draft_on_line("s3", Status::Idle, b"a\x01b\x01c\x01d\x01e\x01");
+        assert!(
+            line.ends_with(
+                "keys [text, ctrl+A, text, ctrl+A, text, ctrl+A, text, ctrl+A, ...], 10 bytes"
+            ),
+            "{line}"
         );
-        let secret = "a secret prompt that is long";
-        let line = draft_on_line("s3", Status::Idle, secret.as_bytes());
-        assert!(!line.contains(secret));
-        assert!(line.contains("\"a secret prompt ...\""), "{line}");
     }
 
     #[test]
