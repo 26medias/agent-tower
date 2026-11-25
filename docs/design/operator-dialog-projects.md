@@ -2,7 +2,7 @@
 
 Author: Ines (Product Designer). Date: 2026-11-24. Task T-32. Parent: T-25 (the issue list of the operator, word for word). This note goes to the same gate as Viktor's spec T-31 (the operator keeps "specs only").
 
-The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `b54753b` of its branch (written "T-31" below). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
+The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `f22d3a8` of its branch (written "T-31" below). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
 
 Labels: **DECISION (default, operator can change at the gate)** for a choice that the operator did not make. **NOT TRACED** for a fact that I did not verify.
 
@@ -12,7 +12,7 @@ Each `path:line` of the UI is for `main` at `694a414`. The colour names (`--dim`
 
 **Purpose.** An agent that needs the operator calls `ask_operator`. The app keeps each question, shows them in a dialog with their context, and sends the choice or the text of the operator to the agent. It replaces the amber request row of the app bar (`ui/src/lib/components/TopStrip.svelte:94-112`) and its "Done" button.
 
-**Data (T-31 C.3, lines 259-270).** A question has `subject` (1 to 80 characters, one line), `context` (0 to 2,000 characters: paragraphs and `code`), `choices` (0 to 6, each 1 to 80 characters), `allow_text` (true when there is no choice), `task` (optional), `asked_at`, `state` (`open`, `discussing`, `answered`, `closed`, `withdrawn`; `closed` = the operator closed it with no answer, `withdrawn` = the agent closed it). An employee can have 3 open questions. A call with the subject of an open question updates it. The queue is stored: a restart keeps it. The agent can withdraw its question (`withdraw_question`). A CLI permission prompt (status `question`) is an item of the same queue, with no answer field.
+**Data (T-31 C.3, lines 273-287).** A question has `subject` (1 to 80 characters, one line), `context` (0 to 2,000 characters: paragraphs and `code`), `choices` (0 to 6, each 1 to 80 characters), `allow_text` (true when there is no choice), `task` (optional), `asked_at`, `state` (`open`, `discussing`, `answered`, `closed`, `withdrawn`; `closed` = the operator closed it with no answer, `withdrawn` = the agent closed it). An employee can have 3 open questions. A call with the subject of an open question updates it. The queue is stored: a restart keeps it. The agent can withdraw its question (`withdraw_question`). A CLI permission prompt (status `question`) is an item of the same queue, with no answer field. This is gate question G6 of T-31 (default: yes, an item that only opens its terminal).
 
 ### 1.1 The announcement
 
@@ -62,7 +62,7 @@ The list:
 
 The detail of a question:
 
-- Line 1, 11 px `--dim`: floor · project · task. The task ID shows with the project name, because task IDs are for each project (T-31 B.4, line 144). A click on the task opens it.
+- Line 1, 11 px `--dim`: floor · project · task. The task ID shows with the project name, because task IDs are for each project (T-31 B.4, line 150). A click on the task opens it.
 - Line 2, 11 px `--dim`: "<name> (<role>) asked at <time>".
 - The subject: 14 px bold `--text`.
 - The context: 13 px, line height 1.5, `--text`; `code` in `--mono`. The detail scrolls when it is long.
@@ -83,7 +83,7 @@ The buttons of a question:
 
 After `Send` or `Close it`: "Sent to <name>." in `--st-done` for 1 s, then the next item shows. With no item left: "No question waits." for 1.5 s, then the dialog closes.
 
-An operator message is never held by the message limit (T-31 A.6). It can still wait:
+An operator message is never limited (T-31 A.6, lines 88-106: "limited" is the word for a message over a limit). It can still wait:
 
 - The agent works, and its CLI did not pass probe P5: "The answer waits until <name> ends its turn." (T-31 A.5: such a message must show as waiting for the end of the turn.)
 - The agent has no live session: "<name> has no live session. The answer waits until it starts." and `Start <name>`.
@@ -130,7 +130,7 @@ When the text goes as a message that waits, a toast says "Your message to <name>
 
 **Purpose.** The operator sees the CLI and the model of each employee with no click. Today only the bar of the selected employee shows them (`ui/src/lib/components/EmployeeBar.svelte:59-62`).
 
-**Data (T-31 C.4, lines 272-280).** At each start the app stores the `cli`, `model` and `effort` that it gave to the CLI; `SessionView` and `org_chart` carry them. The UI shows the values of the session, or of the employee file when no session exists, with "default" for a null model. The model that a live session really runs (after `/model` in the CLI) is not available for Claude (PROBED by Viktor: no `model` field in its hook payloads). Codex and OpenCode: NOT TRACED (probe P5 step 6).
+**Data (T-31 C.4, lines 288-299).** At each start the app stores the `cli`, `model` and `effort` that it gave to the CLI; `SessionView` and `org_chart` carry them. The UI shows the values of the session, or of the employee file when no session exists, with "default" for a null model. The model that a live session really runs (after `/model` in the CLI) is not available for Claude (PROBED by Viktor: no `model` field in its hook payloads). Codex and OpenCode: NOT TRACED (probe P5 step 6).
 
 **The text.** `<CLI> · <model>`: "Claude · default", "Codex · gpt-6-luna", "OpenCode · zai/glm-5". The CLI name has the colour of today: Claude `#ff9a62`, Codex `#7dbcff`, OpenCode `#c3a3ff` (`EmployeeBar.svelte:195-205`). The model is `--dim`. The effort, when there is one, follows the model: "Claude · opus · high".
 
@@ -162,7 +162,7 @@ When the text goes as a message that waits, a toast says "Your message to <name>
 
 **Purpose.** A helper that changes the floor itself (the look, the employees), at any time. It is outside the hierarchy. It does not touch the project (T-25).
 
-**Data (T-31 C.2, lines 234-257).** One session for the floor, not for each project. Slug `floor-manager` (reserved). Not an employee file, not in `org_chart`, no manager, no reports. Only the operator talks to it. It can resume. It runs on Claude only in V1.0, with no built-in tool: only the floor tools of the app. On a new floor, the setup agent makes the team first; after the setup, the Floor Manager takes its place (T-31 B.5).
+**Data (T-31 C.2, lines 248-272).** One session for the floor, not for each project. Slug `floor-manager` (reserved). Not an employee file, not in `org_chart`, no manager, no reports. Only the operator talks to it. It can resume. It runs on Claude only in V1.0, with no built-in tool: only the floor tools of the app. On a new floor, the setup agent makes the team first; after the setup, the Floor Manager takes its place (T-31 B.5).
 
 **How the operator opens it.** Three ways, with the same result:
 
@@ -209,7 +209,7 @@ It is not in the roster, not in the org chart, and not in the room.
 
 **Purpose.** A default employee of each new floor. It reports to the CEO, and it checks that the work goes on without waste and that nobody is stuck (T-25).
 
-**Data (T-31 C.5, lines 282-290).** Slug `efficiency-officer`, role "Efficiency Officer", manager `ceo`, policy `read_only`, and the field `staff = true` in its employee file. It can be removed; the setup agent always proposes it. The app gives it a check task when a task has no event for `stuck_hours` (default 4), when a message waits more than `waiting_minutes` (default 20), or at the 3rd repair round of a task.
+**Data (T-31 C.5, lines 300-312).** Slug `efficiency-officer`, role "Efficiency Officer", manager `ceo`, policy `read_only`, and the field `staff = true` in its employee file. It can be removed; the setup agent always proposes it. The app gives it a check task when a task has no event for `stuck_hours` (default 4), when a message waits more than `waiting_minutes` (default 20), or at the 3rd repair round of a task.
 
 **In the org chart.** An employee with `staff = true` is a staff position of its manager, not a line report.
 
@@ -247,7 +247,7 @@ It is not in the roster, not in the org chart, and not in the room.
 
 **Purpose.** One floor holds several projects of the same repository. Each project has its own sessions, tasks, reports and questions, so new work starts with fresh sessions and a clean board (T-25).
 
-**Data (T-31 B.4 and B.5, lines 124-153).** The team is the team of the floor. A project has `slug` (`[a-z0-9][a-z0-9-]{0,39}`), `name` (1 to 40 characters), `created_at` and `state` (`active` or `archived`). The first project of each floor has the slug `main` and the name of the floor. No delete in V1.0. "Archive" needs all sessions of the project stopped; "Restore" brings it back; the last active project cannot be archived. A session belongs to (floor, project, employee). Task IDs are for each project. "New project" takes a name and starts no session. The app keeps the active project of each floor in its config file.
+**Data (T-31 B.4 and B.5, lines 130-160).** The team is the team of the floor. A project has `slug` (`[a-z0-9][a-z0-9-]{0,39}`), `name` (1 to 40 characters), `created_at` and `state` (`active` or `archived`). The first project of each floor has the slug `main` and the name of the floor. No delete in V1.0. "Archive" needs all sessions of the project stopped; "Restore" brings it back; the last active project cannot be archived. A session belongs to (floor, project, employee). Task IDs are for each project. "New project" takes a name and starts no session. The app keeps the active project of each floor in its config file.
 
 ### 5.1 The tabs
 
@@ -331,9 +331,9 @@ The app makes the project `main` with the name of the floor. The only tab of the
 
 The 3 points of the first version of this note are closed (T-31, message of Viktor on 2026-11-24):
 
-1. `Close it`: the texts of 1.2 are in T-31 C.3. The state after it is `closed` (T-31 C.3, line 266).
+1. `Close it`: the texts of 1.2 are in T-31 C.3. The state after it is `closed` (T-31 C.3, line 280).
 2. The staff card: the field `staff = true` (T-31 C.5).
-3. The active project of each floor: in the config file of the app (`programs.toml` in `~/.config/dev.agenttower.app/`), one key for each floor path (T-31 B.4, line 147).
+3. The active project of each floor: in the config file of the app (`programs.toml` in `~/.config/dev.agenttower.app/`), one key for each floor path (T-31 B.4, line 153).
 
 ## 7. Texts
 
