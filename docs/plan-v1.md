@@ -13,6 +13,24 @@ The operator opens the app and sees the new default layout. The operator moves, 
 
 The work model (projects in a floor, delivery during a turn, the new roles) is a slot in this plan (section 8). It goes in after its gate passes.
 
+## 1a. The order of V1 (decision of Ada, 2026-11-25)
+
+The operator: "Up to the team and Hermione." Ada decided from Hermione's check (`.swarm/reports/T-43.md`):
+
+1. Finish the V0 repairs now (T-26: T-28, T-29, T-30, T-38; and T-34).
+2. First V1 milestone: the work model **Part A + Part C** (section 8).
+3. Then **Part B** (projects in a floor, the migration). The migration runs when no task worktree is open. **V1-M1 is the first new project.**
+4. If the Part B gate is late when A + C are done: start V1-M1, and do Part B after V1-M1 or V1-M2.
+5. **Never start V1-M3 before the work model is on `main`.** The work model renames an SDK name that freezes at M3: the type `OperatorRequest` of `tower.attention.requests()` (`floor:read`, M3) becomes `OperatorQuestion` (`docs/ipc-mods.md:229`, `:263`, `:314`). `tower.attention.clearRequest` becomes `closeQuestion`; it needs `attention:write`, an M4 capability (`:165`, `:288`, `:324`), so it freezes only at M4.
+
+The build start still waits for the operator.
+
+Technical points of the tech lead on this order (the reworked spec of T-31, `docs/spec-projects-delivery.md`):
+- **The task worktree choice is now in Part B.** After the operator decisions of the T-37 gate (G2: a worktree for each project), the choice of a task worktree is step B.7 of Part B (`project` or `own`), not Part C. So it ships with Part B. Before Part B, tasks keep the worktree rule of today.
+- **Part A needs probe P8 first** (the paste during a turn, for each CLI). A CLI that fails P8 keeps the delivery at the end of the turn. The rule "no limit holds a message" of Part A is already built in V0 (T-28, option (a)).
+- **Part C before Part B is possible.** The question queue (C.3) and the CLI and model columns (C.4) go into `.swarm/state/floor.db`, and the migration of Part B moves that file whole into the project `main`. The Floor Manager tools take a project (C.2); before Part B there is one project, so the argument has one value.
+- **The migration does not need "no task worktree open".** Step 7 of B.10 keeps each open task worktree and changes its merge target to `project/main`. The condition is still the simple and safe choice.
+
 ## 2. Rules for all milestones
 
 - **One feature = one milestone.** One review by Hugo at the end of each milestone, not for each task. A repair gets one check of the repaired items by the same reviewer.
@@ -31,14 +49,14 @@ The work model (projects in a floor, delivery during a turn, the new roles) is a
 |---|---|---|---|---|
 | 0.1 | `docs/ipc-mods.md` section 9: the JSON shapes of the commands and the event | Tomas | T-40 | V1-M1 step 1 |
 | 0.2 | Probe P1b (spec 11.10): the navigation of a mod frame, the CSP of the main window | Tomas | T-39 | V1-M3 |
-| 0.3 | The final texts E1 to E12 (note 12.2) | Elise | not made | the milestone that uses each text (E8 for M1, E7 and E10 for M2, E1 to E6 and E9 for M3) |
-| 0.4 | The icons K1 to K16 (note 12.1), and the `image-rendering: pixelated` question with Mila | Kenji | not made | K1 to K9 for M1; K10 to K16 for M3 |
-| 0.5 | The `AGENTS.md` outline content (contract section 10) and its UX part E12 | Viktor, Elise | not made | V1-M3 |
-| 0.6 | The fixture mod `examples/mods/team-pulse/` (note 10, M3 step 1) | Mila | not made | V1-M3 |
+| 0.3 | The final texts E1 to E12 (note 12.2), and the AGENTS.md text | Elise | T-44 | the milestone that uses each text (E8 for M1, E7 and E10 for M2, E1 to E6 and E9 for M3) |
+| 0.4 | The icons K1 to K16 (note 12.1), and the `image-rendering: pixelated` question with Mila | Kenji | T-45 | K1 to K9 for M1; K10 to K16 for M3 |
+| 0.5 | The `AGENTS.md` text from the outline (contract section 10) and its UX part E12 | Elise (in T-44) | T-44 | V1-M3 |
+| 0.6 | The fixture mod `examples/mods/team-pulse/` (note 10, M3 step 1) | Oskar | T-46 | V1-M3 |
 | 0.7 **(order)** | Probe P7 (spec 11.10): a second control between a mod and the commands. It uses the P1 harness (branch of T-5), not product code | Tomas | not made | V1-M3 step M3.4 (it can change the broker) |
 | 0.8 **(order)** | Probe P2b, part 1: the P2 probe page of T-6 (`ui/src/routes/probe-p2/+page.svelte`, branch of T-6) in the real window with `pnpm tauri dev`: the DOM move of a live terminal, the cover layer, a real mouse over a frame | Mila or Zoe | not made | V1-M1 step M1.4 |
 
-0.3 to 0.6 are documents and assets. They can start before the build only if the operator permits them as "specs". Question for Ada (section 9). 0.7 and 0.8 are probes, so they are allowed now.
+0.3 to 0.6 are documents and assets. The operator permits them now as spec work, with no app code ("A: yes", 2026-11-25). 0.7 and 0.8 are probes, so they are allowed now.
 
 ## 4. V1-M1: the layout host, with the new default layout
 
@@ -107,14 +125,14 @@ Starts only when probe P7 (0.7) passes. Without a pass, M4 does not ship rights 
 
 ## 8. Slot: the work model (T-31, T-32)
 
-Not planned yet. The gate of T-31 and T-32 is not passed: the operator changed 5 decisions on 2026-11-24 (G0, G1, G2, G4, L), and the documents are reworked. After that gate passes, this section gets the steps of Part A (the paste during a turn and the prompt gate, after probe P8), Part B (projects in a floor: a team, a worktree and a branch for each project, the migration) and Part C (the Floor Manager, the question queue, the CLI and model display, the Efficiency Officer).
+Not planned yet. The gate of T-31 and T-32 is not passed: the operator changed 5 decisions on 2026-11-24 (G0, G1, G2, G4, L), and the documents are reworked. After that gate passes, this section gets the steps of Part A (the paste during a turn and the prompt gate, after probe P8), Part B (projects in a floor: a team, a worktree and a branch for each project, the task worktree choice, the migration) and Part C (the Floor Manager after probe P6b, the question queue, the CLI and model display, the Efficiency Officer).
 
-The order between this slot and V1-M1 to M4 is a decision of the operator. Technical points for that decision (tech lead):
+The order is in section 1a. Technical points (tech lead; fact 1 of Hermione, T-43, is confirmed):
 - **The migration does not grow with M1 to M4.** Each new state file of M1 to M4 is outside `.swarm/`: the changed copies of layouts (`<STATE>/layouts/`), the approval record (`<STATE>/mods.json`) and the mod storage (`<STATE>/mod-data/`) are in the state folder of the app, and the layouts, themes and mods in the user folder (`docs/ipc-mods.md` section 1). So the migration of Part B moves only the files of V0, in each order.
 - **Part B changes the keys that M1 to M3 build on.** The live session key becomes (floor, project, slug), and the UI store is keyed by floor and project. M1.4 splits the panels on the store of today, and M3.4 builds the facade of the store for the SDK. If Part B comes after them, both are changed again. If Part B comes first, they are built one time.
 - **The SDK freezes at M3.** Projects add `tower.projects` and a `project` field to `Session` (an addition, allowed in `api: 1`). Part B before M3 gives the SDK its project fields before it freezes; after M3 it is still possible, as an addition.
 - **Part A is independent of M1 to M4.** It changes the delivery code of the core and the hook program, not the UI layout. It can run beside any milestone, after probe P8.
-- So the technical recommendation is: Part B before V1-M1 (or at least before M1.4 and M3.4); Part A beside any milestone. The operator decides (question 4).
+- So Part B before V1-M1 (section 1a, step 3) builds M1.4 and M3.4 one time. If M1 starts before Part B (section 1a, step 4), M1.4 is changed again by Part B: the UI store gets the project key, and the app bar gets the project tabs.
 
 V0 defect fixes that run now and are not part of this plan: T-26 (T-28, T-29, T-30, T-38) and T-34.
 
@@ -122,5 +140,5 @@ V0 defect fixes that run now and are not part of this plan: T-26 (T-28, T-29, T-
 
 1. Answered by the tech lead (technical order): steps can run at the same time where "Depends on" allows it (M1.3 beside M1.1 and M1.2; M1.6 beside M1.5; M1.7 from the start; M2.1 to M2.3 after M1.1, M2.4 only after M1.4). M2 can start beside M1 after M1.1, but its review needs M1 merged. M3 needs M2 (the tokens go to the frames) and P1b; M4 needs P7.
 2. Answered by the tech lead: P2b runs in two parts. Part 1 (0.8) on the P2 probe page in the real window before M1.4, because the overlay layer and the DOM move are the risk of M1. Part 2 (M1.8) on the layout host, after M1.5 and M1.6.
-3. For Ada and the operator: can the texts (0.3), the icons (0.4), the `AGENTS.md` content (0.5) and the fixture mod (0.6) start before the build, as "specs"?
-4. For Ada and the operator: section 8 first, or V1-M1 first? The technical points are in section 8.
+3. Answered by the operator (2026-11-25, "A: yes"): 0.3 to 0.6 start now as spec work.
+4. Answered by Ada (2026-11-25): the order of section 1a.
