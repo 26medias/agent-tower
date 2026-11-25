@@ -431,9 +431,11 @@ The card: max width 320 px, padding 16 px, background `--panel`, border 1 px `--
 | S10 | Empty stack | Edit mode only: the last panel left a stack, before the tree removes it. | K15 | "Empty" | "Drop a panel here." | `+ Add panel` |
 
 - A built-in panel can show S3 and S4 only. Then the body is "This is a part of Agent Tower." and the buttons are `Reload` and `Copy error`.
+- S3 for a mod with an inline script: one line above the error text, 12 px `--st-question`: "This mod has an inline script. <NAME> blocks inline scripts." (E4 of `docs/guide/v1-texts.md`). It shows only when the validation of the mod gave the inline-script warning of `check` (contract 11). The UI needs that warning in `mods_list`: a field `warnings` (a list of text). OPEN WITH VIKTOR (T-52). Until it exists, the line does not show, and the error text alone stays.
 - `Turn on` for a mod that was never approved opens the review dialog (6.4).
 - `Remove from layout` works out of edit mode too. A toast offers `Undo`.
-- `Copy error` copies: the mod id, the version, the path of the mod folder, the path of the file `errors/mod-<id>.error` (`.swarm/worktrees/T-18/docs/ipc-mods.md:38`, `:147`), and the full error text. The operator pastes it to an agent.
+- `Copy error` copies a text for an agent: the mod id, the version, the path of the mod folder, the path of the file `errors/mod-<id>.error` (`.swarm/worktrees/T-18/docs/ipc-mods.md:38`, `:147`), and the full error text. The exact text is E6 of `docs/guide/v1-texts.md` ("For a mod"). The operator pastes it to an agent.
+- `Copy error` of a built-in panel (S3, S4) copies the text E6 "For a built-in panel": the panel id, the version of the app, and the error. It names no file to repair, because a built-in panel has no file of the operator (T-52).
 - `Copy the install prompt` in S6 copies the install sentence with the source URL, if the layout package gives one. If not, with the mod id.
 - A panel with nothing to show is not a card of this table. The panel decides its text. The texts of today stay: "No floor yet." (`BuildingColumn.svelte:179`), "Nothing yet. Changes of the team show here." (`TeamActivity.svelte:34`).
 - A panel in a tab that is not active stays alive. It gets `visibility: hidden` and keeps its last box (P4, `.swarm/worktrees/T-8/ui/src/lib/probe/HandTree.svelte:69-73`). A tab switch does not load it again. (AGREED WITH VIKTOR, point 8.)
@@ -481,7 +483,8 @@ The list:
 - The row "Agent Tower panels (8)" has no switch. Its detail lists the 8 panels with `Add to layout` for each one.
 - `Reload` in the title bar reads the folders again. It is the fallback when the watcher misses a change (T-2 section 8).
 - Empty list (no third-party mod): the groups do not show. Text: "No mod yet. Tell an agent to add one." The block "Add a mod" is under it.
-- "Add a mod": a URL field and `Copy the prompt`. The button is disabled while the field is empty. After a click its text is "Copied" for 2 s. The app installs nothing itself.
+- "Add a mod": the label "Add a mod: tell an agent.", a URL field with the placeholder "https://github.com/…", and `Copy the prompt`. The button is disabled while the field is empty. After a click its text is "Copied" for 2 s. The app installs nothing itself.
+- The search field (title bar, each tab) filters the list of the active tab by name. With no result, the list shows "Nothing has this name." in 12 px `--dim`, at the top of the list (E9 of `docs/guide/v1-texts.md`). The bottom block stays.
 
 The detail of a mod:
 
@@ -491,7 +494,7 @@ The detail of a mod:
 - `THIS MOD CAN`: the lines of 6.3.
 - `FILES`: the folder path and `Open folder`.
 - The checkbox of 6.5, for a mod that is on.
-- Buttons: `Turn on` or `Turn off`; `Copy the update prompt` (only for a mod with a source URL); `Remove`.
+- Buttons: `Turn on` or `Turn off`; `Copy the update prompt` (only for a mod with a source URL); `Remove`. There is no button that copies a remove sentence for an agent: `Remove` is a command of the app (`mod_remove`), and an agent that deletes the folder is the case of toast T7. So the sentence E1.6 of `docs/guide/v1-texts.md` does not show (T-52: Elise removes it).
 - `Remove` has the "Sure?" step. Before the second click the detail shows: "This deletes the folder of the mod, its approval and its saved data. Its panels leave your layouts." (AGREED WITH VIKTOR, point 6: `Remove` is the app command `mod_remove(id)`. The app deletes `mods/<id>/`, the approval record and the storage of the mod after the "Sure?" step.)
 - After `Remove`, the host removes each leaf of the mod from the active layout and from each changed copy (4.6). If the active layout has no changed copy, this makes one. A stack with no panel left goes away, as in edit mode. Toast T13 shows (8.2). T7 does not show for a removal by the app: the field `by_app` of `mods-changed` is true for it (`.swarm/worktrees/T-18/docs/ipc-mods.md:623`, `:630`).
 - A layout source that holds a leaf of the mod keeps it, because the app does not change a source file. When the operator applies that layout, the slot shows S6.
@@ -499,6 +502,12 @@ The detail of a mod:
 - A mod with an error shows the error text in `--mono` in a box with a border of 1 px `--danger`, and `Copy error`.
 
 The tab "Layouts": the same list and detail. Groups: `ACTIVE`, `INSTALLED`, `BUILT IN`. The detail has the list "NEEDS THESE MODS" with `installed`, `off` or `missing` for each one, and the buttons `Apply`, `Preview`, `Reset` (when changed), `Remove`. A built-in layout has no `Remove`. `Remove` has the "Sure?" step. Then the app command `layout_delete(name)` deletes the layout file and its changed copy. If the layout was active, the app uses `default` (AGREED WITH VIKTOR, point 11; `.swarm/worktrees/T-18/docs/ipc-mods.md:604`, `:618`). With a `theme` field: the checkbox "Also use its theme "<name>"", checked when that theme is installed.
+
+The tab "Layouts", texts (E1, E5, E9 of `docs/guide/v1-texts.md`):
+
+- Before the second click of `Remove`, the detail shows: "This deletes the layout file and your changes to it."
+- Under the list, the block "Add a layout: tell an agent.", with the URL field (placeholder "https://github.com/…") and `Copy the prompt` (sentence E1.2). The same rules as the block of the tab Mods.
+- The groups `ACTIVE` and `BUILT IN` always have rows (the built-in layouts). When the floor has no installed layout, the group `INSTALLED` shows one row of text in place of its rows, 12 px `--dim`: "No installed layout yet. Tell an agent to add one, or use "Save as" in the layout menu."
 
 The tab "Themes": section 7.2.
 
@@ -610,7 +619,11 @@ The detail of a theme:
 - Warnings (7.4), if there are some.
 - Buttons: `Preview`, `Apply`, `Remove` (not for a built-in theme), (no `Edit` in V1.0: 7.7). `Remove` has the "Sure?" step. Then the app command `theme_delete(name)` deletes the theme file. If the theme was active, the app uses `night` (AGREED WITH VIKTOR, point 11; `.swarm/worktrees/T-18/docs/ipc-mods.md:607`).
 
-Under the list: "Add a theme: tell an agent", with the URL field and `Copy the prompt`, as for a mod. And one line for `user.css`: "user.css: on" or "user.css: no file", with `Open folder`.
+Under the list: "Add a theme: tell an agent.", with the URL field (placeholder "https://github.com/…") and `Copy the prompt` (sentence E1.3), as for a mod.
+
+- Before the second click of `Remove`, the detail shows: "This deletes the theme file." (E5 of `docs/guide/v1-texts.md`).
+- When the floor has no installed theme, the group `INSTALLED` shows one row of text, 12 px `--dim`: "No installed theme yet. Tell an agent to add one." (E9). The groups `ACTIVE` and `BUILT IN` keep their rows.
+- One line for `user.css`: "user.css: on" or "user.css: no file", with `Open folder`.
 
 ### 7.3 The preview bar
 
@@ -668,7 +681,7 @@ A theme with `user.css`, or a layout, can make the app hard to use. Safe mode is
 - The bar has a bottom border of 2 px in `--st-question`. The style of the bar itself uses fixed colours, not tokens, so it is readable in each case.
 - Safe mode itself deletes nothing and changes no record (`.swarm/worktrees/T-18/docs/ipc-mods.md:149`, `:682`). The Mods window still works: `Remove` of a mod, a layout or a theme works as usual, and the operator can choose another layout or theme. A slot of a third-party panel shows the card S7 with the body "Mods are off in safe mode." and no button.
 - `Leave safe mode` loads the layout, the theme and the mods of the settings again.
-- The key is in Settings, section "Interface" (`SettingsPanel.svelte:290`), as one line of text: "Safe mode: Ctrl+Shift+0".
+- The key is in Settings, section "Interface" (`SettingsPanel.svelte:290`), as one line of text: "Safe mode: Ctrl+Shift+0". Under it, one help line in 12 px `--dim`, the width of the section: the text E10 of `docs/guide/v1-texts.md` ("Safe mode starts the built-in layout …").
 
 ### 7.7 The token editor (later, not designed for V1.0)
 
@@ -757,6 +770,7 @@ The toasts use the stack of today (`ui/src/lib/components/Toasts.svelte`). The s
 - T14 comes from the event `mods-changed` with kind `layout` and change `changed` (Viktor, point 2).
 
 - `Move it…` starts the edit mode.
+- `Copy error` of T10, and of the theme toast of 7.4, copies the text E6 "For a layout or a theme" of `docs/guide/v1-texts.md`: the file path, the error file, the error, and the `check` command. `Copy error` of T6 copies the text "For a mod" (T-52).
 - T4 is silent for a local mod, because its author saves many times in a minute. The panel reloads, and that is the signal.
 - More than 3 toasts of T1, T8 or T9 in 10 s become one: "<n> new items. Open Mods to see them." with `Mods`.
 - The contract has no package: an agent copies a layout, its mods and a theme part by part (`.swarm/worktrees/T-18/docs/ipc-mods.md:654`, step 4), and the watcher sends one item for each part (`.swarm/worktrees/T-18/docs/ipc-mods.md:635`). The items whose debounce ends within 500 ms of each other come in one `mods-changed` event (`ipc-mods.md:636`). When one event holds a new layout and the new mods and theme that its `requires` and `theme` name, the UI shows one T8 for the layout, with the body "With <n> mods and 1 theme.", and no T1 or T9 for those parts. Else each part gives its own toast (T1, T8, T9), and the grouping rule above joins more than 3 of them. The slots of mods that wait for a review show S8.
@@ -779,7 +793,7 @@ The toasts use the stack of today (`ui/src/lib/components/Toasts.svelte`). The s
 The same flow, with these points:
 
 - A mod with no `source` has the badge `local`.
-- A mod cannot use an inline `<script>` or a script from a CDN: the CSP blocks them (T-18, `.swarm/worktrees/T-18/docs/ipc-mods.md:114`, `:676`). The panel then shows S3 or a blank panel, so the error must be easy to find. `agent-tower check` warns about an inline script. When such a panel fails to load, the card S3 shows that warning above the error text. `AGENTS.md` tells the agent this rule before it writes a file (item E12).
+- A mod cannot use an inline `<script>` or a script from a CDN: the CSP blocks them (T-18, `.swarm/worktrees/T-18/docs/ipc-mods.md:114`, `:676`). The panel then shows S3 or a blank panel, so the error must be easy to find. `agent-tower check` warns about an inline script. When such a panel fails to load, the card S3 shows that warning above the error text (6.1, the line of E4). `AGENTS.md` tells the agent this rule before it writes a file (item E12).
 - A change of a file reloads only the panels of that mod (P3: the tests `c_only_the_changed_mod_is_named` and `c_a_read_gives_no_event`, `.swarm/worktrees/T-7/probes/p3-watch/tests/watch.rs:166`, `:186`). The other panels and the terminal keep their state.
 - An error shows as the card S3 or S4, with `Copy error`. So the loop is: the agent writes, the panel reloads, the operator copies the error, the agent repairs.
 
@@ -914,7 +928,7 @@ Elise owns the final wording. The texts in this note are the working texts.
 
 | # | Text | Where |
 |---|------|-------|
-| E1 | The install sentence: "Read ~/.config/agent-tower/AGENTS.md, then add this mod: <url>" (and "this layout", "this theme"), the update sentence and the remove sentence. This item holds the product name and the folder path (D1). | `Copy the prompt`, `Copy the update prompt`, card S6, 5.7, 6.2, 7.2 |
+| E1 | The install sentence: "Read ~/.config/agent-tower/AGENTS.md, then add this mod: <url>" (and "this layout", "this theme"), and the update sentence. No remove sentence shows (6.2, T-52). This item holds the product name and the folder path (D1). | `Copy the prompt`, `Copy the update prompt`, card S6, 5.7, 6.2, 7.2 |
 | E2 | The 6 permission lines, the default-rights sentence and the warning box. Both sets of text of the table "Blocked text": the set for "P1b passes" and the fallback set. | 6.3 |
 | E3 | The review dialog: the 3 titles, the "from" lines, "New in this version:", "As before:", the checkbox label. | 6.4, 6.5 |
 | E4 | The titles, bodies and buttons of the cards S2 to S10. | 6.1 |
