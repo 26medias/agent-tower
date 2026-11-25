@@ -66,7 +66,7 @@ Technical points of the tech lead on this order (the reworked spec of T-31, `doc
 | 0.12 | Probe P5, the rest (T-35 section 5): OpenCode `promptAsync` during a busy turn, after the Z.AI usage limit resets | Dario | T-35 | V1-W1 step W1.4 (OpenCode only) |
 | 0.13 | Probe P1b-2 (spec 11.10, T-62): `<link rel="preload">`, `<link rel="modulepreload">` and `<link rel="preconnect">` to a host name, then the full list, under N2 + N5 and N1 + N5, on the T-39 harness. Not a blocker of V1-M3: without it, M3 ships with text set B; a pass unlocks set A | Tomas | not made | text set A of V1-M3 (optional) |
 | 0.14 | Probe P6c (W spec C.2): the Codex setting that turns off the online tools of the account | Dario | **Done** (T-77; decision T-79): `-c features.plugins=false -c features.apps=false`. It runs again by hand after each Codex update | V1-W1 step W1.8 |
-| 0.15 | Probe P6d (W spec C.6, G13): the account tools off for an employee: Claude with `ENABLE_CLAUDEAI_MCP_SERVERS=false`, Codex with the two `features` flags in the real Codex home; the MCP servers of the operator stay | Dario | not made | V1-W1 step W1.14 (the Claude way) |
+| 0.15 | Probe P6d (W spec C.6, G13): the account tools off for an employee: Claude with `ENABLE_CLAUDEAI_MCP_SERVERS=false`, Codex in the real Codex home; the MCP servers of the operator stay | Dario | **Done** for Claude and Codex (T-85; decision T-87): Claude `ENABLE_CLAUDEAI_MCP_SERVERS=false`, Codex `-c features.apps=false -c plugins._default.enabled=false`. OpenCode (step 4) after the Z.AI reset | V1-W1 step W1.14 |
 
 0.3 to 0.6 are documents and assets. The operator permits them now as spec work, with no app code ("A: yes", 2026-11-25). 0.7 and 0.8 are probes, so they are allowed now.
 
@@ -168,7 +168,7 @@ Acceptance: W spec A.7 "Acceptance" steps 1 to 4; W note 1.6 steps 1 to 12 (the 
 | W1.11 | Texts: the role texts of the Floor Manager and the Efficiency Officer (from `.swarm/reports/T-27.md`), the tool descriptions of `ask_operator` and `withdraw_question`, the instruction line about a message during a turn (W spec A.4) | Elise | — | — |
 | W1.12 | Review (lens: security: the prompt gate, the Floor Manager view) | Hugo | W1.1 to W1.11, W1.6b, W1.14 | — |
 | W1.13 | Acceptance | Zoe | W1.12 | — |
-| W1.14 | Adapters: the account tools of employees (W spec C.6, G13): the field `account_tools` of the employee file (default `false`); with `false`, Codex gets `-c features.plugins=false -c features.apps=false`, and Claude gets the way that P6d chose (`ENABLE_CLAUDEAI_MCP_SERVERS=false`, else `--strict-mcp-config`) | Dario (`adapter/`) | W1.1; 0.15 for the Claude way only **(order: core only, no IPC)** | O-1, O-2 |
+| W1.14 | Adapters: the account tools of employees (W spec C.6, G13): the field `account_tools` of the employee file (default `false`); with `false`, Codex gets `-c features.apps=false -c plugins._default.enabled=false`, and Claude gets `ENABLE_CLAUDEAI_MCP_SERVERS=false` in its environment; `SessionView` carries the value of the start; the setting is disabled for OpenCode | Dario (`adapter/`) | W1.1; 0.15 (done) **(order: core only, no IPC)** | O-1, O-2 |
 
 Test T-STATUS-1 of W1.7 (Rust, `crates/core/tests/app_tasks.rs`): a task that `ceo` gave to an engineer goes to `review`: `pm` and `ceo` each get one status message; a child task of a parent that `pm` has goes to `review`: its assigner and `pm` each get one; the actor gets none, and no one gets two. It goes red on `main`, where only the assigner gets the message (`tasks.rs:766-767`).
 

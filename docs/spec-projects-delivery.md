@@ -254,7 +254,7 @@ Pass for a CLI: steps 1, 2 and 4 (gate ON) pass.
     - `commit` refuses when a changed file is under `.swarm/`, and lists the files. It also uses the file filter of the review commit of today (a secret, build output, a big file, a nested repository: `crates/core/src/app/merge.rs:20-21`), because `git add -A` takes each file.
     - `project_merge`, and `task_merge` of an `own` task, refuse a branch that changes a file under `.swarm/` (against its base), and list the files.
     - The team changes only through the Floor Manager tools or the operator, in the main checkout. This keeps spec D6 for the agents themselves. **DECISION (operator, 2026-11-25, G12).**
-- Nobody else writes into the main checkout. It changes only by a merge of the app (B.8).
+- Nobody else writes into the main checkout. It changes only by a merge of the app (B.8). One known exception (T-85 section 5): Claude stores the answer to its dialog for a `.mcp.json` server in the `.claude/settings.local.json` of the main repository of a worktree. Dario saw it for a folder inside a task worktree; for a project worktree it is NOT TRACED. The file holds only a list of disabled servers, and `project_merge` step (c) does not see it (an untracked file). Accepted as a small risk.
 - The paths that the instructions give are absolute paths of the main checkout (the reports folder of the project). The `.swarm/` folder inside the project worktree is a copy of the tracked files of the branch; the app never reads it.
 - NOT TRACED: Claude, Codex and OpenCode show no trust dialog for a start folder `.swarm/projects/<slug>/worktree/` (today PROBED only for `.swarm/worktrees/`, spec 4.9). Probe P9 checks it.
 
@@ -279,7 +279,7 @@ The decision C1 of the earlier version (`own`, `parent`, `none`) changes, becaus
 | `own` | A task worktree `.swarm/projects/<slug>/worktrees/T-<id>/` on a branch `task/<project-slug>/T-<id>-<title-slug>`, from the project branch. The rules of spec 4.8 apply, with the project branch in place of the main branch: the app commits at `review`, and `task_merge` merges into the project branch, in the project worktree. For a risky change, or two engineers on the same files. | No |
 
 - The column `tasks.worktree_mode` (`project`, `own`). The `worktree` column keeps the path of an `own` worktree.
-- The task card shows the value (`project` or `own`). `task_get`, `task_list` and the task events of the UI carry `worktree_mode` (D1).
+- The task card shows nothing for `project` (the usual case) and the chip "own" for `own` (its tooltip names the branch); the task detail shows one line for the worktree (the W note, agreed with Ines, T-82). The operator cannot change the value. `task_get`, `task_list` and the task events of the UI carry `worktree_mode` (D1).
 - The values `parent` and `none` of the earlier version are gone: a sub-task and a task that edits no file both use `project`.
 - A task of `project` with nothing to commit closes with `done` and no merge. This also removes the case of T-27 F4 (a task with a branch that only a merge can close).
 
@@ -464,21 +464,27 @@ Other rules (as before):
 **Today (VERIFIED).** The Claude start gives `--mcp-config` with the server of the app and no `--strict-mcp-config` (`crates/core/src/adapter/claude.rs:217-222`). So a Claude employee loads the claude.ai connectors of the account (this `tech-lead` session has the `claude_ai_*` tools), the MCP servers of the operator and the `.mcp.json` of the project. The Codex start has no `features` flag (`crates/core/src/adapter/codex.rs`: no match for `features`). So a Codex employee gets the plugins and the apps of the ChatGPT account (230 tools in P6c, T-77).
 
 **DECISION C6 (operator, 2026-11-25, G13, option B).** The online tools of the account are OFF by default for each employee.
-- A new field of the employee file: `account_tools` (`true` or `false`; default `false`). Only the Floor Manager or the operator changes it (G12). The UI shows it in the settings of the employee (the W note).
-- **Codex**, with `account_tools = false`: the start has `-c features.plugins=false -c features.apps=false` (P6c). With `true`: neither flag.
-- **Claude**, with `account_tools = false`. Two ways, and the choice:
-    - (a) The variable `ENABLE_CLAUDEAI_MCP_SERVERS=false` in the environment of the session. The name is in the Claude 2.1.332 program (PROBED: a search of its text). Its effect is NOT TRACED. It would turn off only the claude.ai connectors, and keep the MCP servers of the operator and the `.mcp.json` of the project, as today.
-    - (b) `--strict-mcp-config`, as for the Floor Manager. PROBED: it removes the claude.ai connectors (Dario, 2026-11-25). It also removes the MCP servers of the operator and the `.mcp.json` of the project for each employee. That is more than the operator decided.
-    - **DECISION (default, operator can change):** (a) if probe P6d passes. Else (b); then `account_tools = true` turns on the connectors and the other MCP servers together, and the setting text says it.
+- A new field of the employee file: `account_tools` (`true` or `false`; default `false`; a missing field is `false`). The UI shows it in the settings of the employee (the W note).
+- A change to `true` is a raise, as a policy raise (R-6, G12): the operator applies it in the employee form; a change to `true` by the Floor Manager is a proposal that the operator accepts. A change to `false` applies at once (agreed with Ines, T-82).
+- **Codex**, with `account_tools = false`: the start has `-c features.apps=false -c plugins._default.enabled=false` (PROBED, P6d, T-85). With `true`: neither setting.
+    - Not `features.plugins=false`: it also turns off the operator's own installed plugins (P6d: the plugin `text-to-cad`, its MCP server and its skills). It stays right for the Floor Manager (C.2), which gets no plugin at all.
+    - The limit: an operator plugin with no explicit `enabled` line in `config.toml` goes off too. A line `plugins.<name>.enabled = true` keeps it on (the Codex docs; PROBED with `text-to-cad`). The setting text says it.
+- **Claude**, with `account_tools = false`: the variable `ENABLE_CLAUDEAI_MCP_SERVERS=false` in the environment of the session (PROBED, P6d, T-85, Claude 2.1.332). `/mcp` went from 22 to 12 servers: the 10 claude.ai connectors were gone; the 7 user MCP servers, the 3 plugin servers, `claude-in-chrome` and `tower` stayed; the `.mcp.json` server of the project stayed (`claude mcp list`).
+    - Not chosen: `--strict-mcp-config`. It also removes the MCP servers of the operator and the `.mcp.json` of the project. That is more than the operator decided.
 - With `account_tools = true`, the start is as today.
-- The variable of (a) is not in the list of names that stay out of the session environment (spec 4.2), so the app sets it after it builds the environment.
+- The variable is not in the list of names that stay out of the session environment (spec 4.2), so the app sets it after it builds the environment.
+- `SessionView` carries `account_tools` as the app gave it at the start of the session (as `cli` and `model`, C.4). A change applies at the next start. The tab shows "online" when it is on (the W note).
+- **OpenCode:** account tools NOT TRACED. Until P6d step 4 runs, the setting is disabled for OpenCode with a "not checked" text (the W note).
 
 **Probe P6d (for `cli-engineer`, cheapest model; no work is asked of the model).**
 1. Claude: start an employee with the start command of the app plus `ENABLE_CLAUDEAI_MCP_SERVERS=false`. `/mcp` must list the server of the app and the MCP servers of the operator, and no claude.ai connector.
-2. Codex: start an employee with the two `features` flags in the real Codex home of the operator. `/mcp` must list the server of the app and the `mcp_servers` of the operator's `config.toml`, and no `codex_apps`.
+2. Codex: start an employee with `-c features.apps=false -c plugins._default.enabled=false` in the real Codex home of the operator. `/mcp` must list the server of the app, the `mcp_servers` of the operator's `config.toml` and each operator plugin with `enabled = true`, and no `codex_apps` and no plugin of the account.
 3. P6d runs again after each Claude or Codex update, with P6c and P8.
+4. OpenCode (after the reset of the Z.AI plan): record whether an OpenCode session gets tools of an online account, and if a setting turns them off.
 
-**Tests.** O-1 (Rust, the adapter snapshot): with `account_tools = false`, the Codex start has both `features` flags and the Claude start has the way that P6d chose; with `true`, it has none of them; red on an employee start with the connectors on and the setting off. O-2 (app, real CLI): P6d as a test.
+**The record of P6d (T-85, 2026-11-25).** Claude 2.1.332: PASS with `ENABLE_CLAUDEAI_MCP_SERVERS=false`. Codex 0.171.0: PASS with `-c features.apps=false -c plugins._default.enabled=false`; `features.plugins=false` also removed an operator plugin. No file of the operator's config changed. OpenCode: NOT TRACED (step 4).
+
+**Tests.** O-1 (Rust, the adapter snapshot): with `account_tools = false`, the Codex start has `-c features.apps=false -c plugins._default.enabled=false` and the Claude environment has `ENABLE_CLAUDEAI_MCP_SERVERS=false`; with `true`, it has none of them; red on an employee start with the connectors on and the setting off, and on an employee start with `features.plugins=false` or `--strict-mcp-config`. O-2 (app, real CLI): P6d as a test; red when `/mcp` with `account_tools = false` lists a claude.ai connector or `codex_apps`, or does not list an MCP server of the operator.
 
 ### C.7 The routing of status messages (plan W1.7, `.swarm/reports/T-65.md` section 2)
 
@@ -510,7 +516,7 @@ These changes go into `docs/ipc-mods.md` when this spec has passed its gate. The
 6. **The Floor Manager on Codex or OpenCode has a shell** (C.2). It can read the files of the home folder that the view does not hide, read-only. A Codex Floor Manager starts with the plugins and apps of the ChatGPT account off (P6c); a Codex update can change these settings, so P6c runs again after each update. The view of control 2 is the control; it rests on `bwrap` and on probe P6b. Where `bwrap` fails, the picker says that it can change the files of this computer.
 7. **A commit or a merge could change the team** (B.6). The rule "no change under `.swarm/` by a commit or a merge" and test J-12 are the control.
 8. **A large paste and a dialog** (A.5). The gate mark and the paste in parts are the control (test G-8, P8 step 4 with 20,000 characters). A paste that stops leaves text in the input box, as a draft.
-9. **Probes that gate the build:** P8 (done for Claude and Codex, T-60), P5 (done, T-35: the hook path is for Claude only), P6b and P6c (done for Claude and Codex, T-61, T-77), P9 (done for Claude and Codex, T-61), P6d (the account tools of employees, C.6, not run). OpenCode: P5, P6b, P8 and P9 are not run. Each gates the steps of its part in `docs/plan-v1.md` section 8.
+9. **Probes that gate the build:** P8 (done for Claude and Codex, T-60), P5 (done, T-35: the hook path is for Claude only), P6b and P6c (done for Claude and Codex, T-61, T-77), P9 (done for Claude and Codex, T-61), P6d (done for Claude and Codex, T-85). OpenCode: P5, P6b, P6d, P8 and P9 are not run. Each gates the steps of its part in `docs/plan-v1.md` section 8.
 
 ## 10. Questions for the gate
 
