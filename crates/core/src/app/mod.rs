@@ -1072,8 +1072,13 @@ impl TowerCore {
                 // `can_resume` needs the history of the CLI session (D3).
                 let record = match store.db().last_session(&employee.slug)? {
                     Some(record) => {
-                        let check = resume_check(store.db(), &record, employee.cli)?;
-                        Some((record, check))
+                        let resumable = match &record.cli_session_id {
+                            Some(cli_id) => {
+                                cli_session_had_turn(store.db(), &employee.slug, cli_id)?
+                            }
+                            None => false,
+                        };
+                        Some((record, resumable))
                     }
                     None => None,
                 };
@@ -1093,9 +1098,6 @@ impl TowerCore {
         };
         let mut sessions = Vec::new();
         let mut setup_session_id = None;
-        // The employees whose last session is of another CLI: the resume of the last team starts
-        // them fresh with their new CLI.
-        let mut other_cli = Vec::new();
         {
             let registry = locked(&self.registry);
             for (employee, record) in loaded.employees.iter().zip(records) {
@@ -1105,11 +1107,7 @@ impl TowerCore {
                     .find(|l| l.path == floor.path && l.slug == employee.slug && !l.exited());
                 if let Some(live) = live {
                     sessions.push(live.view());
-                } else if let Some((record, check)) = record {
-                    if check == ResumeCheck::OtherCli {
-                        other_cli.push(employee.slug.clone());
-                    }
-                    let resumable = matches!(check, ResumeCheck::Yes(_));
+                } else if let Some((record, resumable)) = record {
                     let starting = registry
                         .reserved
                         .contains(&(floor.path.clone(), employee.slug.clone()));
@@ -1162,7 +1160,7 @@ impl TowerCore {
             // The resume runs now. The button shows its progress, not a second list.
             Vec::new()
         } else {
-            resume::resumable_slugs(&marks, &loaded.employees, &sessions, &other_cli)
+            resume::resumable_slugs(&marks, &loaded.employees, &sessions)
         };
         let view = FloorView {
             path: floor.path.clone(),
@@ -1559,7 +1557,7 @@ impl TowerCore {
         // The defaults are read from the current file, not from the file at app start.
         reload(&floor)?;
 
-        let (employee, previous, other_cli, team, floor_allow) = {
+        let (employee, previous, team, floor_allow) = {
             let store = locked(&floor.store);
             // The team goes into the instructions. The setup session has none.
             let team = if setup_cli.is_some() {
@@ -1599,26 +1597,25 @@ impl TowerCore {
                 employee.effort.as_deref(),
             )
             .map_err(other)?;
-            // A resume of a session of another CLI cannot work (the new CLI does not know the ID):
-            // it is a fresh start with the new CLI, and the old session stays as it is (T-29).
-            let (previous, other_cli) = if resume {
-                let check = match store.db().last_session(slug)? {
-                    Some(record) => resume_check(store.db(), &record, employee.cli)?,
-                    None => ResumeCheck::NoSession,
-                };
-                match check {
-                    ResumeCheck::Yes(cli_id) => (Some(cli_id), false),
-                    ResumeCheck::NoTurn => {
-                        return Err(other(format!(
-                            "the last session of {} never had a turn, so there is nothing to resume. Start a fresh session.",
-                            employee.name
-                        )));
+            let previous = if resume {
+                match store
+                    .db()
+                    .last_session(slug)?
+                    .and_then(|record| record.cli_session_id)
+                {
+                    Some(cli_id) => {
+                        if !cli_session_had_turn(store.db(), slug, &cli_id)? {
+                            return Err(other(format!(
+                                "the last session of {} never had a turn, so there is nothing to resume. Start a fresh session.",
+                                employee.name
+                            )));
+                        }
+                        Some(cli_id)
                     }
-                    ResumeCheck::OtherCli => (None, true),
-                    ResumeCheck::NoSession => (None, false),
+                    None => None,
                 }
             } else {
-                (None, false)
+                None
             };
             // The rules of the operator for this floor, from the app config (never from
             // `floor.toml`: an agent can write that file). A rule that does not pass the check
@@ -1631,7 +1628,7 @@ impl TowerCore {
                         .unwrap_or_default(),
                 )
             };
-            (employee, previous, other_cli, team, floor_allow)
+            (employee, previous, team, floor_allow)
         };
         // Worktrees: only a floor that is the top of a git repository with a commit, on a
         // branch, gets them. The setup session never does (it writes `.swarm/` files).
@@ -1669,7 +1666,7 @@ impl TowerCore {
                 })?;
             }
         }
-        if resume && previous.is_none() && !other_cli && employee.cli == CliKind::Claude {
+        if resume && previous.is_none() && employee.cli == CliKind::Claude {
             return Err(other(format!(
                 "{} has no stored Claude session to resume. Start a fresh session.",
                 employee.name
@@ -1781,7 +1778,6 @@ impl TowerCore {
             started_at: now_ms(),
             ended_at: None,
             last_status: Status::Starting.as_str().to_owned(),
-            cli: Some(employee.cli),
         })?;
         db.append_status_event(&id, Status::Starting.as_str(), now_ms())?;
 
@@ -2213,41 +2209,6 @@ fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) {
 // ---------------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------------
-
-/// What a resume of the last session of an employee would do.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ResumeCheck {
-    /// It resumes this CLI session ID.
-    Yes(String),
-    /// The session has no CLI session ID.
-    NoSession,
-    /// The session is of another CLI than the CLI of the employee now, or of a CLI that the app
-    /// cannot tell (an old row with an ID of an unknown form). It cannot resume: the new CLI does
-    /// not know the ID.
-    OtherCli,
-    /// The CLI session never had a turn (see `cli_session_had_turn`).
-    NoTurn,
-}
-
-/// The one rule for a resume (the `can_resume` flag, `session_resume`, and the start of an
-/// employee by a message). `cli` is the CLI of the employee now. A change of the model or of the
-/// program path of the same CLI does not count: the CLI keeps its sessions.
-pub(crate) fn resume_check(
-    db: &Database,
-    record: &SessionRecord,
-    cli: CliKind,
-) -> Result<ResumeCheck> {
-    let Some(cli_id) = &record.cli_session_id else {
-        return Ok(ResumeCheck::NoSession);
-    };
-    if record.session_cli() != Some(cli) {
-        return Ok(ResumeCheck::OtherCli);
-    }
-    if !cli_session_had_turn(db, &record.employee_slug, cli_id)? {
-        return Ok(ResumeCheck::NoTurn);
-    }
-    Ok(ResumeCheck::Yes(cli_id.clone()))
-}
 
 /// The CLI session of an employee had at least one turn: some session row with this CLI session
 /// ID has a `working` status event. A resume gives a new row with the same CLI session ID, so

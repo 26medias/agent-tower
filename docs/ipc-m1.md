@@ -33,7 +33,7 @@ interface SessionView {
     status: Status;
     draft: boolean;          // the operator has unsent text in this terminal
     messageWaiting: boolean; // a paste was refused and waits
-    canResume: boolean;      // stopped, a CLI session ID is stored, that session had a turn, and it is of the CLI of the employee now (T-29)
+    canResume: boolean;      // stopped, and a CLI session ID is stored
 }
 
 interface FloorView {
@@ -58,7 +58,7 @@ interface Programs { claude: string | null; codex: string | null; node: string |
 | `employee_save` | `path`, `employee` | `FloorView` | Create or update |
 | `employee_remove` | `path`, `slug` | `FloorView` | Refused while the employee has a live session |
 | `session_start` | `path`, `slug`, `firstMessage` (string or null), `rows`, `cols` | `SessionView` | Starts a fresh CLI session. If null, the app uses a short default message of the role |
-| `session_resume` | `path`, `slug`, `message` (string or null), `rows`, `cols` | `SessionView` | Resumes the last CLI session of the employee. If that session is of another CLI (the CLI of the employee changed), it starts a new session with the CLI of now, with the default first message (T-29) |
+| `session_resume` | `path`, `slug`, `message` (string or null), `rows`, `cols` | `SessionView` | Resumes the last CLI session of the employee |
 | `session_stop` | `sessionId` | none | Stops the process |
 | `session_attach` | `sessionId`, `channel` (a Tauri `Channel<OutputMessage>`) | `{ scrollback: string }` | `scrollback` is base64 of the recent output (from the log, at most 256 KB). After it, new output comes on the channel. One attach for each session; a new attach replaces the old one |
 | `pty_write` | `sessionId`, `data` (base64 of the bytes that xterm.js gave) | none | Operator input. Always goes through |
