@@ -8,7 +8,7 @@ Sources: `.swarm/reports/T-3.md` (UX brainstorm), `.swarm/reports/T-2.md` (archi
 
 Labels:
 
-- **DECISION (default, operator can change at gate 1)**: the operator did not answer the question. The note uses the recommendation.
+- **DECISION (operator, 2026-11-24)**: the operator decided it at gate 1 ("accept all recommendations" of `.swarm/reports/T-24.md`, recorded on T-23).
 - **NOT TRACED**: not verified. Do not build on it.
 - **AGREED WITH VIKTOR**: Viktor answered the point (T-18). Section 13 gives his answer.
 
@@ -18,7 +18,7 @@ Each `path:line` is for the branch `main` at commit `3915a25`. The files in `ui/
 
 ## 0. Decisions
 
-All rows are **DECISION (default, operator can change at gate 1)**.
+All rows are **DECISION (operator, 2026-11-24)**, except D2, which the operator decided on 2026-11-23.
 
 | # | Decision | Section |
 |---|----------|---------|
@@ -35,6 +35,8 @@ All rows are **DECISION (default, operator can change at gate 1)**.
 | D11 | The pixel art keeps its night palette, in a scene frame. Art packs come later. | 7.5 |
 | D12 | No pop-out window and no floating panel in V1.0. | 2 |
 | D13 | Linux only for V1.0. | — |
+
+The operator decisions of gate 1 (T-24, "Operator decisions") that touch this note: 4 `tasks:write` level 3 (6.3); 8 D1, D3 to D13 (this table); 9 "Focus" as the second built-in layout (4.4); 10 safe mode key `Ctrl+Shift+0` (7.6); 11 a low-contrast theme gets a warning only (7.4); 12 one fixed button name `Mods` from M1 (3.1); 13 after `Remove` of a mod its leaves leave the active layout and the changed copies, and a source file keeps the leaf (6.2). Each one is **DECISION (operator, 2026-11-24)**.
 
 The 9 questions of T-3 section 10 map to these decisions: 1 → D6, 2 → D7, 3 → D8, 4 → D5, 5 → D9, 6 → D11, 7 → D10, 8 → D12, 9 → answered by the operator: no Day 1 (D2).
 
@@ -103,7 +105,7 @@ One row, full window width, 30 px high (`--strip-h`, `ui/src/app.css:24`), above
 | Path | The path of the open floor | Colour `--dim`, cut with an ellipsis. It is the first part that hides when the bar is narrow. |
 | Attention block | The amber and red states of `TopStrip` | Section 3.3. |
 | `Layout ▾` | Menu | Section 4.6. |
-| `Mods` | Opens the Mods window | A dot of 8 px in `--accent` with a count, when a mod waits for a review. The dot comes with M3. In M1 and M2 the button text is `Layouts`, and it opens the window "Layouts and themes" (section 6.2). From M3 the text is `Mods`. |
+| `Mods` | Opens the Mods window | A dot of 8 px in `--accent` with a count, when a mod waits for a review. The dot comes with M3. The text is `Mods` from M1, with no change at M3 (operator decision 12 of T-24; the name of `docs/spec.md:687` of T-18). In M1 the built-in panels are mods too (`builtin/...`). |
 | `Settings` | The button of today (`BuildingColumn.svelte:62-80`) | The same icon and text. |
 
 When the window is narrower than 900 px, `Layout`, `Mods` and `Settings` show their icon only, with the text in the tooltip.
@@ -151,7 +153,7 @@ The operator decided on 2026-11-23: there is no "Day 1" layout that is fixed in 
 1280 x 800
 
 +------------------------------------------------------------------------------------------+
-| AGENT TOWER | [D] Demo Tower v  /home/demo/tower               [Layout v] [Layouts] [Settings] |  30
+| AGENT TOWER | [D] Demo Tower v  /home/demo/tower               [Layout v] [Mods]    [Settings] |  30
 +----------------------+--------------------------------------------+----------------------+
 | [D] A demo project   | (Floor view) (Hierarchy)                   | TASKS  4 open  [+New] |
 | with a CEO, a ...    |                                            | [Everyone v] [Search] |
@@ -226,7 +228,7 @@ A second built-in layout, for work in the terminal. It has no building and no fl
 
 ```
 +------------------------------------------------------------------------------------------+
-| AGENT TOWER | [D] Demo Tower v  /home/demo/tower                 [Layout v] [Layouts] [Settings] |
+| AGENT TOWER | [D] Demo Tower v  /home/demo/tower                 [Layout v] [Mods]    [Settings] |
 +------------------+---------------------------------------------------+-------------------+
 | AGENTS  4        | o Ada   o Lin                          (tabs)     | (Tasks)(Floor view)(Hierarchy)
 | ...              +---------------------------------------------------+                   |
@@ -442,7 +444,7 @@ The card: max width 320 px, padding 16 px, background `--panel`, border 1 px `--
 
 A modal, with the rules of `modal.ts` (focus stays inside, the page behind is inert, `Esc` and a click on the backdrop close it). Size 880 × 600 px. In a smaller window: the window less 48 px on each side. The list is 320 px wide.
 
-The tabs: `Mods <n>`, `Layouts <n>`, `Themes <n>`. The count does not include the built-in items. Milestones: the tabs "Layouts" and "Themes" come with M1 and M2 as the window "Layouts and themes". The tab "Mods" and the name "Mods" come with M3.
+The tabs: `Mods <n>`, `Layouts <n>`, `Themes <n>`. The count does not include the built-in items. Milestones: the window is "Mods" from M1. In M1 it has the tabs `Mods` (the built-in panels only) and `Layouts`; M2 adds `Themes`; M3 adds the third-party mods to the tab `Mods`.
 
 ```
 +----------------------------------------------------------------------------------+
@@ -515,7 +517,7 @@ The level has a sign and a colour, so the colour is not the only signal.
 
 - The lines are in order of the level, the highest first.
 - `employees:write` is not in V1.0 (T-18, `.swarm/worktrees/T-18/docs/spec.md:678`, V16): an employee file holds its permission policy and its role text, and a mod must never change the permission policy. So the table has 6 lines.
-- `tasks:write` is level 3, in this note and in the contract (gate 1, T-24 finding 10; the contract row `.swarm/worktrees/T-18/docs/ipc-mods.md:163` changes from 2 to 3, AGREED WITH VIKTOR, point 12). Reason: an employee acts on a task that it gets, and an employee has a shell. So a mod with `tasks:write` can give work to an agent with a shell. The operator can still choose level 2 (operator decision 4 of T-24); then the line stays the same and gets `!` and `--st-question`.
+- `tasks:write` is level 3, in this note and in the contract (gate 1, T-24 finding 10; the contract row `.swarm/worktrees/T-18/docs/ipc-mods.md:163` changes from 2 to 3, AGREED WITH VIKTOR, point 12). Reason: an employee acts on a task that it gets, and an employee has a shell. So a mod with `tasks:write` can give work to an agent with a shell. **DECISION (operator, 2026-11-24)**: decision 4 of T-24.
 - `sessions:control` cannot send a first message with a start, and a mod cannot send a message to an employee (T-18, `.swarm/worktrees/T-18/docs/spec.md:679`, V17). So its line says only "start and stop".
 - The default rights (draw its panel, show a toast, keep its own settings, read the theme tokens; `.swarm/worktrees/T-18/docs/ipc-mods.md:161`) are not lines. One sentence under the list says it: "Each mod can also draw its panel, show a notice and keep its own settings."
 - Some mods get a warning box under the list, border 1 px `--danger`. Which mods and which text: the table "Blocked text" below.
@@ -813,7 +815,7 @@ The default layout:
 
 The app bar and the edit mode:
 
-8. The app bar shows the logo, the floor menu, `Layout ▾`, `Layouts` and `Settings`. A question of an employee of another floor turns the bar amber.
+8. The app bar shows the logo, the floor menu, `Layout ▾`, `Mods` and `Settings`. A question of an employee of another floor turns the bar amber.
 9. `Ctrl+Shift+L` starts the edit mode. Each panel shows a header. A key does not go to the terminal.
 10. Drag "Tasks" to the left window edge. Drag "Team activity" to the bottom zone of the terminal. The preview shows the place before each drop.
 11. During these moves a live session keeps running. After `Done`, the terminal shows the same text at the same scroll position, and the keyboard focus is in the terminal.
@@ -833,7 +835,7 @@ Save, switch and reset:
 
 ### M2: themes
 
-1. Open the window "Layouts and themes", tab "Themes". Click `Preview` on "Pixel". The whole app has square corners. The bar says "PREVIEW". `Go back` puts "Night" back.
+1. Open the Mods window, tab "Themes". Click `Preview` on "Pixel". The whole app has square corners. The bar says "PREVIEW". `Go back` puts "Night" back.
 2. `Apply` on "Pixel". Start the app again. The theme is "Pixel".
 3. Put a file `paper.css` with a light palette in `~/.config/agent-tower/themes/`. The toast "New theme: paper" shows, with no restart.
 4. `Apply`. The chrome is light. The room and the building keep their night art, in a frame. The terminal uses the colours of the theme.
