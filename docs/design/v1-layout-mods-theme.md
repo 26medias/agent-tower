@@ -293,12 +293,44 @@ row
 
 Each drag shows a cover layer over the whole window, from the pointer down to the pointer up. Without it a mod frame takes the pointer and the drag stops (P2, T-6 item (d)).
 
+**A drag that ends outside the window** (spec 11.4 rule 12). A `pointerup` outside the window, a `pointercancel` or a lost pointer capture cancels the drag. This is for each drag: a line between panels, and in edit mode a tab title, a grip or a catalog card.
+
+- Nothing changes: the panel stays where it was, a line keeps its size, the tree gets no operation, and `Undo` gets no step.
+- The cover layer, the drop zone preview and the dragged ghost go away at once.
+- No text of the page is selected (the host sets `user-select: none` during the drag).
+- No toast and no other text: nothing changed, so there is nothing to tell. **DECISION (default, operator can change at the gate)**.
+
+**The keyboard focus after a layout change** (spec 11.4 rule 10). Before each change of the box or the place of the terminal (a layout switch, a move, a resize, a tab change in its stack, a collapse, the end of the edit mode), the host notes whether the focus was in the terminal of the active tab. After the change, it gives the focus back, if the terminal had it and `mayFocusTerminal` permits it (`ui/src/lib/focus.ts:33-38`). The operator sees no change: the cursor stays solid and the keys go on to the agent.
+
+**The "no focus" sign** (spec 11.4 rule 10). It tells the operator that typed keys do not go to the agent.
+
+```
++------------------------------------------------------ - - - - - - - - - - -+
+: $ claude                                          [ Click here to type ]  :
+:                                                                            :
+: > the reply of the agent ...                                               :
+:                                                                            :
+: > _   (hollow cursor)                                                      :
++- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - +
+```
+
+- When it shows: the window has the focus, the active tab has a live session (not `starting` and not `stopped`), the edit mode is off, no modal is open, and the focus is not in the terminal but the terminal may take it. That is: `mayFocusTerminal(document.activeElement, modalIsOpen)` is true and `document.activeElement` is not inside the `.xterm` of the active tab (`ui/src/lib/focus.ts:33-38`). So the sign does not show while the operator types in another field (a search, a form), because there the keys go somewhere.
+- Timing: it shows 300 ms after the focus leaves the terminal, so a layout change that gives the focus back does not make it flicker. It goes away at once when the terminal gets the focus.
+- The border: an outline of 1 px dashed `--dim` (`--tower-dim` from M2) around the terminal box, inside its edge (`outline-offset: -1px`). An outline, not a border, so the box keeps its size and the terminal does not resize.
+- The chip: at the top right of the terminal box, in the place and the style of the starting strip of today (`ui/src/lib/components/TerminalPane.svelte:215-225`: `top: 8px`, `right: 18px`, padding 3 px 9 px, background `rgba(16, 24, 38, 0.92)`, border 1 px `--line`, radius 6 px, 12 px). Text "Click here to type" in `--dim`; on hover `--text`.
+- The chip is a button. A click on it, or a click anywhere in the terminal, gives the focus to the terminal. Its tooltip: "Keys do not go to <name> now. Click to type to <name>." Keyboard: `Tab` reaches it as each button; `Enter` on it gives the focus to the terminal.
+- The xterm cursor is hollow with no focus, as today. The sign adds to it, because a hollow cursor is easy to miss.
+- A key typed with no focus goes to no terminal (spec 11.4 rule 10). The sign is the only reaction; no toast.
+- The sign is not shown in a hidden tab, in a terminal of a `stopped` session (its note "…stopped" shows, `TerminalPane.svelte:106`), or while the session is `starting` (its strip holds the same place).
+
+**The scroll place after a width change** (spec 11.4 rule 11). A terminal that was at the bottom stays at the bottom. Else the first line of its view stays at the top. No text on the screen.
+
 ### 5.2 Enter and leave
 
 - Enter: `Layout ▾` → `Edit layout`, or `Ctrl+Shift+L`. The app catches the key in the capture phase, as it does for `Ctrl+Shift+D` (`+page.svelte:65-73`). If not, the terminal sends it to the CLI.
 - `Done`, or `Ctrl+Shift+L` again: keep the changes and leave.
 - `Cancel`, or `Esc` with nothing picked up: put back the layout of the moment that the mode started, and leave.
-- After the mode the keyboard focus goes back to the terminal, if the rule of `mayFocusTerminal` permits it (`ui/src/lib/focus.ts:33`). A move of the terminal removes its focus (T-6, finding 1).
+- After the mode the keyboard focus goes back to the terminal, if the rule of `mayFocusTerminal` permits it (`ui/src/lib/focus.ts:33`). This is the same rule as after each other layout change (5.1). A move of the terminal removes its focus (T-6, finding 1); the host gives it back. If the terminal had no focus, the "no focus" sign of 5.1 shows.
 
 ### 5.3 The screen in the mode
 
@@ -846,6 +878,10 @@ Save, switch and reset:
 19. `Layout ▾` → `Reset "Default"` → `Sure?`. The layout "Default" is as on the first start.
 20. Make the window 900 px wide. The task board collapses to a strip. The terminal keeps 480 px or more.
 21. In each of these layouts, a question shows in the app bar.
+22. Click in the terminal and type a letter: it goes to the agent. Switch the layout, then type again: the letter goes to the agent with no click. Do the same after a move of another panel in edit mode and `Done`.
+23. Click the search field of the task board, then click an empty part of the task board. After 300 ms the terminal shows the dashed outline and "Click here to type"; the cursor is hollow. Type a letter: nothing reaches the agent. Click "Click here to type": the sign goes, and the next letter goes to the agent.
+24. In edit mode, drag a panel and release the pointer outside the window. The panel stays where it was, `Undo` gets no new step, no text of the page is selected, and no toast shows.
+25. Scroll the terminal 50 lines up, then make the window narrower. The same first line stays at the top of the view. Scroll to the bottom and change the width again: the view stays at the bottom.
 
 ### M2: themes
 
@@ -940,6 +976,7 @@ Elise owns the final wording. The texts in this note are the working texts.
 | E10 | The help text for safe mode in Settings, and one paragraph for the README. | 7.6 |
 | E11 | The one sentence about `user.css` ("A new version of Agent Tower can break it."). | 7.2 |
 | E12 | The UX parts of `AGENTS.md`: what the agent must tell the person after an install ("Open Mods and turn it on."). The content of `AGENTS.md` is owned by Viktor (T-2 section 8). | 8.1 |
+| E13 | The "no focus" sign of the terminal: the chip "Click here to type" and its tooltip "Keys do not go to <name> now. Click to type to <name>." (T-57; test L-13 of the spec uses the chip text). | 5.1 |
 
 ## 13. Points sent to Viktor (T-18)
 
