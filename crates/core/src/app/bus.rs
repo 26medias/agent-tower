@@ -1711,7 +1711,8 @@ impl TowerCore {
     /// `working`. Otherwise return `false` (no answer is written, the connection closes, and the
     /// turn ends as usual; the paste path delivers later).
     ///
-    /// A block needs all of these: the session is `working` and had a first turn; a message
+    /// A block needs all of these: the session is `working` (or in the `idle` of a queued-mark
+    /// quiet watch, T-76) and had a first turn; a message
     /// waits that is not held; `StopState::may_block` agrees (`stop_hook_active`, and at most
     /// `STOP_BLOCK_LIMIT` in a row); the request is young enough that the hook program still
     /// reads; and the answer was written. A failed write marks nothing.
@@ -1732,7 +1733,10 @@ impl TowerCore {
         };
         // The same lock as the paste and `inbox`: no other path takes these messages.
         let _delivery = locked(&self.bus.delivery);
-        if live.session.status() != Status::Working || !live.worked() {
+        // T-76: an `idle` of a queued-mark quiet watch is like `working`: the paste is off, and
+        // the `Stop` of a quiet queued turn delivers.
+        let turn_runs = live.session.status() == Status::Working || live.session.quiet_turn_end();
+        if !turn_runs || !live.worked() {
             return false;
         }
         let Ok(waiting) = self.waiting_messages(&floor, slug) else {

@@ -584,6 +584,12 @@ impl Session {
         locked(&self.inner.state).machine.cli()
     }
 
+    /// The status `idle` or `done` came from a queued-mark quiet watch: no paste, and the Stop
+    /// hook of the app may deliver as in `working` (T-76, see `Machine::quiet_turn_end`).
+    pub fn quiet_turn_end(&self) -> bool {
+        locked(&self.inner.state).machine.quiet_turn_end()
+    }
+
     /// The draft flag (spec 4.5 rule 4).
     pub fn draft(&self) -> bool {
         locked(&self.inner.state).draft
@@ -805,9 +811,20 @@ impl Inner {
     fn apply(&self, state: &mut State, input: Input, now: Millis) -> Option<Status> {
         let old = state.machine.status();
         let deadline = state.machine.next_deadline();
+        let held = state.machine.quiet_turn_end();
         let new = state.machine.apply(input, now);
         if let Some(new) = new {
             let _ = state.status_tx.send(StatusChange { old, new, at: now });
+            state.status_sent += 1;
+        } else if held && !state.machine.quiet_turn_end() && state.machine.paste_allowed() {
+            // T-76: the `idle` of a queued-mark quiet watch became a real `idle` (a `Stop`, a
+            // `SessionStart`) with no change of the status. The subscriber gets the status again,
+            // so that it delivers the waiting messages now; else they wait for the next change.
+            let _ = state.status_tx.send(StatusChange {
+                old,
+                new: old,
+                at: now,
+            });
             state.status_sent += 1;
         }
         if state.machine.next_deadline() != deadline {
@@ -1764,6 +1781,37 @@ mod tests {
             ),
             "{line}"
         );
+    }
+
+    /// T-76: no paste in the `idle` of a queued-mark quiet watch. When a real `Stop` ends it with
+    /// no change of the status, the stream gets `idle` again, so that the app delivers then.
+    #[test]
+    fn the_idle_of_a_quiet_watch_refuses_a_paste_until_a_real_stop() {
+        let rig = Rig::claude_idle();
+        rig.hook("UserPromptSubmit");
+        rig.hook("UserPromptSubmit"); // queued mark
+        rig.hook("Stop"); // kept working, the quiet watch starts
+        pass(&rig, crate::status::QUIET_MS);
+        assert_eq!(rig.session.status(), Status::Idle);
+        assert!(rig.session.quiet_turn_end());
+        let _ = rig.changes();
+        assert_eq!(
+            rig.session.paste("m"),
+            Err(PasteRefused::NotAllowedByMachine)
+        );
+        assert_eq!(rig.writer.write_count(), 0);
+        assert!(rig.session.message_waiting());
+        // The real end: the status stays `idle`, and the stream gets it again (one time).
+        let sent = rig.session.status_changes();
+        rig.hook("Stop");
+        assert_eq!(rig.changes(), vec![(Status::Idle, Status::Idle)]);
+        assert_eq!(rig.session.status_changes(), sent + 1);
+        assert!(!rig.session.quiet_turn_end());
+        rig.session.paste("m").unwrap();
+        assert_eq!(rig.writer.write_count(), 1);
+        // A Stop in a normal `idle` sends nothing.
+        rig.hook("Stop");
+        assert_eq!(rig.changes(), vec![]);
     }
 
     #[test]

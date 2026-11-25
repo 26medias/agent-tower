@@ -32,7 +32,9 @@
 //!   Then it acts as `echo`.
 //! - `queued-turn`: on a prompt: `UserPromptSubmit`, then it WAITS for a second prompt (10 s
 //!   at most), `UserPromptSubmit` for it, works, `Stop`, then a second turn with no event at
-//!   its start, works, `Stop`. This is the Claude queued-turn order.
+//!   its start, works, `Stop`. This is the Claude queued-turn order. The second turn writes
+//!   one line and then nothing while it works, so a `--work-ms` over 2000 makes it a QUIET
+//!   queued turn. Its `Stop` ends as `echo` does (a blocked `Stop` continues the turn).
 //! - `absorbed-prompt`: on a prompt: `UserPromptSubmit`, then it WAITS for a second prompt (10 s
 //!   at most), `UserPromptSubmit` for it, works, and ends the turn as `echo` does (a blocked
 //!   `Stop` continues the turn). NO second turn comes. This is the order of Claude Code 2.1.330
@@ -388,7 +390,8 @@ impl App {
             // The queued turn starts with no event.
             out(format!("turn 2: {second}\r\n").as_bytes());
             self.work();
-            self.hooks.send("Stop", json!({}));
+            // As `echo`: a blocked `Stop` continues the turn (T-76).
+            self.end_turn();
         }
         true
     }

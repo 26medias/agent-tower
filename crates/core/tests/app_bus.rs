@@ -808,19 +808,79 @@ fn a_prompt_taken_in_during_a_turn_does_not_keep_working_after_the_turn_ends() {
     rig.events.wait_status(&eng, Status::Idle);
     assert!(rig.paste_text(&eng).is_none(), "no paste until now");
 
+    // T-76: this `idle` came from the quiet watch of the queued mark. A quiet queued turn can
+    // run in it, so the app does not paste. The message waits, with its mark.
     let result = rig.tool("ceo", "send", json!({"to": "eng", "text": "second"}));
     assert!(!result.is_error, "{result:?}");
-    wait_for("the second message is pasted", || {
-        rig.paste_text(&eng).is_some()
+    assert!(
+        result.text.contains("ENG is not ready for a message"),
+        "{}",
+        result.text
+    );
+    std::thread::sleep(Duration::from_millis(1000));
+    assert!(rig.paste_text(&eng).is_none(), "no paste in this idle");
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 1);
+    assert!(rig.events.latest(&eng).unwrap().message_waiting);
+    // The next turn delivers it at its `Stop`: the operator types two prompts.
+    rig.tower.pty_write(&eng, b"go on\r").unwrap();
+    rig.tower.pty_write(&eng, b"and more\r").unwrap();
+    wait_for("the Stop hook gives the second message", || {
+        rig.hook_texts(&eng).len() == 2
     });
     assert_eq!(
-        rig.paste_text(&eng).unwrap(),
+        rig.hook_text(&eng).unwrap(),
         delivered("Ada", "CEO", "ceo", "second")
     );
     wait_for("it is marked delivered", || {
         rig.db().count_pending_messages("eng").unwrap() == 0
     });
-    assert_eq!(rig.hook_texts(&eng).len(), 1, "one block of the Stop hook");
+    assert!(rig.paste_text(&eng).is_none(), "never a paste");
+}
+
+/// T-76 (T-72 finding 2): a REAL queued turn of Claude that is quiet for more than 2 s before
+/// its first hook event. The quiet watch shows `idle` while Claude works. A paste then can
+/// approve the first tool of that turn (probe P8, T-60). So the app does not paste in that
+/// `idle`, and the message goes out at the `Stop` of the queued turn.
+#[test]
+fn a_quiet_queued_turn_gets_no_paste_and_its_stop_delivers() {
+    let rig = Rig::new();
+    rig.create_floor();
+    rig.add_employee("eng", Some("ceo"));
+    rig.start("ceo");
+    rig.live_idle("ceo");
+    rig.set_script("eng", "queued-turn");
+    // Turn 1 works 3 s. Turn 2 writes one line, then is quiet for 3 s, then `Stop`.
+    lock(&rig.shared.extra_args).extend(["--work-ms".into(), "3000".into()]);
+    let eng = rig.start("eng").session_id;
+    rig.events.wait_status(&eng, Status::Working);
+    // The operator types a prompt during turn 1: the queued mark.
+    rig.tower.pty_write(&eng, b"queued prompt\r").unwrap();
+
+    // The Stop of turn 1 keeps `working`. 2 s into the quiet turn 2, the watch gives `idle`.
+    rig.events.wait_status(&eng, Status::Idle);
+    let result = rig.tool("ceo", "send", json!({"to": "eng", "text": "held"}));
+    assert!(!result.is_error, "{result:?}");
+    assert!(
+        result.text.contains("ENG is not ready for a message"),
+        "{}",
+        result.text
+    );
+    assert!(
+        rig.paste_text(&eng).is_none(),
+        "no paste in the idle of a quiet watch"
+    );
+
+    wait_for("the Stop of turn 2 gives the message", || {
+        rig.hook_text(&eng).is_some()
+    });
+    assert_eq!(
+        rig.hook_text(&eng).unwrap(),
+        delivered("Ada", "CEO", "ceo", "held")
+    );
+    wait_for("it is marked delivered", || {
+        rig.db().count_pending_messages("eng").unwrap() == 0
+    });
+    assert!(rig.paste_text(&eng).is_none(), "never a paste");
 }
 
 #[test]
