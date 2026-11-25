@@ -1,6 +1,6 @@
 # IPC contract — mods, layouts and themes (V1.0)
 
-Status: draft for gate 1. The content owner is the tech lead. After gate 1, `senior-engineer` owns this file as he owns the other `docs/ipc-*.md` files.
+Status: gate 1 passed (T-24). `senior-engineer` owns this file since task T-40, as he owns the other `docs/ipc-*.md` files. The tech lead decides each rule that changes the model or a frozen name.
 
 This file is the public contract of V1.0. The decisions and their reasons are in `docs/spec.md`, section 11. The screens are in `docs/design/v1-layout-mods-theme.md` (the design note of Ines).
 
@@ -12,7 +12,7 @@ Placeholders. `docs/spec.md` section 11.1 is the only place that gives their val
 |---|---|
 | `<NAME>` | Agent Tower |
 | `<BIN>` | `agent-tower` |
-| `<USER>` | `~/.config/agent-tower/` (`$XDG_CONFIG_HOME/agent-tower/` when the variable is set) |
+| `<USER>` | `~/.config/agent-tower/`, always (spec 11.1; it does not follow `$XDG_CONFIG_HOME`) |
 | `<STATE>` | the app config folder of Tauri, `~/.config/dev.agenttower.app/` on Linux (`src-tauri/src/lib.rs:164`, `src-tauri/tauri.conf.json:5`) |
 | `<SCHEME>` | `tower-mod` |
 
@@ -99,7 +99,7 @@ FROZEN at M1: `<USER>`, `layouts/`, `builtin/`, `errors/`. FROZEN at M2: `themes
 | `panels[].min` | `{w, h}` | no | Pixels. Default `{ "w": 120, "h": 120 }`. |
 | `panels[].single` | boolean | no | Default `false`. `true`: a layout holds this panel one time at most. |
 | `panels[].place` | string | no | A hint for "Add to layout": `left`, `right`, `bottom`, `center`, or `tab:<full panel id>` (for example `tab:builtin/task-board` or `tab:weather/main`; a `builtin/...` id is a valid target). Default `right`. Meaning: `left`, `right`, `bottom` = a new stack at that edge of the window; `center` = a new stack above the terminal, with half of its slot; `tab:X` = a tab in the stack that holds X. A hint that is not possible (X is not in the layout) gives `right`. The hint is a default only; the layout file decides (design note 5.7). |
-| `capabilities` | array of string | no | Names of section 4. Default: empty. An unknown name makes the manifest not valid. |
+| `capabilities` | array of string | no | Names of section 4. Default: empty. A name that THIS build does not know makes the manifest not valid. A build knows the names of the milestones that it has: an M3 build knows `floor:read` only. So `tasks:write` is not valid in an M3 build (`check`: "needs <NAME> with M4"), and valid in an M4 build. Reason: an M3 build cannot approve an M4 capability, and a mod that cannot be turned on must say so at `check`. |
 
 - The app ignores a field that it does not know. A later minor version can add fields.
 - A manifest larger than 64 KB is not valid. A mod folder larger than 20 MB or with more than 2000 files is not valid. (DECISION (operator, 2026-11-24), at gate 1. The numbers do not freeze.)
@@ -120,6 +120,22 @@ The frame of a mod gets this CSP header on each response (section 6.2). The resu
 - No form submit, no pop-up, no navigation, no download, no modal dialog (`alert`).
 - The host can reload the frame at any time. A mod keeps the state that matters in `tower.storage`.
 
+### 2.2 Validation details (task T-40)
+
+The table above does not say these points. The validator of `check` and of the app follow them. Each one is a DECISION default of T-40, from the gaps that the fixture mod found (`.swarm/reports/T-46.md`, G6 to G18). The tech lead can change one before M3 ships.
+
+- **The file (G16).** `mod.json` is UTF-8 with no byte order mark, plain JSON (no comment, no trailing comma). A key that is two times in one object makes the manifest not valid. The app ignores an unknown field at each level (the top, `panels[]`, `min`).
+- **Characters (G6).** A length in characters counts Unicode code points (as `MESSAGE_MAX_CHARS` of the app). This applies to `name`, `description`, `panels[].title`, and to the limits of `tower.ui.setTitle`, `tower.ui.toast` and the storage key (5.2).
+- **`version` (G7).** Three parts, each `0` or a number with no leading zero and at most 9 digits: `^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`.
+- **`api` (G8).** The JSON integer `1`. `1.0` and `"1"` are not valid.
+- **`source` (G9).** A URL that parses, with the scheme `https`, a host, and no user name or password.
+- **`entry` and `icon` (G10, G11).** The same path rules for both: relative, no `..` part, no leading `/`, no `\`, no query (`?`) and no fragment (`#`); a sub-folder is allowed. The file must exist and resolve (after symbolic links) inside the mod folder. `entry` ends in `.html` or `.htm`; `icon` ends in `.svg` or `.png`. The extension decides, with no case.
+- **`min` (G12).** When `min` is there, both `w` and `h` are integers from 1 to 10000.
+- **`place` (G13).** A value that is not `left`, `right`, `bottom`, `center` or `tab:<full panel id>` (with a full panel id of the form of 2 or 7.3) makes the manifest not valid. A valid `tab:X` whose `X` is not in the layout gives `right` (the table above).
+- **`capabilities` (G14).** A name that is two times in the list gives a warning, and the app uses the list with no duplicate. For `net:<host>` (M4): lower case only, no trailing dot, a name with letters outside ASCII in its punycode form (`xn--`), a port from 1 to 65535.
+- **Sizes (G15).** KB and MB count 1024 bytes. Each file of the folder counts, also a dot file (a `.git` folder after `git clone` counts: `AGENTS.md` tells the agent to copy the mod folder only). A symbolic link counts 0 bytes and is not followed for the count. `files_hash` (section 3) takes the target text of a link as its content.
+- **A file in `mods/` (G18).** A file that is not a folder is not a mod: the app ignores it, with no item and no message. A folder whose name is not a valid id is an `invalid` item with the error "The folder name is not a valid mod id."
+
 ---
 
 ## 3. Approval
@@ -133,13 +149,14 @@ The record of a mod in `<STATE>/mods.json`:
 - `approved_version`: the `version` of the manifest at the last approval. The UI shows "update" and "1.0.0 → 1.1.0" from it.
 - `files_hash`: SHA-256 over the sorted list of (relative path, content) of each file of the mod folder.
 - `keep_on`: the switch "Keep it on when its files change, if the permissions stay the same" (design note 6.5). Its first value is `true` for a local mod (no `source`) and `false` for a mod with a `source`. The operator sets it in the review dialog.
+- `source`: a copy of the `source` of the manifest at the last approval. The app does not know the URL that an agent installed from: the agent copies files, and the app sees a folder (G1). So a mod "from a URL" is a mod whose manifest has `source`. A test of a mod from a URL (design note, M3 step 5) uses a manifest with `source`.
 
 State rules. "Run" = the app serves its files and makes its frames.
 
 | Event | Result |
 |---|---|
 | A new mod folder, valid | Not enabled. State `needs_review`. |
-| The operator approves (`mod_set_enabled` with the capability list that the dialog showed) | Enabled. The record takes the list and the hash. |
+| The operator approves (`mod_set_enabled` with the capability list and the files hash that the dialog showed, 9.2) | Enabled. The record takes the list and the hash. |
 | A file changes; the manifest asks for no capability outside `approved_capabilities`; `keep_on` is true | Stays enabled. The record takes the new hash. The frames of this mod reload. |
 | The same, `keep_on` is false | Not enabled. State `needs_review`. |
 | The manifest asks for a capability outside `approved_capabilities` | Not enabled. State `needs_review`. `keep_on` has no effect. |
@@ -299,6 +316,14 @@ Rules:
 - A mod with `net:<host>` uses `fetch` and `WebSocket` of the browser. The SDK has no network function.
 - Not in v1: a member for the terminal, for a message to an employee, for the layout, for a merge, for an employee change, for a raw hook event.
 
+Points that the fixture mod found (`.swarm/reports/T-46.md`, G17 to G23). Each one is a DECISION default of T-40:
+- **Calls before `ready()` (G23).** The SDK holds each call and each subscription until `init` came, then sends them in order. A mod does not need to wait for `ready()`, but the examples do.
+- **`tasks.list()` (G17).** All tasks of the open floor, as `task_list` of the floor gives them. The broker reads them with `task_list` when the store of the host does not hold them all.
+- **Another floor opens (G19).** The host sends `floors.changed` first, then `employees.changed`, `tasks.changed` and `attention.changed` with the values of the new floor, and one `sessions.changed` for each session of the new floor. A mod that reads all again on `floors.onChange` works too.
+- **`sessions.onChange` (G22).** One `Session` for each change, as the other topics give a list. A session of an employee that was removed sends no event; `sessions.list()` no longer has it. A mod that needs the full list reads `sessions.list()` again on `employees.onChange`.
+- **`Question.label` (G20).** The text that the app shows for the question: `<Name> (<Role>)` of the employee, or `Setup agent` (`ui/src/lib/store.svelte.ts:90-91`).
+- **`tower.ui.setBadge` (G21).** `null` or `0`: no badge. An integer from 1 to 999: that number. More than 999: `999+`. A negative number or a number that is not an integer: `bad_args`.
+
 ### 5.3 Method table of the broker
 
 The broker has one closed table. A method that is not in the table gets `unknown_method`. A method name is never used to build a command name.
@@ -364,6 +389,19 @@ FROZEN at M3: the member names, the type fields and the topic names marked M3. F
 - The handler refuses (status 403): a mod that does not run (section 3), a path with `..`, an absolute path, a path that resolves (after symbolic links) outside the mod folder.
 - Each response has `Access-Control-Allow-Origin: *`. Without it a module script does not load in the frame (PROBED, T-5 run 1 line 23).
 - Each response has `Cache-Control: no-store`.
+- Each response has a `Content-Type` from the extension of the file, with no case (G5; DECISION default, T-40), and `X-Content-Type-Options: nosniff`. A module script needs a JavaScript type, or WebKit refuses it. PROBED (T-39): a module script and a classic script with `text/javascript` from the scheme handler ran in the frame.
+
+| Extension | `Content-Type` |
+|---|---|
+| `.html`, `.htm` | `text/html; charset=utf-8` |
+| `.js`, `.mjs` | `text/javascript; charset=utf-8` |
+| `.css` | `text/css; charset=utf-8` |
+| `.json` | `application/json` |
+| `.svg` | `image/svg+xml` |
+| `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` | `image/png`, `image/jpeg`, `image/jpeg`, `image/gif`, `image/webp` |
+| `.woff`, `.woff2`, `.ttf`, `.otf` | `font/woff`, `font/woff2`, `font/ttf`, `font/otf` |
+| `.txt`, `.md` | `text/plain; charset=utf-8` |
+| each other extension | `application/octet-stream` |
 - Each HTML response has this header. The `connect-src` list comes from `approved_capabilities`, never from the manifest:
 
 ```
@@ -371,11 +409,14 @@ Content-Security-Policy: default-src 'none';
     script-src <SCHEME>://localhost/mods/<mod-id>/ <SCHEME>://localhost/@tower/v1/;
     style-src <SCHEME>://localhost/mods/<mod-id>/ <SCHEME>://localhost/@tower/v1/ 'unsafe-inline';
     img-src <SCHEME>://localhost/mods/<mod-id>/ data: blob:;
-    font-src <SCHEME>://localhost/mods/<mod-id>/ data:; connect-src <hosts of the approved net: capabilities>;
+    font-src <SCHEME>://localhost/mods/<mod-id>/ data: blob:; connect-src <hosts of the approved net: capabilities>;
     form-action 'none'; base-uri 'none'; frame-src 'none'
 ```
 
-The path sources stop mod A from loading a file of mod B. NOT TRACED: path sources for a custom scheme in WebKitGTK (probe P1b step 5 checks it).
+- `font-src` has `blob:` (G2; T-40): section 2.1 allows fonts from `blob:`, and a `blob:` URL is made in the frame, so it opens no network path.
+- With no approved `net:` capability, the directive is `connect-src 'none'` (G24). An empty source list means the same in CSP, but the contract writes it.
+
+The path sources stop mod A from loading a file of mod B. PROBED (`.swarm/reports/T-39.md` section 4): in WebKitGTK 2.52.6 a script of `mods/b/` was never requested by a frame of mod A with this CSP, and the same frame with a CSP of the host only loaded it.
 
 PROBED (T-5): this form of CSP blocks `fetch` and `<img>` to a host that is not listed. It does NOT block a navigation of the frame (spec 11.6, probe P1b).
 
@@ -398,7 +439,7 @@ Host to frame:
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `init` | the fields of `Init`, and `tokens` | The answer to `hello`. |
+| `init` | the fields of `Init`, and `tokens` | The answer to `hello`. The SDK applies `tokens` to the document (5.2) and does not put them in the value of `ready()`: a mod reads them with `theme.tokens()` (G4). |
 | `result` | `id`, `ok` (boolean), `value` or `error` (`TowerError`) | The answer to a `call` or a `sub`. |
 | `event` | `sub` (the id of the `sub`), `payload` | One event of a topic. |
 
@@ -460,7 +501,7 @@ This example is the layout "Default" of the design note, section 4.1.
 | Field | Type | Required | Rule |
 |---|---|---|---|
 | `layout` | integer | yes | The format version. V1.0 accepts `1`. |
-| `name` | string | yes | `^[a-z0-9][a-z0-9-]{0,39}$`. Equal to the file name with no `.json`. |
+| `name` | string | yes | `^[a-z0-9][a-z0-9-]{0,39}$`. Equal to the file name with no `.json`. A file of `<USER>/layouts/` with the name of a built-in layout (`default`, `focus`) is not valid (DECISION default, T-40). |
 | `title` | string | no | The name on the screen. Default: `name`. |
 | `theme` | string | no | A hint. The app never changes the theme because of it without a choice of the operator (design note 4.6). |
 | `requires` | array of string | no | Mod ids that the layout uses. For the install prompt of a missing mod. |
@@ -590,44 +631,149 @@ FROZEN at M2: the token names of the table.
 
 ## 9. Commands and events of the shell (new)
 
-`senior-engineer` completes the JSON shapes of this section after gate 1. The names and the rules are fixed here.
+Status: the JSON shapes are complete (task T-40). The commands of this section are internal to the app and cheap to reverse (spec 11.11): they do not freeze. The conventions of the other `docs/ipc-*.md` files apply: Tauri commands (`invoke`), snake_case command names, JSON with camelCase field and argument names, and a failed command returns a string that a person can read. The error text starts with a fixed code and a colon (as `NO_FLOOR:` in `docs/ipc-m1.md`), so the UI can choose a screen text without a parse of the rest.
 
-| Command | Milestone | Does |
-|---|---|---|
-| `ui_state_get()` | M1 | The active layout name, the active theme name, `safe` (boolean). |
-| `ui_state_set({ layout?, theme? })` | M1 | Stores the active names in the settings file. |
-| `layouts_list()` | M1 | Each layout: `name`, `title`, `origin` (`builtin` or `user`), `changed` (a changed copy exists), `source_changed` (a changed copy exists and its source file changed after the copy was made), `valid`, `error`. |
-| `layout_get(name)` | M1 | The tree that applies: the changed copy, or the source. |
-| `layout_save(name, layout)` | M1 | Writes the changed copy in `<STATE>/layouts/`. Refuses a tree that is not valid. |
-| `layout_reset(name)` | M1 | Deletes the changed copy. |
-| `layout_save_as(new_name, layout)` | M1 | Writes a new source in `<USER>/layouts/`. Refuses a name that exists. The dialog takes a title; the UI makes `new_name` from it (lower case, `-` for other characters, a number suffix when the name exists) and puts the title in `layout.title`. |
-| `layout_delete(name)` | M1 | Deletes a source of `<USER>/layouts/` and its changed copy. Refuses a built-in layout and a name that does not match the name pattern of 7.1. |
-| `themes_list()` | M2 | Each theme: `name`, `origin`, `valid`, `error`. |
-| `theme_get(name)` | M2 | The text of the theme file. The UI parses it (8.1). |
-| `theme_delete(name)` | M2 | Deletes a theme file of `<USER>/themes/`. Refuses a built-in theme and a name that does not match the name pattern of 8.1. If it was the active theme, the active theme becomes `night`. |
-| `user_css_get()` | M2 | The text of `user.css`, or null. Null in safe mode. |
-| `mods_list()` | M3 | Each mod: the manifest fields, `state` (`on`, `off`, `needs_review`, `invalid`), `approved_capabilities`, `approved_version`, `keep_on`, `local` (no `source`), `error`. |
-| `mod_set_enabled(id, enabled, capabilities, keep_on)` | M3 | The approval. Refuses when `capabilities` is not the list of the manifest on disk now (the dialog showed an old list). |
-| `mod_remove(id)` | M3 | Deletes `<USER>/mods/<id>/`, the record and `<STATE>/mod-data/<id>.json`. |
-| `mod_storage_get(id, key)`, `mod_storage_set(id, key, value)`, `mod_storage_remove(id, key)`, `mod_storage_keys(id)` | M3 | The storage of one mod. The broker gives the `id`; a mod cannot name another mod. |
+The commands are for the main window. A mod never calls them (6.4). None of them takes a floor `path`: the user folder and the state folder belong to the app, not to a floor.
 
-The commands are for the main window. A mod never calls them (6.4).
+Names that changed from the draft of gate 1 (camelCase, as in each other IPC file): `source_changed` is `sourceChanged`, `by_app` is `byApp`, `capabilities_changed` is `capabilitiesChanged`, `approved_capabilities` is `approvedCapabilities`, `approved_version` is `approvedVersion`, `keep_on` is `keepOn`, `new_name` is `newName`. The record file of section 3 (`mods.json`) keeps its snake_case keys: it is a file, not IPC.
 
-After `mod_remove(id)` the host removes each leaf of that mod from the layout on the screen and from each changed copy in `<STATE>/layouts/`. If the active layout has no changed copy, this makes one. A source file keeps its leaf; its slot shows the card "missing mod". When a mod folder is deleted outside the app, the host removes no leaf (design note, section 13, point 6).
+### 9.1 Types
 
-If `layout_delete` deletes the active layout, the active layout becomes `default`.
+```ts
+type ItemOrigin = "builtin" | "user";
 
-Event `mods-changed` (M1 for layouts, M2 for themes, M3 for mods):
+interface UiState {
+    layout: string;              // the active layout name. In safe mode: the stored name (the screen shows "default")
+    theme: string;               // the active theme name. In safe mode: the stored name (the screen shows "night")
+    safe: boolean;               // safe mode is on in this run
+    modNetwork: "sealed" | "open";
+    // "sealed": P1b passed for this build AND the start check of control N5 passed in this run (spec 11.6).
+    // The review dialog and the Mods window then use the text set A (design note 6.3, "P1b passes").
+    // "open": each other case. The UI uses the fallback set B. AGENTS.md uses the same choice (section 10).
+}
 
+interface LayoutEntry {
+    name: string;                // the file name with no ".json"
+    title: string;               // the field `title` of the file, else `name`
+    origin: ItemOrigin;
+    changed: boolean;            // a changed copy exists in <STATE>/layouts/
+    sourceChanged: boolean;      // a changed copy exists AND the source changed after the copy was made (7.4)
+    theme: string | null;        // the hint of the file (7.1)
+    requires: string[];          // the mod ids of the file (7.1)
+    valid: boolean;
+    error: string | null;        // the first line of the reason when `valid` is false
+    warnings: string[];          // the text of each `warning:` line that `check` gives for this file (section 11)
+    path: string | null;         // the absolute path of the source file. null for a built-in layout
+    errorFile: string | null;    // the absolute path of <USER>/errors/layout-<name>.error, when it exists
+}
+
+interface ThemeEntry {
+    name: string;
+    origin: ItemOrigin;
+    valid: boolean;
+    error: string | null;
+    warnings: string[];          // the same rule as LayoutEntry.warnings
+    path: string | null;         // null for a built-in theme
+    errorFile: string | null;    // <USER>/errors/theme-<name>.error, when it exists
+}
+
+interface ModPanel {             // a panel of the manifest, with the defaults of section 2 applied
+    id: string;                  // the panel id, not the full id
+    title: string;
+    icon: string | null;         // the relative path of the manifest. The UI gets the picture with mod_icon
+    entry: string;
+    min: { w: number; h: number };
+    single: boolean;
+    place: string;
+}
+
+type ModState = "on" | "off" | "needs_review" | "invalid";
+
+interface ModEntry {
+    id: string;                  // the folder name
+    name: string;                // the manifest name; the folder name when the manifest cannot be read
+    version: string | null;      // null when the manifest cannot be read
+    api: number | null;
+    description: string | null;
+    source: string | null;       // the `source` of the manifest (section 3: the app knows no install URL)
+    local: boolean;              // no `source` in the manifest
+    panels: ModPanel[];          // [] when the manifest is not valid
+    capabilities: string[];      // the list of the manifest on disk now. [] when it is not valid
+    state: ModState;
+    review: "new" | "capabilities_added" | "files_changed" | null;
+    // only with state "needs_review": "new" = never approved (approvedVersion is null);
+    // "capabilities_added" = the manifest asks for a capability outside approvedCapabilities;
+    // "files_changed" = the files changed and keepOn is false (the same capabilities)
+    approvedCapabilities: string[];   // [] when never approved
+    approvedVersion: string | null;   // null when never approved. The UI shows "update" when it differs from `version`
+    keepOn: boolean;             // the value of the record; for a mod with no record, the first value of section 3
+    filesHash: string;           // the SHA-256 of the folder now (section 3), 64 hex digits. mod_set_enabled gets it back
+    apiMismatch: boolean;        // invalid only because `api` is not 1: the UI shows card S9 with `api`
+    error: string | null;        // the first line of the reason when state is "invalid"
+    warnings: string[];          // the text of each `warning:` line that `check` gives for this mod (section 11)
+    path: string;                // the absolute path of <USER>/mods/<id>/
+    errorFile: string | null;    // <USER>/errors/mod-<id>.error, when it exists
+}
 ```
-{ items: [ { kind: "mod" | "layout" | "theme" | "user_css", id: string,
-             change: "added" | "changed" | "removed",
-             by_app: boolean,                    // true: a command of the app made this change
-             capabilities_changed?: boolean,     // kind "mod" only
-             valid: boolean, error?: string } ] }
+
+Rule of `warnings` (Viktor and Ines, task T-52): the three lists use the validation code of `check` (section 11). Each entry is the text of one `warning:` line of `check` for that item, with no `warning: <file>: ` prefix, for example `This mod has an inline script. Agent Tower blocks inline scripts.` (the line E4 of `docs/guide/v1-texts.md`; card S3, design note 6.1). The list is empty when there is none. `error` stays the field for an item that is not valid. A layout gets the warning for a panel id of a mod that is not in `<USER>/mods/`.
+
+### 9.2 Commands
+
+| Command | Milestone | Arguments | Result | Notes |
+|---|---|---|---|---|
+| `ui_state_get` | M1 | none | `UiState` | |
+| `ui_state_set` | M1 | `layout` (string, optional), `theme` (string, optional) | `UiState` | Stores the active names in the settings file. A name that is not in `layouts_list` or `themes_list`, or an item that is not valid: `NOT_FOUND:` or `NOT_VALID:`, and nothing is stored. A preview (design note 7.3) calls it only for `Keep`. In safe mode it stores the names, and the screen keeps the safe layout and theme until safe mode ends (DECISION default, T-40; open question 2) |
+| `safe_mode_set` | M2 | `safe` (boolean) | `UiState` | New (T-40). `Ctrl+Shift+0` and `Leave safe mode` (design note 7.6). For this run only; it stores nothing. While `safe` is true the scheme handler refuses each mod file (403) and `user_css_get` returns null. `--safe` at the start gives `safe: true` |
+| `layouts_list` | M1 | none | `LayoutEntry[]` | The built-in layouts first (`default`, `focus`), then the files of `<USER>/layouts/` in order of the name |
+| `layout_get` | M1 | `name`, `source` (boolean, optional, default false) | `object` (the layout file of section 7) | The tree that applies: the changed copy, else the source. With `source: true`, always the source (safe mode uses it, and `Reset` can show it). The app applies the repairs of 7.2 (rules 2, 3 and 5) before it returns the tree. Errors: `NOT_FOUND:`, `NOT_VALID:` (with the reason) |
+| `layout_save` | M1 | `name`, `layout` (object) | `LayoutEntry` | Writes the changed copy `<STATE>/layouts/<name>.json`. `layout.name` must be `name`. Refuses a tree that breaks a rule of 7.2 that the app does not repair: `NOT_VALID:`. A name with no source: `NOT_FOUND:`. In safe mode: `SAFE_MODE:` (DECISION default, T-40; open question 2) |
+| `layout_reset` | M1 | `name` | `LayoutEntry` | Deletes the changed copy. With no copy it does nothing and is not an error |
+| `layout_save_as` | M1 | `newName`, `layout` (object) | `UiState` | Writes `<USER>/layouts/<newName>.json` with `layout.name` set to `newName`. The UI makes `newName` from the title (design note 4.6) and puts the title in `layout.title`. Then the command deletes the changed copy of the layout that was active, and stores `newName` as the active layout (the new layout becomes active, design note 4.6). Errors: `BAD_NAME:` (not the pattern of 7.1, or `default` or `focus`), `EXISTS:` (a file or a built-in layout has the name; the UI adds the number suffix before the call, and this error is for a race), `NOT_VALID:`. The `mods-changed` item of the new file has `byApp: true` |
+| `layout_delete` | M1 | `name` | `UiState` | Deletes `<USER>/layouts/<name>.json` and its changed copy. If it was the active layout, the active layout becomes `default`. Errors: `BUILTIN:`, `BAD_NAME:`, `NOT_FOUND:`. `byApp: true` |
+| `themes_list` | M2 | none | `ThemeEntry[]` | The built-in themes first (`night`, `pixel`), then the files of `<USER>/themes/` in order of the name |
+| `theme_get` | M2 | `name` | `string` | The text of the theme file (a built-in theme: the text of the app). The UI parses it (8.1). Errors: `NOT_FOUND:`, `TOO_LARGE:` (more than 256 KB) |
+| `theme_delete` | M2 | `name` | `UiState` | Deletes `<USER>/themes/<name>.css`. If it was the active theme, the active theme becomes `night`. Errors: `BUILTIN:`, `BAD_NAME:`, `NOT_FOUND:`. `byApp: true` |
+| `user_css_get` | M2 | none | `string` or null | The text of `<USER>/user.css`. Null when there is no file, and in safe mode. `TOO_LARGE:` over 256 KB (DECISION default, T-40) |
+| `mods_list` | M3 (M1: `[]`) | none | `ModEntry[]` | Each folder of `<USER>/mods/`, in order of the id. A file that is not a folder is not an item (G18). The built-in panels are not items: the UI has their list (7.3) |
+| `mod_icon` | M3 | `id`, `panel` (a panel id, or null for the first panel that has an icon) | `string` or null | New (T-40). A `data:` URL of the icon file (`image/svg+xml` or `image/png`), at most 256 KB. Null when there is no icon or the file is not valid. Reason: the main window cannot load a `<SCHEME>:` address (its CSP has `img-src 'self' data: blob:`, spec 11.6), and the scheme handler refuses the files of a mod that does not run, but the Mods window and the review dialog show the icon of a mod that is off. The pattern of `floor_logo` (`src-tauri/src/commands.rs:209`). The UI shows it with `<img>` only (rule K4) |
+| `mod_set_enabled` | M3 | `id`, `enabled` (boolean), `capabilities` (string[]), `keepOn` (boolean), `filesHash` (string) | `ModEntry` | The approval, and the switch. With `enabled: true` the app refuses when `capabilities` is not the list of the manifest on disk now, or `filesHash` is not the hash of the folder now: `CHANGED:` (the dialog showed old files; the UI shows "The files of <name> changed. Review it again.", design note 8.3). `filesHash` is new (T-40): the capability list alone does not see a change of the files. A mod that is not valid: `NOT_VALID:`. With `enabled: false` the app ignores `capabilities` and `filesHash`. A change of `keepOn` alone is a call with the same `enabled`. In safe mode: `SAFE_MODE:` (DECISION default, T-40; open question 2) |
+| `mod_remove` | M3 | `id` | `string[]` | Deletes `<USER>/mods/<id>/`, the record and `<STATE>/mod-data/<id>.json`. Then it removes each leaf of the mod from each changed copy in `<STATE>/layouts/`; if the active layout has no changed copy and holds a leaf of the mod, it makes one without the leaf. The result is the names of the layouts whose changed copy it wrote, so the UI calls `layout_get` for the active one. `byApp: true`. Works in safe mode. Errors: `NOT_FOUND:` |
+| `mod_storage_get` | M3 | `id`, `key` | JSON value or null | Null when the key is not there |
+| `mod_storage_set` | M3 | `id`, `key`, `value` (JSON) | null | Errors: `BAD_ARGS:` (a key of more than 100 characters, or an empty key), `FULL:` (the storage of the mod would be larger than 1 MB as JSON) |
+| `mod_storage_remove` | M3 | `id`, `key` | null | A key that is not there is not an error |
+| `mod_storage_keys` | M3 | `id` | `string[]` | In order of the key |
+| `item_open` | M1 | `kind` (`"mod"`, `"layout"`, `"theme"`, `"user_folder"`), `id` (string; ignored for `user_folder`) | null | New (T-40). Opens the folder of a mod, the file of a layout or a theme, or `<USER>`, in the file manager of the system. For `Open folder` and `Open file` (design note 6.2, 6.4, 7.2). The app builds the path from `kind` and `id`; the UI never sends a path. `NOT_FOUND:` for an item that is not there. NOT TRACED: the app has no opener today (VERIFIED: no opener plugin in `src-tauri/Cargo.toml`), so this needs one, for example `tauri-plugin-opener` |
+| `mod_source_open` | M3 | `id` | null | New (T-40). Opens the `source` URL of the manifest in the browser of the system, for the link in the detail of a mod (design note 6.2). The app reads the URL itself and opens only an `https://` URL; the UI never sends a URL. Never a navigation of the webview (spec 11.6, control N2) |
+| `user_folder_rescan` | M1 | none | null | New (T-40). The `Reload` button of the Mods window (design note 6.2). Reads the three folders and `user.css` again, and sends one `mods-changed` event with each difference to the last known state (`byApp: false`). No event when nothing changed |
+
+`mod_storage_*`: the broker gives the `id` of the frame that called; a mod cannot name another mod (6.4). The broker maps an error code of these commands to the codes of `TowerError`: `BAD_ARGS:` to `bad_args`, `FULL:` and each other code to `failed` (rule K7: the broker sends no command text to a frame).
+
+If `layout_delete` deletes the active layout, the active layout becomes `default`. When a mod folder is deleted outside the app, the host removes no leaf (design note, section 13, point 6).
+
+Error codes of this section: `NOT_FOUND:`, `NOT_VALID:`, `BAD_NAME:`, `EXISTS:`, `BUILTIN:`, `CHANGED:`, `SAFE_MODE:`, `TOO_LARGE:`, `BAD_ARGS:`, `FULL:`. The rest of the text is for a person, for example `NOT_VALID: the layout has 2 terminal leaves. It must have exactly one.`
+
+### 9.3 Event `mods-changed`
+
+Milestone: M1 for layouts, M2 for themes and `user.css`, M3 for mods.
+
+```ts
+interface ModsChanged { items: ModsChangedItem[] }
+interface ModsChangedItem {
+    kind: "mod" | "layout" | "theme" | "user_css";
+    id: string;                      // the mod id, the layout or theme name, or "user.css"
+    change: "added" | "changed" | "removed";
+    byApp: boolean;                  // true: a command of the app made this change
+    capabilitiesChanged?: boolean;   // kind "mod" only: the manifest asks for another capability list than the record
+    sourceChanged?: boolean;         // kind "layout" only: a changed copy exists, so the screen keeps the copy (toast T14)
+    valid: boolean;                  // false also for change "removed"
+    error?: string;                  // the first line of the reason when `valid` is false and the item is there
+}
 ```
 
-`by_app` is true for the change that `mod_remove`, `layout_delete`, `theme_delete` or `layout_save_as` made. The UI uses it to show the correct toast: "Removed the mod" for the app, "The mod was removed" for a delete from outside.
+`byApp` is true for the change that `mod_remove`, `layout_delete`, `theme_delete` or `layout_save_as` made. The UI uses it to show the correct toast: "Removed the mod" for the app (T13), "The mod was removed" for a delete from outside (T7). A change in `<STATE>` (a changed copy, a record) sends no event: the command that made it returns the new value.
+
+The UI reads `mods_list`, `layouts_list` or `themes_list` again after an event; the event carries no full entry.
 
 The watcher (PROBED, `.swarm/reports/T-7.md`):
 - The crate `notify`, recursive, on `<USER>/mods/`, `<USER>/layouts/`, `<USER>/themes/` and `<USER>/user.css`.
@@ -636,7 +782,28 @@ The watcher (PROBED, `.swarm/reports/T-7.md`):
 - The watcher puts the items whose debounce ends within 500 ms of each other into one `mods-changed` event. So a package that an agent copies at one time (a layout, its mods, its theme) comes as one event, and the UI can show one toast: it groups a new layout with the new mods and the theme that its `requires` and `theme` name.
 - One named thread, in the pattern of `crates/core/src/app/floors_watch.rs`.
 - For a changed mod, the host reloads only the frames of that mod, by a new `src` (PROBED in Chromium, T-7 check (c)).
-- The UI also has a "Reload" button that reads the three folders again.
+- `user_folder_rescan` is the fallback when the watcher misses a change.
+
+### 9.4 What the screens need, and where it comes from
+
+| Screen (design note) | Needs | From |
+|---|---|---|
+| Layout menu, `changed` and `changed on disk` (4.6) | `changed`, `sourceChanged` | `layouts_list` |
+| `Save as a new layout...` (4.6) | the file name from the title, the suffix `-2`, `-3` | the UI, from `layouts_list`; `layout_save_as` |
+| Mods window, badges `new`, `update`, `needs review`, `error`, `local`, `auto-update` (6.2) | `approvedVersion`, `version`, `state`, `local`, `keepOn` | `mods_list` |
+| Detail of a mod: icon, source link or "A local mod", `FILES`, `Open folder` (6.2) | `mod_icon`, `source`, `path`, `item_open`, `mod_source_open` | new commands of T-40 |
+| `Copy error` (6.1, 6.2, E6) | `id`, `version`, `path`, `errorFile`, `error` | `mods_list`, `layouts_list`, `themes_list` |
+| Card S3 line E4 (6.1) | `warnings` | the three lists |
+| Card S9 "It needs API <n>." (6.1) | `apiMismatch`, `api` | `mods_list` |
+| Review dialog: "Version 1.0.0 → 1.1.0", "New in this version:", "Its files changed. The permissions are the same." (6.4) | `approvedVersion`, `version`, `approvedCapabilities`, `capabilities`, `review` | `mods_list` |
+| Review dialog: text set A or B (6.3) | `modNetwork` | `ui_state_get` |
+| "The files of <name> changed. Review it again." (8.3) | `filesHash` | `mods_list`, `mod_set_enabled` (`CHANGED:`) |
+| Layouts tab "NEEDS THESE MODS" `installed`, `off`, `missing` (6.2) | `requires`, the mods | `layouts_list`, `mods_list` |
+| Themes tab: `Open file`, the line "user.css: on / no file" (7.2) | `path`, `item_open`, `user_css_get` | |
+| Safe mode bar and `Leave safe mode` (7.6) | `safe`, a switch at run time | `ui_state_get`, `safe_mode_set` |
+| Toasts T1 to T14 (8.2) | `kind`, `change`, `byApp`, `capabilitiesChanged`, `sourceChanged`, `valid`, `error` | `mods-changed` |
+| `Reload` (6.2) | a rescan | `user_folder_rescan` |
+| "Installed <date>" | not in the design: the app does not show an install time, because the record has none (design note 6.2) | none |
 
 ---
 
@@ -658,6 +825,13 @@ The app writes `<USER>/AGENTS.md` at each start. The final wording is for the te
 8. **Write a layout.** The format (section 7), the built-in panel ids, `builtin/layouts/default.json` as the example.
 9. **Write a theme.** The format (8.1), the token list.
 
+Rules for the written file (task T-51):
+- The app replaces each placeholder that the text uses: `<NAME>`, `<BIN>`, `<USER>`, `<STATE>` (and `<SCHEME>` if the text uses it), with the values of spec 11.1. `<USER>` and `<STATE>` become absolute paths, with no `~`, so an agent needs no shell to expand them. No placeholder is left in the file (test S-15).
+- The file is one text for each build, made from the source `docs/guide/agents-md.md`. Two parts of it depend on the build:
+    - the capability table (section 7.3 of the text) lists only the names that the build knows (section 2): an M3 build lists `floor:read` only;
+    - the words for `floor:read` are the set that the P1b result selects (spec 11.6): set A only when P1b passed for this build AND the start check of control N5 passed in this run (spec 11.6), else set B. The P1b result is a constant of the build, set when V1-M3 ships; the N5 check is made at each start. The review dialog uses the same choice.
+- The app writes the file at each start (section 1), so a new build gives a new text.
+
 The prompt that a person gives an agent (spec 11.1 holds the text):
 
 ```
@@ -673,7 +847,7 @@ Read ~/.config/agent-tower/AGENTS.md, then add this mod: <url>
 - `<path>` is a mod folder, a layout file or a theme file. It can be outside `<USER>`.
 - It opens no window. It runs before the single-instance lock (`src-tauri/src/lib.rs:166`), so it works while the app runs. Today the binary reads no argument (`src-tauri/src/main.rs:4-6`).
 - It runs the same validation code as the app.
-- A mod: the manifest (section 2), each `entry` and `icon` file exists and is in the folder, the size limits, no inline `<script>` in an entry file (a warning: the CSP will block it).
+- A mod: the manifest (section 2 and 2.2), each `entry` and `icon` file exists and is in the folder, the size limits. Warnings (the CSP will block these at run time; G3, DECISION default, T-40): an inline `<script>` in an entry file, and a `<script src>` or `<link href>` in an entry file with an address that is not a relative path of the mod folder or `/@tower/v1/` (a CDN). `check` does not look for the other items of 2.1 (`eval`, storage, dialogs, navigation): they fail at run time, and the error shows in card S3 or S4.
 - A layout: section 7.2. A panel id of a mod that is not in `<USER>/mods/` gives a warning, not an error.
 - A theme: section 8.1.
 - Output: one line `error: <file>: <text>` or `warning: <file>: <text>` for each finding, then `check passed` or `check failed`.
