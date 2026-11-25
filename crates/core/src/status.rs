@@ -3,9 +3,12 @@
 //! The machine is pure. It does no I/O and it reads no clock. The caller gives the time with each
 //! input as a [`Millis`] value, so tests are exact. Two rules depend on time: the quiet watch of
 //! Claude after Esc, Ctrl-C or an answer key (2 s with no PTY output), and the start limit
-//! (20 s with no hook). The machine checks both rules at the start of each [`Machine::apply`]. The
-//! caller should also send [`Input::Tick`] at [`Machine::next_deadline`], so that the change shows
-//! at the right time and not at the next input.
+//! (20 s with no hook). The quiet watch also starts at a Claude `Stop` that the queued-turn
+//! mark kept `working`: if no queued turn writes output, the turn has ended, and the result is
+//! `idle`, or `done` when the task was marked. The machine checks both rules at the start of
+//! each [`Machine::apply`]. The caller should also send [`Input::Tick`] at
+//! [`Machine::next_deadline`], so that the change shows at the right time and not at the next
+//! input.
 //!
 //! "Last event wins": the machine never counts submits against stops. "Last event" means the last
 //! event that the table of spec 4.3 maps. Ignored events (`SubagentStop`, `Notification` of the
@@ -227,6 +230,9 @@ pub struct Machine {
     last_output: Option<Millis>,
     /// Claude only: time of the key that started the quiet watch.
     quiet_watch: Option<Millis>,
+    /// The quiet watch started at a `Stop` that the queued mark kept `working`, and not at a key.
+    /// Its end is a turn end, so it gives `done` when the task was marked (T-21).
+    queued_watch: bool,
     /// The quiet watch started with an answer key (Enter or a digit) in `question`, and the check
     /// at key + 2000 ms did not run yet.
     approval_check: bool,
@@ -251,6 +257,7 @@ impl Machine {
             queued_turn: false,
             last_output: None,
             quiet_watch: None,
+            queued_watch: false,
             approval_check: false,
             task_done: false,
             stop_blocked: false,
@@ -285,7 +292,7 @@ impl Machine {
         self.last_output
     }
 
-    /// The time of the key that started the quiet watch, if a watch runs.
+    /// The time of the key or the `Stop` that started the quiet watch, if a watch runs.
     pub fn quiet_watch_since(&self) -> Option<Millis> {
         self.quiet_watch
     }
@@ -341,6 +348,7 @@ impl Machine {
 
     fn clear_watch(&mut self) {
         self.quiet_watch = None;
+        self.queued_watch = false;
         self.approval_check = false;
     }
 
@@ -372,10 +380,17 @@ impl Machine {
         if let Some(deadline) = self.quiet_deadline()
             && now >= deadline
         {
+            // A watch that started at a `Stop` ends a turn: it gives `done` as a `Stop` does.
+            let turn_end = self.queued_watch;
             self.clear_watch();
             self.queued_turn = false;
             self.tool_since_stop = false;
-            self.status = Status::Idle;
+            self.status = if turn_end && self.task_done {
+                self.task_done = false;
+                Status::Done
+            } else {
+                Status::Idle
+            };
         }
     }
 
@@ -402,6 +417,7 @@ impl Machine {
         };
         if starts_watch {
             self.quiet_watch = Some(now);
+            self.queued_watch = false;
             self.approval_check =
                 self.status == Status::Question && matches!(key, KeyKind::Enter | KeyKind::Digit);
         }
@@ -487,6 +503,8 @@ impl Machine {
         } else {
             self.status = status;
         }
+        // The watch of a queued mark (above) ends a turn: see `queued_watch`.
+        self.queued_watch = watch_queued_turn;
     }
 
     /// The status that a `Stop` gives, and the marks that it uses up.
@@ -1025,6 +1043,34 @@ mod tests {
     }
 
     // ---- Claude quiet watch ----------------------------------------------------------------------
+
+    /// T-21 (T-22 finding 2): a watch that started at a `Stop` ends a turn, so a marked task gives
+    /// `done`, as the `Stop` would. A watch that started at a key is an interrupt: `idle`.
+    #[test]
+    fn claude_quiet_time_after_a_stop_gives_done_when_the_task_was_marked() {
+        let mut rig = Rig::claude();
+        rig.hook(HookKind::SessionStart);
+        rig.hook(HookKind::UserPromptSubmit);
+        rig.hook(HookKind::UserPromptSubmit);
+        rig.after(10, Input::TaskMarkedDone);
+        assert_eq!(rig.hook(HookKind::Stop), None);
+        assert_eq!(rig.after(QUIET_MS, Input::Tick), Some(Status::Done));
+        // An interrupt is not a turn end: Esc and quiet give idle, also with the task mark.
+        let mut rig = Rig::claude_working();
+        rig.after(10, Input::TaskMarkedDone);
+        rig.after(10, Input::OperatorKey(KeyKind::Esc));
+        assert_eq!(rig.after(QUIET_MS, Input::Tick), Some(Status::Idle));
+    }
+
+    #[test]
+    fn codex_stop_never_starts_a_quiet_watch() {
+        let mut rig = Rig::codex();
+        rig.hook(HookKind::SessionStart);
+        rig.hook(HookKind::UserPromptSubmit);
+        rig.hook(HookKind::UserPromptSubmit);
+        assert_eq!(rig.hook(HookKind::Stop), Some(Status::Idle));
+        assert_eq!(rig.machine.next_deadline(), None);
+    }
 
     #[test]
     fn esc_in_working_then_two_seconds_of_quiet_gives_idle() {

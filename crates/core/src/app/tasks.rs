@@ -558,6 +558,7 @@ impl TowerCore {
             by_name: &actor.name,
             subject: &subject,
             answer_tail: false,
+            fresh: false,
             slot: if actor.operator {
                 Slot::Free
             } else {
@@ -854,6 +855,7 @@ impl TowerCore {
                 by_name: &actor.name,
                 subject: &subject,
                 answer_tail: false,
+                fresh: false,
                 slot: if actor.operator {
                     Slot::Free
                 } else {

@@ -523,6 +523,7 @@ impl TowerCore {
                         by_name: &actor.name,
                         subject: &subject,
                         answer_tail: false,
+                        fresh: false,
                         slot: Slot::Free,
                     };
                     let _ = self.send_stored(floor, team, slug, message_id, false, &sent);

@@ -6,7 +6,7 @@
 //! - it reports events by running the real `tower-hook` program with the hook JSON on stdin,
 //!   and it does this BEFORE it draws a dialog.
 //!
-//! Usage: `fake-cli [--script echo|perm-dialog|startup-dialog|queued-turn] [--kind claude|codex]
+//! Usage: `fake-cli [--script echo|perm-dialog|startup-dialog|queued-turn|absorbed-prompt] [--kind claude|codex]
 //! [--record <file>] [--hook-record <file>] [--hook <program>] [--marker <file>] [--work-ms <n>] [--hook-gap-ms <n>] [--cli-session-id <id>] [PROMPT]`
 //!
 //! `--hook-record <file>`: each reason that the hook program blocks a stop with is appended to the
@@ -33,6 +33,10 @@
 //! - `queued-turn`: on a prompt: `UserPromptSubmit`, then it WAITS for a second prompt (10 s
 //!   at most), `UserPromptSubmit` for it, works, `Stop`, then a second turn with no event at
 //!   its start, works, `Stop`. This is the Claude queued-turn order.
+//! - `absorbed-prompt`: on a prompt: `UserPromptSubmit`, then it WAITS for a second prompt (10 s
+//!   at most), `UserPromptSubmit` for it, works, and ends the turn as `echo` does (a blocked
+//!   `Stop` continues the turn). NO second turn comes. This is the order of Claude Code 2.1.330
+//!   when it takes a prompt in during a turn (PROBED for T-21).
 //!
 //! The text `/exit` or `/exit <code>` as a prompt ends the process (Claude kind: `SessionEnd`).
 //! End of input ends the process with code 0.
@@ -63,6 +67,7 @@ enum Script {
     PermDialog,
     StartupDialog,
     QueuedTurn,
+    AbsorbedPrompt,
 }
 
 struct Opts {
@@ -106,6 +111,7 @@ fn parse_args() -> Result<Opts, String> {
                     "perm-dialog" => Script::PermDialog,
                     "startup-dialog" => Script::StartupDialog,
                     "queued-turn" => Script::QueuedTurn,
+                    "absorbed-prompt" => Script::AbsorbedPrompt,
                     other => return Err(format!("unknown script {other:?}")),
                 }
             }
@@ -261,6 +267,7 @@ impl App {
                 Script::Echo | Script::StartupDialog => self.echo_turn(&text),
                 Script::PermDialog => self.perm_turn(&text),
                 Script::QueuedTurn => self.queued_turn(&text),
+                Script::AbsorbedPrompt => self.absorbed_turn(&text),
             };
             if !finished {
                 return 0;
@@ -383,6 +390,26 @@ impl App {
             self.work();
             self.hooks.send("Stop", json!({}));
         }
+        true
+    }
+
+    /// The CLI takes a second prompt in during the turn: a `UserPromptSubmit` for it, and then
+    /// one turn end. No queued turn follows.
+    fn absorbed_turn(&mut self, text: &str) -> bool {
+        self.hooks
+            .send("UserPromptSubmit", json!({ "prompt": text }));
+        out(format!("\r\nturn 1: {text}\r\n").as_bytes());
+        match self.read_prompt(Some(Instant::now() + QUEUE_WAIT)) {
+            Prompt::Text(second) => {
+                self.hooks
+                    .send("UserPromptSubmit", json!({ "prompt": second }));
+                out(format!("taken in: {second}\r\n").as_bytes());
+            }
+            Prompt::Eof => return false,
+            Prompt::Timeout => {}
+        }
+        self.work();
+        self.end_turn();
         true
     }
 

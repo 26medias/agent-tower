@@ -64,8 +64,8 @@
 
 use super::live::{Live, StatusHook, StopHook};
 use super::{
-    EmployeeStarted, FloorHandle, MessageDelivered, OPERATOR, REPORTS_DIR, SETUP_SLUG, Target,
-    TowerCore, TowerError, cli_session_had_turn, locked, now_ms,
+    EmployeeStarted, FloorHandle, MessageDelivered, OPERATOR, REPORTS_DIR, ResumeCheck, SETUP_SLUG,
+    Target, TowerCore, TowerError, locked, now_ms, resume_check,
 };
 use crate::hookrx::HookReply;
 use crate::model::Employee;
@@ -943,7 +943,8 @@ pub(crate) fn tool_definitions() -> Value {
                 "type": "object",
                 "properties": {
                     "employee": {"type": "string", "description": "The slug of the employee."},
-                    "message": {"type": "string", "description": "The work to do, with all the facts that the employee needs."}
+                    "message": {"type": "string", "description": "The work to do, with all the facts that the employee needs."},
+                    "fresh": {"type": "boolean", "description": "Optional. true: start a new session, not a resume of the last session. It has no effect when the employee has a live session. Default: false."}
                 },
                 "required": ["employee", "message"]
             }
@@ -1150,6 +1151,9 @@ pub(super) struct Sent<'a> {
     /// The receiver may answer with the tool `send` (an ordinary message), but only if the message
     /// needs an answer.
     pub answer_tail: bool,
+    /// A start of the receiver is a fresh session, never a resume (`employee_start` with
+    /// `fresh`).
+    pub fresh: bool,
     pub slot: Slot,
 }
 
@@ -1174,8 +1178,23 @@ impl TowerCore {
         };
         match name {
             "org_chart" => self.tool_org_chart(who),
-            "employee_start" => self.give(who, &text_arg("employee")?, &text_arg("message")?, true),
-            "send" => self.give(who, &text_arg("to")?, &text_arg("text")?, false),
+            "employee_start" => {
+                let fresh = match args.get("fresh") {
+                    None | Some(Value::Null) => false,
+                    Some(Value::Bool(fresh)) => *fresh,
+                    Some(_) => {
+                        return Err("The argument \"fresh\" must be true or false.".to_owned());
+                    }
+                };
+                self.give(
+                    who,
+                    &text_arg("employee")?,
+                    &text_arg("message")?,
+                    true,
+                    fresh,
+                )
+            }
+            "send" => self.give(who, &text_arg("to")?, &text_arg("text")?, false, false),
             "inbox" => self.tool_inbox(who, claims),
             "wait" => {
                 let seconds = args
@@ -1254,7 +1273,7 @@ impl TowerCore {
         serde_json::to_string_pretty(&rows).map_err(|e| e.to_string())
     }
 
-    /// `employee_start` (`explicit_start`) and `send`. See the module text.
+    /// `employee_start` (`explicit_start`, and `fresh`) and `send`. See the module text.
     ///
     /// Every check that can fail is BEFORE the message is stored. After that, this returns `Ok`
     /// in each case, and the text says what happened. An `Err` for a stored message would make
@@ -1265,6 +1284,7 @@ impl TowerCore {
         to: &str,
         text: &str,
         explicit_start: bool,
+        fresh: bool,
     ) -> Result<String, String> {
         let floor = self.floor_handle(&who.path).map_err(|e| e.to_string())?;
         let team = self.team_of(&floor)?;
@@ -1319,6 +1339,7 @@ impl TowerCore {
             by_name: &by_name,
             subject: "Your message",
             answer_tail: true,
+            fresh,
             slot: Slot::Take,
         };
         let mut reply = if !may && self.live_of(&floor.path, to).is_none() {
@@ -1468,16 +1489,16 @@ impl TowerCore {
             let read = || -> Result<(Vec<MessageRecord>, bool), String> {
                 let mut pending = store.db().pending_messages(to).map_err(db_error)?;
                 pending.retain(|m| !held.contains(&m.id));
-                // A resume needs a stored CLI session ID and a turn in that session (the rule
-                // of the `can_resume` flag).
-                let resume = match store.db().last_session(to).map_err(db_error)? {
-                    Some(record) => match record.cli_session_id {
-                        Some(cli_id) => {
-                            cli_session_had_turn(store.db(), to, &cli_id).map_err(db_error)?
-                        }
-                        None => false,
-                    },
-                    None => false,
+                // The rule of the `can_resume` flag (`resume_check`): a stored CLI session ID of
+                // the CLI of the employee now, with a turn. A change of CLI gives a fresh start.
+                let cli = team.iter().find(|e| e.slug == to).map(|e| e.cli);
+                let resume = match (store.db().last_session(to).map_err(db_error)?, cli) {
+                    _ if sent.fresh => false,
+                    (Some(record), Some(cli)) => matches!(
+                        resume_check(store.db(), &record, cli).map_err(|e| e.to_string())?,
+                        ResumeCheck::Yes(_)
+                    ),
+                    _ => false,
                 };
                 Ok((pending, resume))
             };
