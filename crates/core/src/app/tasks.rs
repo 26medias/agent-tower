@@ -19,11 +19,13 @@
 //! `[task T-12 from <Name> (<Role>)]` (see `bus::format_task_message`). It goes through the same
 //! delivery paths as a message of `send`, so the app starts a stopped assignee by the rules of
 //! `employee_start`. These messages do not count for the loop limit (`kind` is not `message`).
-//! They have a limit of their own: `store::TASK_MESSAGE_LIMIT` for one ordered pair in a rolling
-//! hour (the operator is free). Over it, the tool call is an error and nothing changes.
+//! They have a signal of their own: over `store::TASK_MESSAGE_LIMIT` for one ordered pair in a
+//! rolling hour, the operator gets a notice (the operator is free). Nothing is refused (T-28).
 //! A start that an assignment causes counts for the start limit, unless the operator assigns.
+//! Over the start limit, the task is assigned and its message waits for a session.
 //! A status change tells the person who assigned the task, or the creator if nobody assigned it.
-//! It tells nobody when that person is the caller (or the operator).
+//! It also tells the assignee when another person changed the status (T-27 F2: a task sent back
+//! to `in_progress`). It never tells the caller, the operator, or one person two times.
 //!
 //! # Worktrees (M3, spec 4.8)
 //!
@@ -237,6 +239,14 @@ fn check_report(
 }
 
 /// The text of a status message: the title, the new status, the note and the report path.
+/// The orders of a status message for the assignee of a task, when another person changed the
+/// status (for example the giver sent the task back to `in_progress`).
+fn assignee_status_orders(id: i64) -> String {
+    format!(
+        "This is a status message of the app. Another person changed the status of your task T-{id}. Use the tool task_get(task=\"T-{id}\") to read the task, its notes and its worktree. If the status is in_progress, the task came back to you. Do the work that the newest note asks for. Then set the status to review again. Do not send a message back for this status message."
+    )
+}
+
 pub(super) fn status_body(task: &TaskRecord, note: Option<&str>) -> String {
     let mut lines = vec![
         format!("Title: {}", task.title),
@@ -490,12 +500,9 @@ impl TowerCore {
         {
             return Err(StoreError::UnknownTask(id).to_string());
         }
-        // A start of a session costs money and tokens. Count it before anything is stored. The
+        // A start of a session costs money and tokens: `send_stored` counts it (`Slot::Take`). Over
+        // `START_LIMIT` the assignment is stored and its message waits for a session (T-28). The
         // operator's own starts do not count.
-        let needs_start = self.live_of(&floor.path, to).is_none();
-        if needs_start && !actor.operator {
-            self.check_start_slot(&floor.path)?;
-        }
         let from = actor.slug.clone();
         let existing = locked(&floor.store)
             .db()
@@ -555,7 +562,7 @@ impl TowerCore {
             slot: if actor.operator {
                 Slot::Free
             } else {
-                Slot::Taken
+                Slot::Take
             },
         };
         let report = self.send_stored(floor, team, to, message_id, true, &sent);
@@ -738,6 +745,16 @@ impl TowerCore {
             author: &actor.slug,
         };
         let floor_path = floor.path.clone();
+        // Who is told of a status change: never the caller, never the operator, and only an
+        // employee of the floor.
+        let tells = |slug: &str| {
+            slug != actor.slug && slug != OPERATOR && team.iter().any(|e| e.slug == slug)
+        };
+        let giver_of = |task: &TaskRecord| -> String {
+            task.assigner
+                .clone()
+                .unwrap_or_else(|| task.creator.clone())
+        };
         let outcome = locked(&floor.store)
             .db()
             .update_task(
@@ -765,8 +782,8 @@ impl TowerCore {
                         return None;
                     }
                     // The person who gave the task, or the creator when nobody gave it.
-                    let to = after.assigner.as_deref().unwrap_or(&after.creator);
-                    if to == actor.slug || to == OPERATOR || !team.iter().any(|e| e.slug == to) {
+                    let to = giver_of(after);
+                    if !tells(&to) {
                         return None;
                     }
                     // A task in review with a worktree: the manager gets the merge steps.
@@ -779,7 +796,7 @@ impl TowerCore {
                     });
                     Some(NewTaskMessage {
                         from_slug: actor.slug.clone(),
-                        to_slug: to.to_owned(),
+                        to_slug: to.clone(),
                         text: status_body(after, change.note),
                         kind: KIND_TASK_STATUS,
                         orders,
@@ -800,12 +817,37 @@ impl TowerCore {
                 &format!("Task T-{id} is set to done, but its branch {branch} is not merged. The app did not merge it. Use the merge on the board to merge it."),
             );
         }
+        let mut stored: Vec<(i64, String)> = Vec::new();
         if let Some(message_id) = outcome.message_id {
-            let to = outcome
-                .after
-                .assigner
-                .clone()
-                .unwrap_or_else(|| outcome.after.creator.clone());
+            stored.push((message_id, giver_of(&outcome.after)));
+        }
+        // The assignee, when another person changed the status (T-27 F2): a task that the giver
+        // sends back to `in_progress` must reach the person who does it. It is a second message
+        // after the change (`insert_task_message`); if the store fails, the change stays.
+        if outcome.before.status != outcome.after.status
+            && let Some(assignee) = outcome.after.assignee.as_deref()
+            && assignee != giver_of(&outcome.after)
+            && tells(assignee)
+        {
+            let message = NewTaskMessage {
+                from_slug: actor.slug.clone(),
+                to_slug: assignee.to_owned(),
+                text: status_body(&outcome.after, change.note),
+                kind: KIND_TASK_STATUS,
+                orders: Some(assignee_status_orders(id)),
+            };
+            let inserted = locked(&floor.store)
+                .db()
+                .insert_task_message(id, &message, now_ms());
+            match inserted {
+                Ok(message_id) => stored.push((message_id, assignee.to_owned())),
+                Err(error) => super::live::warn(&format!(
+                    "cannot store the status message of T-{id} for {assignee}: {error}"
+                )),
+            }
+        }
+        for (message_id, to) in &stored {
+            let to = to.clone();
             let may = actor.operator || may_start(&actor.slug, &to, team);
             let subject = format!("The status message for task T-{id}");
             let sent = Sent {
@@ -821,7 +863,7 @@ impl TowerCore {
                 },
             };
             // The result text is for nobody: the status change is done in each case.
-            let _ = self.send_stored(floor, team, &to, message_id, may, &sent);
+            let _ = self.send_stored(floor, team, &to, *message_id, may, &sent);
         }
         Ok(outcome.after)
     }

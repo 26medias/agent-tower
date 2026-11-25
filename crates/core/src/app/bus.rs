@@ -49,12 +49,15 @@
 //! - The body of a delivered message has `> ` before each line (`format_message`), so a body
 //!   cannot fake the header line of another employee.
 //! - A message has 20000 characters at most (`MESSAGE_MAX_CHARS`).
-//! - One employee can send `LOOP_LIMIT` messages to one other employee in a rolling hour.
-//! - Two employees can exchange `EXCHANGE_LIMIT` plain messages, in both directions together, in
-//!   `EXCHANGE_WINDOW`. The next message is refused, and nothing is stored (spec 4.5). The operator
-//!   gets ONE notice for each pair and window. A message that is the `EXCHANGE_NOTE_AT`th gets a
-//!   note in the answer of the tool.
-//! - Employees can start `START_LIMIT` sessions for each floor in `START_WINDOW`.
+//! - No limit refuses or holds a message (T-28, rule of the tech lead after the operator asked why
+//!   there is a limit at all). Each message goes out at once by the delivery paths above. The
+//!   limits are signals: over `LOOP_LIMIT` (one employee to one other, in a rolling hour), over
+//!   `EXCHANGE_LIMIT` (two employees, both directions, in `EXCHANGE_WINDOW`) or over
+//!   `store::TASK_MESSAGE_LIMIT` (task messages of one employee to one other, in a rolling hour),
+//!   the operator gets ONE notice for each pair, kind and window (`signal_limits`). A message that
+//!   is the `EXCHANGE_NOTE_AT`th gets a note in the answer of the tool.
+//! - Employees can start `START_LIMIT` sessions for each floor in `START_WINDOW`. A message over it
+//!   is stored and waits for a session; only the start is refused.
 //! - The app never pastes into `question` or `starting` (`Session::paste` refuses).
 //! - After a tool stores a message, it never returns an error for that message. A retry by the
 //!   agent would send the message two times.
@@ -81,16 +84,16 @@ use uuid::Uuid;
 /// The longest message, in characters. A longer one is refused with an error.
 pub const MESSAGE_MAX_CHARS: usize = 20_000;
 
-/// The most messages that one employee can send to one other employee in `LOOP_WINDOW_MS`. At
-/// the limit the tool returns an error that tells the agent to stop and to wait for the operator.
+/// The messages of one employee to one other employee in `LOOP_WINDOW_MS` over which the operator
+/// gets a notice of a possible loop. It refuses nothing (T-28).
 pub const LOOP_LIMIT: i64 = 30;
 
 /// The rolling window of the loop limit: one hour.
 pub const LOOP_WINDOW_MS: i64 = 60 * 60 * 1000;
 
-/// The most plain messages that two employees can exchange in `EXCHANGE_WINDOW`, in both
-/// directions together. The next one is refused. It stops a chain of thanks and confirmations
-/// long before `LOOP_LIMIT`. Task messages and the operator do not count.
+/// The plain messages of two employees in `EXCHANGE_WINDOW`, in both directions together, over
+/// which the operator gets a notice. It refuses nothing (T-28). Task messages and the operator do
+/// not count.
 pub const EXCHANGE_LIMIT: i64 = 8;
 
 /// The rolling window of `EXCHANGE_LIMIT`: 5 minutes. `TowerConfig::exchange_window` holds the
@@ -101,14 +104,6 @@ pub const EXCHANGE_WINDOW: Duration = Duration::from_secs(5 * 60);
 /// the stop).
 pub const EXCHANGE_NOTE_AT: i64 = 5;
 
-/// The tool answer for a message that `EXCHANGE_LIMIT` refuses. `{}` is the name of the receiver.
-fn exchange_stopped_text(name: &str) -> String {
-    format!(
-        "The app stopped this exchange: you and {name} sent each other {EXCHANGE_LIMIT} messages in the last {} minutes. Do not send again. End your turn now. If work is still open, write it in your task or report and wait for the operator.",
-        EXCHANGE_WINDOW.as_secs() / 60
-    )
-}
-
 /// The line at the end of the answer of the tool, for the `EXCHANGE_NOTE_AT`th message.
 fn exchange_note_text(name: &str) -> String {
     format!(
@@ -116,12 +111,43 @@ fn exchange_note_text(name: &str) -> String {
     )
 }
 
-/// The text of the notice `exchange_stopped` for the operator.
-fn exchange_notice_text(refused: &str, other: &str) -> String {
-    format!(
-        "The app stopped an exchange between {refused} and {other}: {EXCHANGE_LIMIT} messages in {} minutes.",
-        EXCHANGE_WINDOW.as_secs() / 60
-    )
+/// A limit that a message went over (`signal_limits`). Each one gives a notice of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Over {
+    /// `EXCHANGE_LIMIT`: the two employees, both directions.
+    Exchange,
+    /// `LOOP_LIMIT`: the sender to this receiver.
+    Loop,
+    /// `TASK_MESSAGE_LIMIT`: the task messages of the sender to this receiver.
+    TaskMessages,
+}
+
+impl Over {
+    fn key(self) -> &'static str {
+        match self {
+            Over::Exchange => "exchange",
+            Over::Loop => "loop",
+            Over::TaskMessages => "task",
+        }
+    }
+}
+
+/// The text of the notice `exchange_stopped` for the operator: `sender` went over a limit with
+/// messages to `other`. Every message was delivered.
+fn limit_notice_text(sender: &str, other: &str, over: Over) -> String {
+    match over {
+        Over::Exchange => format!(
+            "{sender} and {other} sent each other more than {EXCHANGE_LIMIT} messages in {} minutes. The app delivered all of them. Open their tabs and check that this exchange is useful work.",
+            EXCHANGE_WINDOW.as_secs() / 60
+        ),
+        Over::Loop => format!(
+            "Possible loop: {sender} sent more than {LOOP_LIMIT} messages to {other} in one hour. The app delivered all of them. Check the two sessions."
+        ),
+        Over::TaskMessages => format!(
+            "Possible loop: {sender} sent more than {} task messages to {other} in one hour. The app delivered all of them. Check the task board.",
+            crate::store::TASK_MESSAGE_LIMIT
+        ),
+    }
 }
 
 /// The line that ends each delivered plain message (spec 4.5). `{slug}` is the sender.
@@ -308,8 +334,8 @@ pub(crate) struct Bus {
     next_claim: AtomicU64,
     /// The times of the starts by employees, for each floor (`START_LIMIT`). A leaf lock.
     starts: Mutex<HashMap<PathBuf, VecDeque<Instant>>>,
-    /// When the notice `exchange_stopped` went out for a pair of employees of a floor (the two
-    /// slugs in order). A leaf lock.
+    /// When the notice `exchange_stopped` went out for a pair of employees of a floor and a kind of
+    /// limit (the kind and the first slug, the second slug). A leaf lock.
     exchange_notices: Mutex<HashMap<(PathBuf, String, String), Instant>>,
 }
 
@@ -384,12 +410,23 @@ impl Bus {
             .collect()
     }
 
-    /// Is this the first refusal of the pair in the window? Then the caller sends the notice, and
-    /// the pair has no other notice until `window` has passed. The order of the two slugs does not
-    /// matter.
-    fn first_exchange_notice(&self, path: &Path, a: &str, b: &str, window: Duration) -> bool {
+    /// Is this the first time in the window that the pair went over the limit `kind`? Then the
+    /// caller sends the notice, and the pair has no other notice of this kind until `window` has
+    /// passed. The order of the two slugs does not matter.
+    fn first_limit_notice(
+        &self,
+        path: &Path,
+        kind: &str,
+        a: &str,
+        b: &str,
+        window: Duration,
+    ) -> bool {
         let (first, second) = if a <= b { (a, b) } else { (b, a) };
-        let key = (path.to_path_buf(), first.to_owned(), second.to_owned());
+        let key = (
+            path.to_path_buf(),
+            format!("{kind}:{first}"),
+            second.to_owned(),
+        );
         let now = Instant::now();
         let mut notices = locked(&self.exchange_notices);
         if notices
@@ -1278,55 +1315,28 @@ impl TowerCore {
         if clean.trim().is_empty() {
             return Err("The message is empty.".to_owned());
         }
-        // An exchange that is over its limit is refused first. A refused message must not use a
-        // start slot. The check in the next step is the one that counts: it holds the locks.
-        if self.exchange_count(&floor, &who.slug, to)? >= EXCHANGE_LIMIT {
-            return Err(self.exchange_refused(&floor.path, who, target, &team));
-        }
-        // A start of a session costs money and tokens. Count it before the message is stored.
-        if may && self.live_of(&floor.path, to).is_none() {
-            self.check_start_slot(&floor.path)?;
-        }
-
-        // Check the limits and store the message in one step.
-        let stored = {
+        // Count the exchange and store the message in one step. No limit refuses it (T-28). A
+        // start over `START_LIMIT` is refused in `send_stored`, after the store: the message waits.
+        let (message_id, exchanged) = {
             let _delivery = locked(&self.bus.delivery);
             let store = locked(&floor.store);
             let now = now_ms();
-            let sent = store
-                .db()
-                .count_messages_since(&who.slug, to, now - LOOP_WINDOW_MS)
-                .map_err(db_error)?;
-            if sent >= LOOP_LIMIT {
-                return Err(format!(
-                    "Loop limit: you sent {sent} messages to {} in the last hour, and the limit is {LOOP_LIMIT}. Stop now. Do not send more messages to {}. Wait for the operator.",
-                    target.name, target.name
-                ));
-            }
             let exchanged = store
                 .db()
                 .count_exchange_since(&who.slug, to, now - self.exchange_window_ms())
                 .map_err(db_error)?;
-            if exchanged >= EXCHANGE_LIMIT {
-                None
-            } else {
-                let id = store
-                    .db()
-                    .insert_message(&who.slug, to, &clean, now, None)
-                    .map_err(db_error)?;
-                Some((id, exchanged + 1))
-            }
-        };
-        // The notice goes out after the locks are free.
-        let Some((message_id, exchanged)) = stored else {
-            return Err(self.exchange_refused(&floor.path, who, target, &team));
+            let id = store
+                .db()
+                .insert_message(&who.slug, to, &clean, now, None)
+                .map_err(db_error)?;
+            (id, exchanged + 1)
         };
         // From here on, the message is stored: no `Err` any more.
         let by_name = team
             .iter()
             .find(|e| e.slug == who.slug)
             .map_or(who.slug.clone(), |e| e.name.clone());
-        let sent = Sent {
+        let mut sent = Sent {
             by_slug: &who.slug,
             by_name: &by_name,
             subject: "Your message",
@@ -1334,7 +1344,12 @@ impl TowerCore {
             fresh,
             slot: Slot::Taken,
         };
+
+        // T-28: `give` does not count the start before the store any more. `send_stored` counts
+        // it, and over `START_LIMIT` the message waits (nothing is lost).
+        sent.slot = Slot::Take;
         let mut reply = if !may && self.live_of(&floor.path, to).is_none() {
+            self.signal_limits(&floor, &team, message_id);
             self.bus.notify();
             format!(
                 "{} has no live session, and you may not start it. The message waits until {} has a session and is idle.",
@@ -1355,47 +1370,68 @@ impl TowerCore {
         i64::try_from(self.exchange_window.as_millis()).unwrap_or(i64::MAX)
     }
 
-    /// How many plain messages `who` and `to` exchanged in the window, in both directions.
-    fn exchange_count(&self, floor: &FloorHandle, who: &str, to: &str) -> Result<i64, String> {
-        let since = now_ms().saturating_sub(self.exchange_window_ms());
-        locked(&floor.store)
-            .db()
-            .count_exchange_since(who, to, since)
-            .map_err(db_error)
-    }
-
-    /// A message was refused because of `EXCHANGE_LIMIT`. Send the notice for the operator, ONE
-    /// for each pair and window, and return the error text for the agent.
-    fn exchange_refused(
-        &self,
-        path: &Path,
-        who: &Identity,
-        target: &Employee,
-        team: &[Employee],
-    ) -> String {
-        if self
-            .bus
-            .first_exchange_notice(path, &who.slug, &target.slug, self.exchange_window)
-        {
-            let by_name = team
-                .iter()
-                .find(|e| e.slug == who.slug)
-                .map_or_else(|| who.slug.clone(), |e| e.name.clone());
-            self.notifier.notice_for(
-                path,
-                "exchange_stopped",
-                &exchange_notice_text(&one_line(&by_name), &one_line(&target.name)),
-                &who.slug,
-            );
+    /// The signal of the limits (see the module text): if the stored message `message_id` went
+    /// over a limit, the operator gets the notice `exchange_stopped`, ONE for each pair, kind of
+    /// limit and window. It changes nothing for the message. The operator is never counted.
+    fn signal_limits(&self, floor: &FloorHandle, team: &[Employee], message_id: i64) {
+        let found = locked(&floor.store).db().messages_by_ids(&[message_id]);
+        let Some(message) = found.ok().and_then(|mut list| list.pop()) else {
+            return;
+        };
+        let (from, to) = (message.from_slug.as_str(), message.to_slug.as_str());
+        if from == OPERATOR || to == OPERATOR {
+            return;
         }
-        exchange_stopped_text(&target.name)
+        let now = now_ms();
+        let over = {
+            let store = locked(&floor.store);
+            let db = store.db();
+            let count = |result: Result<i64, StoreError>| result.unwrap_or(0);
+            if message.kind == crate::store::KIND_MESSAGE {
+                let window = self.exchange_window_ms();
+                if count(db.count_messages_since(from, to, now - LOOP_WINDOW_MS)) > LOOP_LIMIT {
+                    Some((Over::Loop, Duration::from_millis(LOOP_WINDOW_MS as u64)))
+                } else if window > 0
+                    && count(db.count_exchange_since(from, to, now - window)) > EXCHANGE_LIMIT
+                {
+                    Some((Over::Exchange, self.exchange_window))
+                } else {
+                    None
+                }
+            } else {
+                let window = crate::store::TASK_MESSAGE_WINDOW_MS;
+                let sent = count(db.count_task_messages_since(from, to, now - window));
+                (sent > crate::store::TASK_MESSAGE_LIMIT)
+                    .then(|| (Over::TaskMessages, Duration::from_millis(window as u64)))
+            }
+        };
+        let Some((over, window)) = over else {
+            return;
+        };
+        if !self
+            .bus
+            .first_limit_notice(&floor.path, over.key(), from, to, window)
+        {
+            return;
+        }
+        let name = |slug: &str| {
+            team.iter()
+                .find(|e| e.slug == slug)
+                .map_or_else(|| slug.to_owned(), |e| e.name.clone())
+        };
+        self.notifier.notice_for(
+            &floor.path,
+            "exchange_stopped",
+            &limit_notice_text(&one_line(&name(from)), &one_line(&name(to)), over),
+            from,
+        );
     }
 
     /// Count one start by an employee for the floor. `Err` is the text for the agent.
     pub(super) fn check_start_slot(&self, path: &Path) -> Result<(), String> {
         self.bus.take_start_slot(path).map_err(|count| {
             format!(
-                "Start limit: employees started {count} sessions on this floor in the last {} minutes, and the limit is {START_LIMIT}. Do not start more sessions. Wait for the operator. Nothing was sent.",
+                "Start limit: employees started {count} sessions on this floor in the last {} minutes. The limit is {START_LIMIT}. Do not start more sessions now. Wait for the operator.",
                 START_WINDOW.as_secs() / 60
             )
         })
@@ -1417,6 +1453,7 @@ impl TowerCore {
             .iter()
             .find(|e| e.slug == to)
             .map_or(to, |e| e.name.as_str());
+        self.signal_limits(floor, team, message_id);
         self.bus.notify();
         if self.live_of(&floor.path, to).is_some() {
             let delivery = self.deliver_pending(&floor.path, to);
@@ -1430,9 +1467,7 @@ impl TowerCore {
         if sent.slot == Slot::Take
             && let Err(text) = self.check_start_slot(&floor.path)
         {
-            return format!(
-                "The message waits, and the app did not start {target_name}. {text} The message is stored."
-            );
+            return format!("The message waits, and the app did not start {target_name}. {text}");
         }
         self.start_for_message(floor, team, to, message_id, sent)
     }
@@ -2253,21 +2288,25 @@ mod tests {
     }
 
     #[test]
-    fn the_notice_of_an_exchange_goes_out_one_time_for_each_pair_and_window() {
+    fn the_notice_of_a_limit_goes_out_one_time_for_each_pair_kind_and_window() {
         let bus = Bus::default();
         let path = Path::new("/f");
         let window = Duration::from_millis(80);
-        assert!(bus.first_exchange_notice(path, "pm", "eng", window));
-        // The same pair, in both orders, in the window: no notice.
-        assert!(!bus.first_exchange_notice(path, "pm", "eng", window));
-        assert!(!bus.first_exchange_notice(path, "eng", "pm", window));
-        // Another pair, and another floor, have their own notice.
-        assert!(bus.first_exchange_notice(path, "pm", "qa", window));
-        assert!(bus.first_exchange_notice(Path::new("/g"), "pm", "eng", window));
+        let first = |path: &Path, kind: &str, a: &str, b: &str| {
+            bus.first_limit_notice(path, kind, a, b, window)
+        };
+        assert!(first(path, "exchange", "pm", "eng"));
+        // The same pair and kind, in both orders, in the window: no notice.
+        assert!(!first(path, "exchange", "pm", "eng"));
+        assert!(!first(path, "exchange", "eng", "pm"));
+        // Another kind, another pair, and another floor have their own notice.
+        assert!(first(path, "loop", "pm", "eng"));
+        assert!(first(path, "exchange", "pm", "qa"));
+        assert!(first(Path::new("/g"), "exchange", "pm", "eng"));
         // A new window: a new notice.
         std::thread::sleep(Duration::from_millis(120));
-        assert!(bus.first_exchange_notice(path, "eng", "pm", window));
-        assert!(!bus.first_exchange_notice(path, "pm", "eng", window));
+        assert!(first(path, "exchange", "eng", "pm"));
+        assert!(!first(path, "exchange", "pm", "eng"));
     }
 
     #[test]
