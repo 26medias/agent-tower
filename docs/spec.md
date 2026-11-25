@@ -290,7 +290,11 @@ With the role instructions in place, a Codex agent acts on this text (item N14, 
    sets a `draft` flag for that session. Such keys are printable text, a paste, and control keys that insert text: Ctrl+V (the CLI reads the clipboard itself),
    Up arrow and Ctrl+P (history), Ctrl+R, Ctrl+Y, Tab and some others (the full table is in `crates/core/src/session.rs`).
    Keys typed during `question` or `starting`, and Enter, Esc, Ctrl-C, Backspace and cursor keys, do not set it. When in doubt, a key sets the flag.
-   The flag ends in two ways only: a `UserPromptSubmit` event, or the operator's click on the "draft" or "message waiting" mark of the tab.
+   Answers of the terminal (OSC, DCS and other control strings, focus, mouse reports) never set it.
+   The flag ends in three ways only: a `UserPromptSubmit` event, the operator's click on the "draft" or "message waiting" mark of the tab,
+   or a Ctrl-C alone in `idle` or `done` when the box holds only typed text (since the flag went on: only text, a paste, edit keys and
+   terminal answers; no Enter, Esc, Tab, history key, click, and no key in `question` or `starting`). Ctrl-C empties the box of the three CLIs;
+   Esc does not; Ctrl-C does not close the Claude `/help` dialog, and in `working` it keeps the text (PROBED, `probes/logs/t38-draft-keys.md`).
    There is no automatic clear. Reason (PROBED in the M1 review): a slash command such as `/help` fires no hook and leaves a dialog open;
    a paste into that dialog loses the message and can select an option.
    The app does not paste while the flag is set, because the draft and the message become one prompt (PROBED).
