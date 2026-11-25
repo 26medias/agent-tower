@@ -366,8 +366,8 @@ The gap that stays: a floor folder that the app does not know is read-only, not 
 | CLI | Controls | Line in the picker |
 |---|---|---|
 | Claude | 1, 2, 3 | "Claude: cannot read the project, and has no tool to change files." |
-| Codex | 1, 2 | "Codex: cannot read the project. It has a shell, in a closed view of this computer." |
-| OpenCode | 1, 2 | "OpenCode: cannot read the project. It has a shell, in a closed view of this computer." |
+| Codex | 1, 2 | "Codex: cannot read the project or change the rules of the app." Until probe P6b passes, only "Codex: cannot read the project." (the second part rests on the binds of control 2). Its shell can still read the other files of the home folder, read-only. |
+| OpenCode | 1, 2 | "OpenCode: cannot read the project or change the rules of the app." Until probe P6b passes, only "OpenCode: cannot read the project." Its shell can still read the other files of the home folder, read-only. |
 | Codex or OpenCode when `bwrap` fails or is missing | 1 | "<CLI>: can read and change the files of this computer, the project too." The picker still lets the operator choose it. |
 
 Other rules (as before):
@@ -444,7 +444,7 @@ These changes go into `docs/ipc-mods.md` when this spec has passed its gate. The
 3. **A message that reads as an injection is refused** (A.7, the hook path). The header line and the role line are the control.
 4. **Agents of one project share one worktree** (B.6). Two agents can change the same file at the same time, and a commit of one takes the changes of the other. `own` (B.7) is the way out for a risky change. The project manager plans the work so that two engineers do not work on one file.
 5. **No limit on messages** (A.8). A loop costs tokens until the operator or the Efficiency Officer acts. The notice and the check task are the controls.
-6. **The Floor Manager on Codex or OpenCode has a shell** (C.2). The closed view of control 2 is the control; it rests on `bwrap` and on probe P6b. Where `bwrap` fails, the picker says that it can change the files of this computer.
+6. **The Floor Manager on Codex or OpenCode has a shell** (C.2). It can read the files of the home folder that the view does not hide, read-only. The view of control 2 is the control; it rests on `bwrap` and on probe P6b. Where `bwrap` fails, the picker says that it can change the files of this computer.
 7. **A commit or a merge could change the team** (B.6). The rule "no change under `.swarm/` by a commit or a merge" and test J-12 are the control.
 8. **A large paste and a dialog** (A.5). The gate mark and the paste in parts are the control (test G-8, P8 step 4 with 20,000 characters). A paste that stops leaves text in the input box, as a draft.
 9. **Probes that gate the build:** P8 (the paste during a turn, Part A), P5 (done, T-35: the hook path is for Claude only), P6b (the Floor Manager view, C.2), P9 (the start folder of a project worktree, B.6). Each gates the steps of its part in `docs/plan-v1.md` section 8.
