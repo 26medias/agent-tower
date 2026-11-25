@@ -62,7 +62,7 @@ The list:
 
 The detail of a question:
 
-- Line 1, 11 px `--dim`: floor · project · task. The task ID shows with the project name, because task IDs are for each project (T-31 B.4, line 140). A click on the task opens it.
+- Line 1, 11 px `--dim`: floor · project · task. The task ID shows with the project name, because task IDs are for each project (T-31 B.4, line 144). A click on the task opens it.
 - Line 2, 11 px `--dim`: "<name> (<role>) asked at <time>".
 - The subject: 14 px bold `--text`.
 - The context: 13 px, line height 1.5, `--text`; `code` in `--mono`. The detail scrolls when it is long.
