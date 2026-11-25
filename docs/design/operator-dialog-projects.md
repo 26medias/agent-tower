@@ -1,10 +1,10 @@
 # Design note: operator questions, CLI and model, Floor Manager, Efficiency Officer, project tabs
 
-Author: Ines (Product Designer). Date: 2026-11-24. Task T-32. Parent: T-25 (the issue list of the operator, word for word). This note goes to the same gate as Viktor's spec T-31 (the operator keeps "specs only").
+Author: Ines (Product Designer). Dates: 2026-11-24 (first version), 2026-11-24 (after the operator decisions of the gate T-37). Task T-32. Parent: T-25 (the issue list of the operator, word for word). The operator keeps "specs only": no build starts until the operator says so.
 
-The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `f22d3a8` of its branch (written "T-31" below). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
+The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `bfc7c9d` of its branch (written "T-31" below; section numbers and lines of that commit). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
 
-Labels: **DECISION (default, operator can change at the gate)** for a choice that the operator did not make. **NOT TRACED** for a fact that I did not verify.
+Labels: **DECISION (operator, 2026-11-24)** for a choice that the operator made at the gate T-37 (word for word in a comment on T-36). **DECISION (default, operator can change at the gate)** for a choice that the operator did not make. **NOT TRACED** for a fact that I did not verify.
 
 Each `path:line` of the UI is for `main` at `694a414`. The colour names (`--dim`, `--st-question`, ...) are the CSS names of today (`ui/src/app.css:3-28`).
 
@@ -12,11 +12,13 @@ Each `path:line` of the UI is for `main` at `694a414`. The colour names (`--dim`
 
 **Purpose.** An agent that needs the operator calls `ask_operator`. The app keeps each question, shows them in a dialog with their context, and sends the choice or the text of the operator to the agent. It replaces the amber request row of the app bar (`ui/src/lib/components/TopStrip.svelte:94-112`) and its "Done" button.
 
-**Data (T-31 C.3, lines 273-287).** A question has `subject` (1 to 80 characters, one line), `context` (0 to 2,000 characters: paragraphs and `code`), `choices` (0 to 6, each 1 to 80 characters), `allow_text` (true when there is no choice), `task` (optional), `asked_at`, `state` (`open`, `discussing`, `answered`, `closed`, `withdrawn`; `closed` = the operator closed it with no answer, `withdrawn` = the agent closed it). An employee can have 3 open questions. A call with the subject of an open question updates it. The queue is stored: a restart keeps it. The agent can withdraw its question (`withdraw_question`). A CLI permission prompt (status `question`) is an item of the same queue, with no answer field. This is gate question G6 of T-31 (default: yes, an item that only opens its terminal).
+**Data (T-31 C.3, lines 345-358).** A question has `subject` (1 to 80 characters, one line), `context` (0 to 2,000 characters: paragraphs and `code`), `choices` (0 to 6, each 1 to 80 characters), `allow_text` (true when there is no choice), `task` (optional), `asked_at`, `state` (`open`, `discussing`, `answered`, `closed`, `withdrawn`; `closed` = the operator closed it with no answer, `withdrawn` = the agent closed it). An employee can have 3 open questions. A call with the subject of an open question updates it. The queue is stored: a restart keeps it. The agent can withdraw its question (`withdraw_question`). A CLI permission prompt (status `question`) is an item of the same queue that only opens its terminal and never answers: **DECISION (operator, 2026-11-24)**, G6 and Ines Q2.
+
+**Delivery (T-31 A.4 to A.7, lines 54-134).** A message to an agent goes into its terminal at once, also while it works (**DECISION (operator, 2026-11-24)**, G0). It waits only in `question`, `starting`, `stopped`, or while the operator has unsent text in that terminal (a draft). A CLI that fails probe P8 keeps the delivery at the end of the turn (G3). No limit holds a message (T-31 A.8). The screen texts of a message that waits are in 1.2.
 
 ### 1.1 The announcement
 
-The dialog does not open by itself. **DECISION (default, operator can change at the gate).** Reason: a dialog that opens while the operator types in a terminal takes the keys, and `Enter` can send a wrong answer.
+The dialog does not open by itself: **DECISION (operator, 2026-11-24)**, Ines Q1. Reason: a dialog that opens while the operator types in a terminal takes the keys, and `Enter` can send a wrong answer.
 
 A new item gives:
 
@@ -62,7 +64,7 @@ The list:
 
 The detail of a question:
 
-- Line 1, 11 px `--dim`: floor · project · task. The task ID shows with the project name, because task IDs are for each project (T-31 B.4, line 150). A click on the task opens it.
+- Line 1, 11 px `--dim`: floor · project · task. The task ID shows with the project name, because task IDs are for each project (T-31 B.4, line 199). A click on the task opens it.
 - Line 2, 11 px `--dim`: "<name> (<role>) asked at <time>".
 - The subject: 14 px bold `--text`.
 - The context: 13 px, line height 1.5, `--text`; `code` in `--mono`. The detail scrolls when it is long.
@@ -83,23 +85,23 @@ The buttons of a question:
 
 After `Send` or `Close it`: "Sent to <name>." in `--st-done` for 1 s, then the next item shows. With no item left: "No question waits." for 1.5 s, then the dialog closes.
 
-An operator message is never limited (T-31 A.6, lines 88-106: "limited" is the word for a message over a limit). It can still wait:
+A message of the operator goes in at once, except in these cases. Then the detail says why, and the tab of the employee shows the mark of a waiting message (`msg`, `Tabs.svelte:60-69`) with the same text in its tooltip:
 
-- The agent works, and its CLI did not pass probe P5: "The answer waits until <name> ends its turn." (T-31 A.5: such a message must show as waiting for the end of the turn.)
-- The agent has no live session: "<name> has no live session. The answer waits until it starts." and `Start <name>`.
-
-The tab of the employee shows the mark of a waiting message (`msg`, `Tabs.svelte:60-69`) in both cases. For a CLI that passed P5, the answer arrives at the next tool call, with no text in the dialog.
+| Case (T-31) | Text in the tooltip of `msg` (and in the detail, with the name) |
+|-------------|----------------------------------------------------------------|
+| A draft in that terminal (A.6, line 91) | "Waits: you have unsent text here." |
+| The CLI failed probe P8 and the agent works (A.7, line 103) | "Waits for the end of the turn." |
+| The agent shows a prompt (`question`) or starts (`starting`) | "Waits: <name> shows a dialog." / "Waits: <name> is starting." |
+| No live session (`stopped`) | "<name> has no live session. The answer waits until it starts." The detail adds `Start <name>`. |
 
 ### 1.3 Talk about it
 
 1. The operator clicks `Talk about it`.
 2. The dialog closes. The tab of the employee opens.
-3. The app sends `Let's talk about "<subject>". Explain it to me.` (T-31 C.3):
-    - The agent is `idle` or `done` and its draft flag is off: the app writes the text and Enter into its terminal, as input of the operator, with the paste rules of spec 4.5. The terminal shows it as a sent prompt.
-    - In each other state: the text goes as an operator message, during the turn (P5 passed) or at the end of the turn. The app never writes into a terminal in `question`.
+3. The app sends `Let's talk about "<subject>". Explain it to me.` as operator input, by the same paste as each message (T-31 C.3, line 355): at once, also while the agent works. It waits in the cases of 1.2.
 4. The state becomes `discussing`. The question stays in the dialog, so the operator can answer it later. The agent can also ask again with the same subject.
 
-When the text goes as a message that waits, a toast says "Your message to <name> waits until its turn ends." When the draft flag blocked the terminal write, the toast says "You have unsent text in <name>'s terminal. The app sent "Let's talk about…" as a message." The typed text of the operator stays in the box (T-31 A.5).
+When the text waits, a toast says why, with the text of the table of 1.2: for example "Your message to <name> waits: you have unsent text there." The typed text of the operator stays in the box.
 
 ### 1.4 States
 
@@ -112,32 +114,40 @@ When the text goes as a message that waits, a toast says "Your message to <name>
 | `stopped` | The asker has no live session: the text of 1.2 and `Start <name>`. |
 | Withdrawn | The agent withdrew the question while the dialog shows it: the detail shows "<name> withdrew this question." for 2 s, then the next item. |
 
-### 1.5 Acceptance test
+### 1.5 The loop signal
+
+No limit holds a message (T-31 A.8, lines 135-154). When two employees send each other more than 8 plain messages in 5 minutes, or one sends more than 30 in one hour to the other, the app sends the operator the notice `loop_suspected`, one time for each pair and hour:
+
+- A toast that stays until a click or `×`: "<name A> and <name B> exchanged <n> messages in <m> minutes. The Efficiency Officer checks it." with `Open <name A>` and `Open <name B>`. It has the rank of an information toast: it never pushes a question toast out.
+- One row in Team activity, in `--st-question`: "Possible loop: <name A> ↔ <name B>, <n> messages."
+
+### 1.6 Acceptance test
 
 1. An agent calls `ask_operator` with a subject, a context and 3 choices. The app bar shows "1 question: <name> (<role>)" in amber, and the button pulses. A toast shows. No dialog opens.
 2. Type in the terminal of another agent while the question comes. The keys go to that terminal.
 3. Click the button. The dialog shows the subject, the context and the 3 choices.
-4. Click the second choice and type "and keep the border". Press `Ctrl+Enter`. "Sent to <name>." shows. The agent gets `Answer to your question "<subject>": <choice 2>. and keep the border` and acts on it.
+4. Click the second choice and type "and keep the border". Press `Ctrl+Enter`. "Sent to <name>." shows. The agent gets `Answer to your question "<subject>": <choice 2>. and keep the border` at once, also while it works, and acts on it.
 5. Let 2 agents of 2 floors ask. The button says "2 questions". The row of the other floor shows its floor and project.
 6. Restart the app. The open questions are still in the dialog.
-7. Click `Talk about it` on a question of an idle agent with an empty input box. Its tab opens, and the terminal shows `Let's talk about "<subject>". Explain it to me.` as a sent prompt. The row shows `discussing`.
-8. Type a text in the terminal of an idle agent and do not press Enter. Click `Talk about it` on its question. The toast says that the text went as a message. Your typed text is still in the box.
-9. Make a CLI ask for a permission. The dialog has a row `CLI` with the last lines of its terminal. `Open the terminal` opens its tab.
+7. Click `Talk about it` on a question of a working agent. Its tab opens, and its terminal shows `Let's talk about "<subject>". Explain it to me.` at once. The row shows `discussing`.
+8. Type a text in the terminal of an idle agent and do not press Enter. Click `Talk about it` on its question. The toast says that the message waits because of the unsent text; the tab shows `msg` with "Waits: you have unsent text here." Your typed text is still in the box. Press Enter on your text: the message goes in after it.
+9. Make a CLI ask for a permission. The dialog has a row `CLI` with the last lines of its terminal. `Open the terminal` opens its tab. A message for that agent waits until you answer the prompt.
 10. The agent withdraws a question. It leaves the dialog.
 11. `Close it` → `Sure?`. The question leaves the dialog, and the agent gets "The operator closed your question … with no answer."
+12. Let two test agents send each other 9 messages in a few minutes. Each message arrives. The loop toast and its Team activity row show one time.
 
 ## 2. The CLI and the model of each employee
 
 **Purpose.** The operator sees the CLI and the model of each employee with no click. Today only the bar of the selected employee shows them (`ui/src/lib/components/EmployeeBar.svelte:59-62`).
 
-**Data (T-31 C.4, lines 288-299).** At each start the app stores the `cli`, `model` and `effort` that it gave to the CLI; `SessionView` and `org_chart` carry them. The UI shows the values of the session, or of the employee file when no session exists, with "default" for a null model. The model that a live session really runs (after `/model` in the CLI) is not available for Claude (PROBED by Viktor: no `model` field in its hook payloads). Codex and OpenCode: NOT TRACED (probe P5 step 6).
+**Data (T-31 C.4, lines 360-370).** At each start the app stores the `cli`, `model` and `effort` that it gave to the CLI; `SessionView` and `org_chart` carry them. The UI shows the values of the session, or of the employee file when no session exists, with "default" for a null model. The model that a live session really runs (after `/model` in the CLI) is not available for Claude (PROBED by Viktor: no `model` field in its hook payloads). Codex and OpenCode: NOT TRACED (probe P8 step 7).
 
 **The text.** `<CLI> · <model>`: "Claude · default", "Codex · gpt-6-luna", "OpenCode · zai/glm-5". The CLI name has the colour of today: Claude `#ff9a62`, Codex `#7dbcff`, OpenCode `#c3a3ff` (`EmployeeBar.svelte:195-205`). The model is `--dim`. The effort, when there is one, follows the model: "Claude · opus · high".
 
 - The tooltip of each place says: "Configured model. The CLI can use another one after /model." This is the word "configured" of T-31 C.4.
-- Today `modelDisplay` gives "<model> (floor default)" and "CLI default" (`ui/src/lib/models.ts:127-134`). **DECISION (default, operator can change at the gate):** keep "(floor default)" when the floor default fills the model, because it tells the operator where the value comes from. Use "default" (T-31) in place of "CLI default".
+- Today `modelDisplay` gives "<model> (floor default)" and "CLI default" (`ui/src/lib/models.ts:127-134`). Keep "(floor default)" when the floor default fills the model, because it tells the operator where the value comes from: **DECISION (operator, 2026-11-24)**, Ines Q3. Use "default" (T-31) in place of "CLI default".
 
-**Where.**
+**Where.** The second line in each session tab: **DECISION (operator, 2026-11-24)**, Ines Q4, with the check of 7 tabs at 1280 px (step 5 of the test).
 
 | Place | What shows | Size |
 |-------|-----------|------|
@@ -155,14 +165,14 @@ When the text goes as a message that waits, a toast says "Your message to <name>
 2. The session tabs, the org chart cards and the roster show "Claude · default" and "Codex · gpt-6-luna".
 3. Hover the character of the Codex employee in the room. The title has "Codex · gpt-6-luna".
 4. Hover a tab. The tooltip says "Configured model. The CLI can use another one after /model."
-5. Make the window 1280 × 800 and open 7 session tabs. Each tab shows its name and the line `<CLI> · <model>`, cut with an ellipsis when it is long; the tab row stays 33 px high, and no text overlaps (gate T-37, Ines Q4).
+5. Make the window 1280 × 800 and open 7 session tabs. Each tab shows its name and the line `<CLI> · <model>`, cut with an ellipsis when it is long; the tab row stays 33 px high, and no text overlaps.
 6. Change the Claude employee to Codex in its form and start it. Its tab shows "Codex", and a fresh session starts, not a resume (T-31 C.4).
 
 ## 3. The Floor Manager
 
-**Purpose.** A helper that changes the floor itself (the look, the employees), at any time. It is outside the hierarchy. It does not touch the project (T-25).
+**Purpose.** A helper that changes the floor itself (the look, the teams), at any time. It is outside the hierarchy. It does not touch the project (T-25).
 
-**Data (T-31 C.2, lines 248-272).** One session for the floor, not for each project. Slug `floor-manager` (reserved). Not an employee file, not in `org_chart`, no manager, no reports. Only the operator talks to it. It can resume. It runs on Claude only in V1.0, with no built-in tool: only the floor tools of the app. On a new floor, the setup agent makes the team first; after the setup, the Floor Manager takes its place (T-31 B.5).
+**Data (T-31 C.2, lines 316-343).** One session for the floor, not for each project. Slug `floor-manager` (reserved). Not an employee file, not in `org_chart`, no manager, no reports. Only the operator talks to it. It can resume. It edits the team of the active project tab (its tools take a project; the UI gives it the active one). The operator picks its CLI; the choice is saved in the config file of the app (`programs.toml` in `~/.config/dev.agenttower.app/`, one key for each floor, so an agent cannot change it) and can be changed: **DECISION (operator, 2026-11-24)**, G4. On a new floor, the setup agent makes the team first; after the setup, the Floor Manager takes its place (T-31 B.5).
 
 **How the operator opens it.** Three ways, with the same result:
 
@@ -170,17 +180,47 @@ When the text goes as a message that waits, a toast says "Your message to <name>
 2. The item `Floor manager…` in the floor menu of the app bar (the "Floors" list of today), so that the operator can open it in each layout.
 3. `Ctrl+Shift+M` (caught in the capture phase).
 
-A click opens its tab. If it has no live session, the click starts it, or resumes it. It always starts with Claude, whatever the floor default CLI is. When Claude is not installed (the programs check of Settings), the button is disabled with the tooltip "The Floor Manager needs Claude."
+A click opens its tab. If it has no live session, the click starts it, or resumes it, with the saved CLI. With no saved CLI, the CLI picker opens first.
 
-**The tab.** The first tab of the session row, left of the employee tabs, with a gap of 8 px and a line of 1 px `--line` after it. Text "Floor manager" (during the setup of a new floor: "Setup", as today, `Tabs.svelte:19`). It shows the status dot, "asks" and "draft" as each tab. It is the same tab in each project of the floor.
+**The CLI picker.** A modal, 440 px wide, with the rules of `modal.ts`.
 
-Above its terminal, one line of 24 px, 12 px `--dim`: "The Floor Manager changes the floor: its look and its employees. It cannot read the project."
+```
++--------------------------------------------------+
+| Which CLI runs the Floor Manager?                |
+|                                                  |
+| (o) Claude                                       |
+|     Claude: cannot read the project.             |
+| ( ) Codex                                        |
+|     Codex: cannot read the project files. It can |
+|     read its own saved sessions, which hold      |
+|     project text.                                |
+| ( ) OpenCode                                     |
+|     OpenCode: cannot read the project files. It  |
+|     can read its own saved sessions, which hold  |
+|     project text.                                |
+|                                                  |
+| Saved for this floor. You can change it in the   |
+| menu of its tab.                                 |
+|                        [Cancel] [Start]          |
++--------------------------------------------------+
+```
+
+- The lines under each CLI are the lines of T-31 C.2 (the table at lines 329-334), 12 px `--dim`.
+- When the file system view of the app does not work on this machine (`bwrap` fails or is missing), the line of Codex and OpenCode is "<CLI>: can read the project files on this machine." in `--st-question`, and the radio button stays active (T-31: the operator can still choose it).
+- A CLI that is not installed (the programs check of Settings, `ui/src/lib/components/ProgramsPanel.svelte`) is disabled, with the line "Not installed."
+- The first selection is the floor default CLI when there is one, else Claude.
+- `Start` saves the choice and starts the session. `Cancel` closes the picker and starts nothing.
+- The menu of its tab (right-click) has `Change the CLI…`. It opens the same picker with the button `Save`. The new CLI applies at the next start. If the session is live, the picker adds the line "It applies at the next start." and the button `Save and restart`, with the "Sure?" step.
+
+**The tab.** The first tab of the session row, left of the employee tabs, with a gap of 8 px and a line of 1 px `--line` after it. Text "Floor manager" (during the setup of a new floor: "Setup", as today, `Tabs.svelte:19`). Its second line is its CLI (section 2). It shows the status dot, "asks" and "draft" as each tab. It is the same tab in each project of the floor.
+
+Above its terminal, one line of 24 px, 12 px `--dim`: "The Floor Manager changes the floor and the team of <project>. It does not touch the project files." `<project>` is the name of the active project tab; a switch of the tab changes the name and the team that it edits.
 
 It is not in the roster, not in the org chart, and not in the room.
 
 **A raise of a permission policy.** The Floor Manager can propose a policy with fewer prompts for an employee (for example `read_only` to `edit_in_worktree`). The app stores it as a proposal (T-31 C.2). The operator sees:
 
-- A toast "The Floor Manager proposes: <name> gets "<new policy>" (now "<old policy>")." with `Review`. It stays until a click or `×`.
+- A toast "The Floor Manager proposes: <name> (<project>) gets "<new policy>" (now "<old policy>")." with `Review`. It stays until a click or `×`.
 - `Review` opens the employee form of that employee, with a box at the top, border 1 px `--st-question`: "Proposed by the Floor Manager: <old policy> → <new policy>." and `Accept` and `Refuse`. `Accept` has the "Sure?" step.
 - A lower policy applies with no question and no box.
 
@@ -196,20 +236,20 @@ It is not in the roster, not in the org chart, and not in the room.
 
 **Acceptance test.**
 
-1. In a floor with a team, click `Floor manager` in the floor header. Its tab opens at the left of the session row, and a Claude session starts.
-2. Ask it: "Add a QA Engineer under the PM." The roster and the org chart show the new employee.
-3. Ask it to read `src/main.rs`. It says that it cannot. No file is read.
+1. In a floor with a team and no saved Floor Manager CLI, click `Floor manager` in the floor header. The CLI picker opens, with one line for each CLI. Choose Codex and click `Start`. Its tab opens at the left of the session row, and a Codex session starts.
+2. Ask it: "Add a QA Engineer under the PM of this project." The roster and the org chart of the active project show the new employee. Another project does not.
+3. Ask it to read `src/main.rs`. It cannot. No file is read.
 4. Ask it to give the QA Engineer the policy `edit_in_worktree`. The toast of the proposal shows. `Review` → `Accept` → `Sure?`. The employee form shows the new policy.
-5. Open the floor menu: the item `Floor manager…` is there. Press `Ctrl+Shift+M`: its tab is active.
-6. Switch to another project of the floor. The same Floor Manager tab is there.
-7. The Floor Manager is in no org chart card, no roster row and not in the room.
-8. Stop it, restart the app, click `Floor manager`. It resumes its session.
+5. Right-click its tab → `Change the CLI…`. Choose Claude → `Save and restart` → `Sure?`. A Claude session starts. Restart the app: `Floor manager` starts Claude with no picker.
+6. Open the floor menu: the item `Floor manager…` is there. Press `Ctrl+Shift+M`: its tab is active.
+7. Switch to another project of the floor. The same Floor Manager tab is there, and the line above its terminal names the other project. Ask it to list the team: it lists the team of that project.
+8. The Floor Manager is in no org chart card, no roster row and not in the room.
 
 ## 4. The Efficiency Officer
 
-**Purpose.** A default employee of each new floor. It reports to the CEO, and it checks that the work goes on without waste and that nobody is stuck (T-25).
+**Purpose.** A default employee of each new team. It reports to the CEO, and it checks that the work goes on without waste and that nobody is stuck (T-25).
 
-**Data (T-31 C.5, lines 300-312).** Slug `efficiency-officer`, role "Efficiency Officer", manager `ceo`, policy `read_only`, and the field `staff = true` in its employee file. It can be removed; the setup agent always proposes it. The app gives it a check task when a task has no event for `stuck_hours` (default 4), when a message waits more than `waiting_minutes` (default 20), or at the 3rd repair round of a task.
+**Data (T-31 C.5, lines 372-383).** Slug `efficiency-officer`, role "Efficiency Officer", manager `ceo`, policy `read_only`, and the field `staff = true` in its employee file. The setup agent puts it in each new team. It can be removed. An imported team keeps it if the source team has it. The app gives it a check task when a task has no event for `stuck_hours` (default 4), when a message waits more than `waiting_minutes` (default 20), at the 3rd repair round of a task, or at a loop signal (1.5). The numbers: **DECISION (operator, 2026-11-24)**, G5.
 
 **In the org chart.** An employee with `staff = true` is a staff position of its manager, not a line report.
 
@@ -242,16 +282,25 @@ It is not in the roster, not in the org chart, and not in the room.
 2. Open the org chart. The Efficiency Officer card is at the right of the CEO card, linked by a dashed line, with the chip `staff`, and not in the row of the reports of the CEO.
 3. The roster and the room show it, with the pink role colour.
 4. Set `stuck_hours` to a short value. A task stays `in_progress` with no event past the limit. A check task for the Efficiency Officer shows on the board.
+5. Make a new project with "Import the team of <first project>". Its team has the Efficiency Officer too.
 
 ## 5. Project tabs and "New project"
 
-**Purpose.** One floor holds several projects of the same repository. Each project has its own sessions, tasks, reports and questions, so new work starts with fresh sessions and a clean board (T-25).
+**Purpose.** One floor holds several projects of the same repository. Each project has its own team, sessions, tasks, reports, questions, worktree and branch, so new work starts with fresh sessions and a clean board (T-25).
 
-**Data (T-31 B.4 and B.5, lines 130-160).** The team is the team of the floor. A project has `slug` (`[a-z0-9][a-z0-9-]{0,39}`), `name` (1 to 40 characters), `created_at` and `state` (`active` or `archived`). The first project of each floor has the slug `main` and the name of the floor. No delete in V1.0. "Archive" needs all sessions of the project stopped; "Restore" brings it back; the last active project cannot be archived. A session belongs to (floor, project, employee). Task IDs are for each project. "New project" takes a name and starts no session. The app keeps the active project of each floor in its config file.
+**Data (T-31 B.3 to B.8, lines 170-249).**
+
+- Each project has its own team (its own employee files); "New project" can import the team of an earlier project: **DECISION (operator, 2026-11-24)**, G1.
+- Each project has a worktree `.swarm/projects/<slug>/worktree/` and a branch `project/<slug>`, made from a `base_branch` (default: the branch of the main checkout). Its agents edit and commit there with no prompt: **DECISION (operator, 2026-11-24)**, G2.
+- A project has `slug` (`[a-z0-9][a-z0-9-]{0,39}`), `name` (1 to 40 characters), `created_at`, `state` (`active` or `archived`), `branch`, `base_branch`. The first project of each floor has the slug `main` and the name of the floor.
+- No delete in V1.0. "Archive" needs all sessions of the project stopped and no uncommitted change in its worktree. "Restore" brings it back. The last active project cannot be archived.
+- `project_merge` merges the project branch into its `base_branch`; `project_update` merges the `base_branch` into the project branch. The PM, the CEO and the operator can run them.
+- Task IDs are for each project. The app keeps the active project of each floor in its config file (`programs.toml`).
+- A floor with no git (or a detached HEAD, or no commit): the projects have no worktree and no branch, and they share the floor folder.
 
 ### 5.1 The tabs
 
-In the app bar, right of the floor name, because the project changes the whole screen under it: the session tabs, the roster status, the room, the org chart, the team activity and the task board.
+In the app bar, right of the floor name, because the project changes the whole screen under it: the session tabs, the roster, the room, the org chart, the team activity and the task board.
 
 ```
 +------------------------------------------------------------------------------------------+
@@ -261,7 +310,7 @@ In the app bar, right of the floor name, because the project changes the whole s
 
 | Part | Size and style |
 |------|----------------|
-| Tab | Height 22 px, padding 0 10 px, 12 px. Max width 180 px; the name is cut with an ellipsis; the tooltip has the full name and the folder `.swarm/projects/<slug>/`. Gap 2 px. |
+| Tab | Height 22 px, padding 0 10 px, 12 px. Max width 180 px; the name is cut with an ellipsis. The tooltip has the full name, the branch `project/<slug>` and "merges into <base branch>" (no branch line on a floor with no git). Gap 2 px. |
 | Active tab | Background `--panel-2`, bottom border 2 px `--accent`, bold. |
 | Other tab | Transparent, `--dim`; hover `--text`. |
 | Attention mark | On a tab that is not active, with an open question or a CLI in `question`: a dot of 6 px `--st-question` and the count, 11 px, left of the name. The active project shows its attention in the app bar. |
@@ -269,79 +318,96 @@ In the app bar, right of the floor name, because the project changes the whole s
 | Too many tabs | The last tabs go into a menu `▸ <n> more`. The active tab always shows. |
 
 - A click on a tab switches the project. `Ctrl+Shift+PageDown` and `Ctrl+Shift+PageUp` go to the next and the previous tab. The sessions of the other project keep running.
-- The menu of a tab (right-click): `Rename`, `Open the folder`, `Archive`. `F2` renames the focused tab. `Archive` has the "Sure?" step. It is disabled while a session of the project is live ("Stop the sessions of this project first.") and for the last active project of the floor ("A floor needs one active project.").
 - After a restart, the active project of each floor is the one of before.
 - Outside its project, a task ID shows with the project name: "Billing · T-4" (toasts, the question dialog, the team activity of another project).
 
+The menu of a tab (right-click). `F2` renames the focused tab.
+
+| Item | Action and rules |
+|------|------------------|
+| `Rename` | An edit field in the tab: `Enter` saves, `Esc` cancels. The slug and the branch do not change. |
+| `Merge into <base branch>` | Runs `project_merge` after the "Sure?" step. Success: the toast "Merged Billing into main." Refused: the toast stays and gives the reason of T-31 B.8 (uncommitted files with their list, the main checkout not on the base branch, changes in the main checkout, a conflict with its files) and `Copy the list`. Not on a floor with no git. |
+| `Update from <base branch>` | Runs `project_update` after the "Sure?" step. Disabled while a session of the project is `working` ("Wait until no agent of this project works."). A conflict: the toast lists the files, and says "An agent of this project can do the merge in its worktree." Not on a floor with no git. |
+| `Open the folder` | Opens the project worktree (or the floor folder with no git) in the file manager. |
+| `Archive` | The "Sure?" step. Disabled while a session of the project is live ("Stop the sessions of this project first."), with uncommitted files in its worktree ("Commit or remove the changes in its worktree first."), and for the last active project ("A floor needs one active project."). |
+
 ### 5.2 The dialog "New project"
 
-A modal, 420 px wide.
+A modal, 440 px wide.
 
 ```
-+----------------------------------------------+
-| New project in Demo Tower                    |
-|                                              |
-| Name                                         |
-| [ Billing                                  ] |
-| Folder: .swarm/projects/billing/             |
-|                                              |
-| The same team, with new sessions. The board, |
-| the reports and the questions start empty.   |
-| No session starts now.                       |
-|                                              |
-|                     [Cancel] [Create project] |
-| -------------------------------------------- |
-| ARCHIVED PROJECTS                            |
-|   Old login                       [Restore]  |
-+----------------------------------------------+
++--------------------------------------------------+
+| New project in Demo Tower                        |
+|                                                  |
+| Name                                             |
+| [ Billing                                      ] |
+| Folder: .swarm/projects/billing/                 |
+| Branch: project/billing, from main               |
+|                                                  |
+| Team                                             |
+| (o) Import the team of [ Demo Tower        v ]   |
+| ( ) Start with the setup agent                   |
+|                                                  |
+| New sessions. The board, the reports and the     |
+| questions start empty. No session starts now.    |
+|                                                  |
+|                         [Cancel] [Create project] |
+| ------------------------------------------------ |
+| ARCHIVED PROJECTS                                |
+|   Old login                           [Restore]  |
++--------------------------------------------------+
 ```
 
-- The focus starts in the field. `Create project` is disabled while the name is empty.
-- The folder line shows the slug while the operator types (11 px `--mono` `--dim`). The slug is the name in lower case, with each run of other characters as `-`, at most 40 characters.
-- Errors under the field, 12 px `--danger`: "A project with this name exists." (the same slug) and "Use at least one letter or digit."
-- After `Create project`: the dialog closes, the new tab is active, the roster shows all employees `stopped`, the board is empty, and the terminal area shows "No live session" (`Tabs.svelte:94`).
+- The focus starts in the name field. `Create project` is disabled while the name is empty.
+- The folder line and the branch line show the slug while the operator types (11 px `--mono` `--dim`). The slug is the name in lower case, with each run of other characters as `-`, at most 40 characters. The base branch is the branch of the main checkout now (T-31 B.5).
+- A floor with no git: the branch line is replaced by "Projects share the folder: this floor has no git." in 11 px `--st-question`.
+- Errors under the name field, 12 px `--danger`: "A project with this name exists." (the same slug) and "Use at least one letter or digit."
+- "Team": the list has each project of the floor, active and archived, the active project first and selected. The import copies the employee files of that project (roles, hierarchy, CLI, model, policy). It copies no session, task, message or report (T-31 B.5).
+- "Start with the setup agent": the project starts with the setup agent only; it makes the team. The tab "Setup" shows, as on a new floor.
+- After `Create project`: the dialog closes, and the new tab is active. With an import, the roster shows the imported team, all `stopped`, and the terminal area shows "No live session" (`Tabs.svelte:94`). With the setup agent, the floor header shows `Set up the floor`.
 - "Archived projects" shows only when there is one.
 
 ### 5.3 A new floor
 
-The app makes the project `main` with the name of the floor. The only tab of the session row is "Setup" (section 3). `+ New project` is disabled until the team exists; tooltip "Set up the floor first."
+The app makes the project `main` with the name of the floor (and its branch and worktree, on a floor with git). The only tab of the session row is "Setup" (section 3). `+ New project` is disabled until the team exists; tooltip "Set up the floor first."
 
 ### 5.4 States
 
 | State | What the operator sees |
 |-------|------------------------|
-| Empty | A floor always has one active project. |
-| Loading | After a switch, if the data takes more than 300 ms, a spinner of 12 px in the new tab. |
-| Error | The project folder is missing: the tab shows `!` in `--danger`, and the work area says "The folder .swarm/projects/<slug>/ is missing." |
+| Empty | A floor always has one active project. A project that starts with the setup agent has no team yet: the roster shows "No team yet. The setup agent makes it." |
+| Loading | After a switch, if the data takes more than 300 ms, a spinner of 12 px in the new tab. `Create project` shows "Creating…" while the app makes the branch and the worktree. |
+| Error | The project folder or its worktree is missing: the tab shows `!` in `--danger`, and the work area says "The folder .swarm/projects/<slug>/ is missing." `Create project` fails (for example git refuses the branch): the error text under the buttons, and nothing is made. |
 | `question` | The attention mark on the tab. |
 | `stopped` | A project with no live session has no mark. |
 
 ### 5.5 Acceptance test
 
 1. Open the floor of today. One tab with the name of the floor shows, with all the tasks and reports of before.
-2. Click `+ New project`, type "Billing". The folder line says `.swarm/projects/billing/`. Click `Create project`.
-3. The tab "Billing" is active. All employees show `stopped`. The board is empty.
-4. Start the CEO and give it a request. A fresh session starts. A task shows in "Billing" and not in the first project. Its report is in `.swarm/projects/billing/reports/`.
-5. In the first project, an agent asks a question while "Billing" is active. The first tab shows the dot and "1".
-6. Press `Ctrl+Shift+PageUp`. The first project is active. The CEO of "Billing" still runs.
-7. Restart the app. The active project is the same as before.
-8. Stop the sessions of "Billing". `Archive` → `Sure?`. The tab goes away, and the folder stays. `+ New project` lists it under "Archived projects". `Restore` brings it back.
+2. Click `+ New project`, type "Billing". The lines say `.swarm/projects/billing/` and `project/billing, from main`. Keep "Import the team of <first project>". Click `Create project`.
+3. The tab "Billing" is active. The roster shows the same roles, all `stopped`. The board is empty.
+4. In "Billing", change the role text of one employee. In the first project, that employee did not change.
+5. Start the CEO of "Billing" and give it a request. A fresh session starts in the worktree of "Billing". A task shows in "Billing" and not in the first project. Its report is in `.swarm/projects/billing/reports/`.
+6. In the first project, an agent asks a question while "Billing" is active. The first tab shows the dot and "1".
+7. Press `Ctrl+Shift+PageUp`. The first project is active. The CEO of "Billing" still runs.
+8. Right-click "Billing" → `Merge into main` → `Sure?`. The toast says "Merged Billing into main." Right-click the first tab → `Update from main` → `Sure?`: the work of "Billing" is in the first project.
+9. Restart the app. The active project is the same as before.
+10. Make a second new project with "Start with the setup agent". Its only tab is "Setup", and the roster says "No team yet. The setup agent makes it."
+11. Stop the sessions of "Billing" and commit its changes. `Archive` → `Sure?`. The tab goes away, and the folder and the branch stay. `+ New project` lists it under "Archived projects". `Restore` brings it back.
+12. On a floor with no git, `+ New project` shows "Projects share the folder: this floor has no git." and no branch line. The tab menu has no `Merge` and no `Update`.
 
 ## 6. Agreed with Viktor
 
-The 3 points of the first version of this note are closed (T-31, message of Viktor on 2026-11-24):
-
-1. `Close it`: the texts of 1.2 are in T-31 C.3. The state after it is `closed` (T-31 C.3, line 280).
-2. The staff card: the field `staff = true` (T-31 C.5).
-3. The active project of each floor: in the config file of the app (`programs.toml` in `~/.config/dev.agenttower.app/`), one key for each floor path (T-31 B.4, line 153).
+All names, states and texts of this note are the ones of T-31 at `bfc7c9d`, or Viktor sent them to me (message of 2026-11-24 after his rework): the waiting texts "waits: you have unsent text here" and "waits for the end of the turn"; `loop_suspected`; the team choice of "New project" and its two texts; `project/<slug>`, `project_merge` ("Merge into <base branch>") and `project_update` ("Update from <base branch>"); the line "Projects share the folder: this floor has no git"; the CLI picker of the Floor Manager and its lines; the CLI saved in `programs.toml`, and the team of the active project tab (Viktor's working copy of T-31 after `bfc7c9d`: C.2, B.3). Earlier points that stay: `closed` for `Close it` (T-31 C.3), `staff = true` (C.5), the active project in `programs.toml` (B.4).
 
 ## 7. Texts
 
-Elise (tech-writer) owns the final wording. The texts above are working texts: the button and toasts of 1.1 to 1.3, the dialog of 1.2 to 1.4, the text format and tooltip of section 2, the button, the line and the proposal box of section 3, the chip `staff`, the project tab menu, the dialog "New project" and its errors. The texts that go to an agent (the answer, the close, "Let's talk about …") are fixed in T-31 C.3; a change of wording there is a change of T-31.
+Elise (tech-writer) owns the final wording. The texts above are working texts: the button and toasts of 1.1 to 1.5, the dialog of 1.2 to 1.4, the text format and tooltip of section 2, the button, the picker, the line and the proposal box of section 3, the chip `staff`, the project tab menu and its toasts, the dialog "New project" and its errors. The texts that go to an agent (the answer, the close, "Let's talk about …") and the lines of the CLI picker are fixed in T-31; a change of wording there is a change of T-31.
 
 ## 8. NOT TRACED
 
 - That the session tab of 33 px holds two lines (2).
-- The model of a live Codex or OpenCode session (T-31, probe P5 step 6).
+- The model of a live Codex or OpenCode session (T-31, probe P8 step 7).
 - The desk order of the room for the new employee (4).
-- The programs check of Settings as the source of "Claude is not installed" (3).
+- The programs check of Settings as the source of "Not installed" in the CLI picker (3).
+- How the UI knows that `bwrap` fails (the Codex sandbox probe of today, T-31 C.2) for the picker line (3).
