@@ -11,7 +11,7 @@ A change of the technical order by the tech lead is marked **(order)** in the co
 
 The operator opens the app and sees the new default layout. The operator moves, adds and removes panels, saves layouts and switches them, with the sessions alive. The operator applies a theme, and writes or installs a theme or a mod with the help of an agent. A third-party mod reads the floor in a sandboxed frame. A mod that acts (makes tasks, starts sessions) is the last milestone and needs a second security control (probe P7).
 
-The work model (projects in a floor, delivery during a turn, the new roles) is a slot in this plan (section 8). It goes in after its gate passes.
+The work model (projects in a floor, delivery during a turn, the new roles) is planned in section 8, as V1-W1 and V1-W2. Its spec merges after the operator decides G7 to G12.
 
 ## 1a. The order of V1 (decision of Ada, 2026-11-25)
 
@@ -60,27 +60,32 @@ Technical points of the tech lead on this order (the reworked spec of T-31, `doc
 | 0.6 | The fixture mod `examples/mods/team-pulse/` (note 10, M3 step 1) | Oskar | T-46 | V1-M3 |
 | 0.7 **(order)** | Probe P7 (spec 11.10): a second control between a mod and the commands. It uses the P1 harness (branch of T-5), not product code | Tomas | T-48 | V1-M3 steps M3.2, M3.4, M3.5 (it can change the shell, the broker and the frame slot) |
 | 0.8 **(order)** | Probe P2b, part 1: the P2 probe page of T-6 (`ui/src/routes/probe-p2/+page.svelte`, branch of T-6) in the real window with `pnpm tauri dev`: the DOM move of a live terminal, the cover layer, a real mouse over a frame | Zoe | T-49 | V1-M1 step M1.4 |
+| 0.9 | Probe P8 (`docs/spec-projects-delivery.md` A.7): the paste during a turn and the prompt gate, 3 CLIs, the real TUI, with a 20,000-character paste | Dario | not made | V1-W1 step W1.2 |
+| 0.10 | Probe P6b (spec C.2): the Floor Manager in its `bwrap` view, 3 CLIs: no project read, no write of the app config or the CLI folders, login with a private CLI home | Dario | not made | V1-W1 step W1.8 |
+| 0.11 | Probe P9 (spec B.6): a start of each CLI in a project worktree `.swarm/projects/<slug>/worktree/`: no new dialog | Dario | not made | V1-W2 step W2.5 |
+| 0.12 | Probe P5, the rest (T-35 section 5): OpenCode `promptAsync` during a busy turn, after the Z.AI usage limit resets | Dario | T-35 | V1-W1 step W1.4 (OpenCode only) |
+| 0.13 | Probe P1b-2 (spec 11.10, T-62): `<link rel="preload">`, `<link rel="modulepreload">` and `<link rel="preconnect">` to a host name, then the full list, under N2 + N5 and N1 + N5, on the T-39 harness. Not a blocker of V1-M3: without it, M3 ships with text set B; a pass unlocks set A | Tomas | not made | text set A of V1-M3 (optional) |
 
 0.3 to 0.6 are documents and assets. The operator permits them now as spec work, with no app code ("A: yes", 2026-11-25). 0.7 and 0.8 are probes, so they are allowed now.
 
 ## 4. V1-M1: the layout host, with the new default layout
 
-Acceptance: note 10, M1, steps 1 to 21. Proofs: L-1 to L-10. Probe P2b: part 1 before the milestone (0.8), part 2 inside it (M1.8).
+Acceptance: note 10, M1, steps 1 to 25 (T-57). Proofs: L-1 to L-14 (L-11 to L-14 from T-55). Probe P2b: part 1 before the milestone (0.8), part 2 inside it (M1.8).
 
 | Step | Work | Owner | Depends on | Proof |
 |---|---|---|---|---|
 | M1.1 | IPC: the M1 commands of contract 9 (`ui_state_get/set`, `layouts_list`, `layout_get`, `layout_save`, `layout_reset`, `layout_save_as`, `layout_delete`) and the event `mods-changed` (kind `layout`) in `src-tauri/src/lib.rs`, `types.ts`, the mock; on the mock page, a dev-server route that serves a test frame (for L-6 and L-7) | Tomas | 0.1 | the IPC test of `src-tauri/tests/ipc.rs` |
 | M1.2 | Core: the layout files (validation of contract 7.2, the built-in `default` and `focus`, the changed copy in `<STATE>/layouts/`, the user folder `~/.config/agent-tower/` with `layouts/`), and the watcher for `layouts/` (the `notify` crate, the `Access` filter, the 100 ms debounce, the 500 ms grouping, the thread pattern of `floors_watch.rs`); the app files of the user folder that the app writes at each start: `builtin/` and `errors/` (spec 11.7) | Lena (new core module next to `floors_watch.rs`) | M1.1 | L-1 (Rust part), L-4, S-13 (layouts), a watcher test like T-6 |
 | M1.3 | UI: the layout tree and its operations (move, remove, add, resize, normal form), the size resolver (pixels, weights, `min`, the collapse order of note 4.5) | Mila | — **(order: the schema of contract 7 only, on `main`; parallel with M1.1 and M1.2)** | L-1 (UI part), L-2, L-3 |
-| M1.4 | UI: the layout host, the app bar (`TopStrip` and Settings move into it), the split of `Office.svelte` and `BuildingColumn.svelte` into the 8 panels, the terminal in the overlay layer, the toasts on the box of the terminal leaf | Mila | M1.1, M1.3, 0.8 **(order)** | L-5, L-6, L-8, L-9 |
-| M1.5 | UI: the edit mode (`Ctrl+Shift+L`, headers, drag with a cover layer, drop preview, keyboard move, Undo, Cancel, `+ Add panel`, the locked terminal), the focus back to the terminal after `Done` | Mila | M1.4 | L-7, note M1 steps 9 to 15 |
-| M1.6 | UI: `Layout ▾` (switch, Save as, Reset, delete), the store of the active layout | Mila | M1.4, M1.2 **(order: parallel with M1.5)** | note M1 steps 16 to 19 |
+| M1.4 | UI: the layout host, the app bar (`TopStrip` and Settings move into it), the split of `Office.svelte` and `BuildingColumn.svelte` into the 8 panels, the terminal in the overlay layer, the toasts on the box of the terminal leaf; the clip of each content box and the scroll place after a reflow (spec 11.4 rules 11 and 13) | Mila | M1.1, M1.3, 0.8 **(order)** | L-5, L-6, L-8, L-9, L-12, L-14 |
+| M1.5 | UI: the edit mode (`Ctrl+Shift+L`, headers, drag with a cover layer, drop preview, keyboard move, Undo, Cancel, `+ Add panel`, the locked terminal), the focus back to the terminal after `Done` and the sign of "no focus", a drag that ends outside the window is cancelled (spec 11.4 rules 10 and 12) | Mila | M1.4 | L-7, L-11, L-13 (the end of the edit mode), note M1 steps 9 to 15 |
+| M1.6 | UI: `Layout ▾` (switch, Save as, Reset, delete), the store of the active layout, the focus back to the terminal after a layout switch (spec 11.4 rule 10) | Mila | M1.4, M1.2 **(order: parallel with M1.5)** | L-13 (the layout switch), note M1 steps 16 to 19 |
 | M1.6b | UI: the Mods window shell (note 6.2, `note:447`): the tab `Mods` (the built-in panels) and the tab `Layouts` (the list, Remove, "Manage layouts..."). M2.5 adds the tab `Themes`; M3.5 adds the third-party mods, the review dialog and Remove of a mod | Mila | M1.6 | note M1 step 8 |
 | M1.7 | Icons K1 to K9 in `ui/static/` | Kenji | 0.4 **(order: parallel from the start of M1)** | used by M1.5 |
-| M1.8 | Probe P2b, part 2, in the real window (the 5 checks of spec 11.10, on the layout host) | Zoe or Mila | M1.5, M1.6 **(order: step 1 of P2b needs the layout switch of M1.6)** | L-10 |
-| M1.11 | Test scripts: the `ui/e2e/` scripts of the mock e2e proofs L-5 to L-9 | Oskar | M1.4, M1.5, M1.6 | L-5 to L-9 |
+| M1.8 | Probe P2b, part 2, in the real window (the checks 1 to 8 of spec 11.10, on the layout host; 6 to 8 from T-55) | Zoe or Mila | M1.5, M1.6 **(order: step 1 of P2b needs the layout switch of M1.6)** | L-10 |
+| M1.11 | Test scripts: the `ui/e2e/` scripts of the mock e2e proofs L-5 to L-9, L-11, L-12, L-13 | Oskar | M1.4, M1.5, M1.6 | L-5 to L-9, L-11 to L-13 |
 | M1.9 | Review of the milestone | Hugo | M1.1 to M1.8, M1.6b, M1.11 | — |
-| M1.10 | Acceptance, note M1 steps 1 to 21 | Zoe | M1.9 | — |
+| M1.10 | Acceptance, note M1 steps 1 to 25 | Zoe | M1.9 | — |
 
 ## 5. V1-M2: themes
 
@@ -109,7 +114,7 @@ Starts only when the work model (section 8) is merged on `main` (section 1a, ste
 | Step | Work | Owner | Depends on | Proof |
 |---|---|---|---|---|
 | M3.1 | IPC: `mods_list`, `mod_set_enabled`, `mod_remove`, `mod_storage_*`, `mods-changed` kind `mod`; the `check` argument; on the mock page, a dev-server route that serves mod files in the form of the scheme handler (`/mods/<id>/`, `/@tower/v1/`), for the mock e2e proofs | Tomas | M2 merged, P1b result, the work model (section 8) merged on `main` | IPC test |
-| M3.2 | Core and shell: the scheme `tower-mod://`. The scheme handler logic (403 rules, the folder hash check, the mod CSP with path sources from the approved capabilities, `Access-Control-Allow-Origin`) is in a core module; `src-tauri` only registers the scheme. The CSP of the main window (from P1b), rule K6 (the key never in a response), rule K8 | Tomas | M3.1, P1b, 0.7 | S-2 |
+| M3.2 | Core and shell: the scheme `tower-mod://`. The scheme handler logic (403 rules, the folder hash check, the mod CSP with path sources from the approved capabilities, `Access-Control-Allow-Origin`) is in a core module; `src-tauri` only registers the scheme. The CSP of the main window (from P1b), rule K6 (the key never in a response), rule K8; control N2 (the navigation handler with one allow list for the webview) and control N5 (the WebKit feature `LinkPreconnect` off at start through the C API of WebKitGTK, and the start check that selects text set B when the feature is missing; spec 11.6, T-62) | Tomas | M3.1, P1b, 0.7 | S-2, S-17 (S-4 in M3.6) |
 | M3.3 | Core: the manifest validation (contract section 2), the approval record and its state table (contract section 3), the folder hash, the mod storage, the watcher for `mods/`, `check` with exit status 0, 1, 2 and the capability names of this build; the app files `AGENTS.md` (from the text of 0.5) and `tower.d.ts` in the user folder at each start | Lena | M3.1 | S-1, S-3, S-11 (Rust part), S-13 (mods), S-15, S-16 |
 | M3.4 | UI: the broker module (rules K1 to K8: only plain JSON with `plain()` that refuses; the source check of each message; the mod id set by the broker; the fixed error texts; no event of another floor), the facade of `store.svelte.ts` (contract 5.3), the SDK `/@tower/v1/sdk.js`, `tower.css`, the generated `tower.d.ts` | Mila | M3.1, 0.7 **(order: the result of P7 can move the frames into a separate webview, and then the broker changes)** | K-2, K-3, K-4, S-7, S-10, S-11, S-12, S-14 |
 | M3.5 | UI: the frame slot and the cards S2 to S10, the reload of one mod's frames, in the Mods window of M1.6b: the third-party mods, the review dialog, Remove of a mod; the toasts T1 to T12 and the grouped toast | Mila | M3.4, M3.2, 0.7 **(order: a frame loads from the scheme of M3.2)** | S-5, S-6, S-8, S-9, note M3 steps 2 to 13 |
@@ -133,16 +138,60 @@ Starts only when probe P7 (0.7) passes. Without a pass, M4 does not ship rights 
 | M4.4 | Review (lens: security) | Hugo | M4.1 to M4.3, M4.6 | — |
 | M4.5 | Acceptance, note M4 steps 1 to 4 | Zoe | M4.4 | — |
 
-## 8. Slot: the work model (T-31, T-32)
+## 8. The work model: V1-W1 (Part A + Part C) and V1-W2 (Part B)
 
-Not planned yet. The gate of T-31 and T-32 is not passed: the operator changed 5 decisions on 2026-11-24 (G0, G1, G2, G4, L), and the documents are reworked. After that gate passes, this section gets the steps of Part A (the paste during a turn and the prompt gate, after probe P8; the hook path as an extra and the OpenCode `promptAsync`, after probe P5, T-35), Part B (projects in a floor: a team, a worktree and a branch for each project, the task worktree choice, the migration) and Part C (the Floor Manager after probe P6b, the question queue, the CLI and model display, the Efficiency Officer).
+Spec: `docs/spec-projects-delivery.md` ("the W spec", branch of T-31 at `dbed50c`). Screens: `docs/design/operator-dialog-projects.md` ("the W note", branch of T-32 at `2fd5496`). Gate: `.swarm/reports/T-53.md` (PASS WITH CHANGES; the repairs are in the W spec). The two files merge after the operator decides G7 to G12. Until then the steps use the defaults of the W spec, and each step that depends on one says its G number. If the operator changes a G, the tech lead changes the steps that name it.
 
-The order is in section 1a. Technical points (tech lead; fact 1 of Hermione, T-43, is confirmed):
-- **The migration does not grow with M1 to M4.** Each new state file of M1 to M4 is outside `.swarm/`: the changed copies of layouts (`<STATE>/layouts/`), the approval record (`<STATE>/mods.json`) and the mod storage (`<STATE>/mod-data/`) are in the state folder of the app, and the layouts, themes and mods in the user folder (`docs/ipc-mods.md` section 1). So the migration of Part B moves only the files of V0, in each order.
-- **Part B changes the keys that M1 to M3 build on.** The live session key becomes (floor, project, slug), and the UI store is keyed by floor and project. M1.4 splits the panels on the store of today, and M3.4 builds the facade of the store for the SDK. If Part B comes after them, both are changed again. If Part B comes first, they are built one time.
-- **The SDK freezes at M3.** Projects add `tower.projects` and a `project` field to `Session` (an addition, allowed in `api: 1`). Part B before M3 gives the SDK its project fields before it freezes; after M3 it is still possible, as an addition.
-- **Part A is independent of M1 to M4.** It changes the delivery code of the core and the hook program, not the UI layout. It can run beside any milestone, after probe P8.
-- So Part B before V1-M1 (section 1a, step 3) builds M1.4 and M3.4 one time. If M1 starts before Part B (section 1a, step 4), M1.4 is changed again by Part B: the UI store gets the project key, and the app bar gets the project tabs.
+Order (section 1a): V1-W1, then V1-W2, then V1-M1. The pm checks that no task worktree is open before W2.2 (the migration).
+
+The V0 fixes that W1 builds on (not merged on `main` at the time of writing): T-28 (no limit refuses a message, one notice), the fix of T-26 item 3 (a CLI change starts a fresh session), T-30 (the false "draft"). A step that names them does only what the fix did not do.
+
+### 8.1 V1-W1: Part A (a message goes in at once) and Part C (the Floor Manager, the questions, the CLI and model, the Efficiency Officer)
+
+Acceptance: W spec A.7 "Acceptance" steps 1 to 4; W note 1.6 steps 1 to 12 (the question dialog), and the acceptance tests of W note sections 2 (the CLI and the model), 3 (the Floor Manager) and 4 (the Efficiency Officer). Proofs: G-1 to G-8, D-3, D-4, D-7, M-1 to M-5, R-3, R-4, R-6, R-7, R-8, Q-1 to Q-3, C-1, C-2, E-1.
+
+| Step | Work | Owner | Depends on | Proof |
+|---|---|---|---|---|
+| W1.1 | IPC: the commands and events of W1 (the question queue: list, answer, close, "Talk about it"; the notice `loop_suspected`; `cli`, `model`, `effort`, `reported_model` in the session view and `org_chart`; the CLI choice of the Floor Manager; the state "a message is in the input box") in `docs/ipc-*.md`, `src-tauri`, `types.ts`, the mock | Tomas | the W spec on `main` | the IPC test of `src-tauri/tests/ipc.rs` |
+| W1.2 | Runtime: the paste in `working` for a CLI that passed P8 (G7); the prompt gate (the hook asks a reply on `PermissionRequest` and on `PreToolUse` of a question tool; `question` under the session mutex; `SETTLE`); the mark `gate_pending` outside the mutex; the paste in parts of 4 KB with the final `\r` alone and last; a stopped paste leaves a draft; the hook program waits up to 20 s while the connection lives; no paste with a draft (G8); the first-turn guard at the first `working` | Priya (`session.rs`, `status.rs`, `hookrx.rs`, `crates/hook/`) | 0.9, W1.3, T-30 | G-1, G-2, G-3, G-4, G-6, G-8 |
+| W1.3 | Test tools: a `fake-cli` mode that stops reading its input in the middle of a paste and sends `PermissionRequest`, and a mode that waits for the reply before it "draws" the dialog | Oskar (`crates/fakecli/`) | — | used by G-8 |
+| W1.4 | Adapters: for each CLI, which hook events ask a reply (`PermissionRequest`, the question tools; `PostToolUse` for Claude only, D-7); the `model` field of the payloads (Claude `SessionStart`, Codex each event) to `reported_model`; OpenCode `promptAsync` if 0.12 passes | Dario (`crates/core/src/adapter/`) | 0.9, 0.12 for OpenCode | D-7, C-2 (the `reported_model` part) |
+| W1.5 | Bus and store: the hook path for Claude with a draft (the 8,000-character cut, marked delivered after the write: D-3, D-4, G-5; G8); no limit holds or refuses a message, a loop gives one notice and one check task, `START_LIMIT` stores the message, the task message limit is a signal, `employee_remove` with waiting messages is refused (G9; the part that T-28 did not do); `sessions.cli`, `model`, `effort` at each start, and a resume only with the same CLI (the part that the fix of T-26 item 3 did not do) | Lena (`bus.rs`, `store.rs`) | W1.1, W1.2, W1.4 (the Claude hook path needs the reply of W1.2 and the per-CLI set-up of W1.4), T-28 and T-29 merged (each adds a store migration 4 to 5; W1.5 takes the next number) | D-3, D-4, G-5, M-1 to M-5, C-1, C-2 |
+| W1.6 | Bus and store: the question queue in the store (`ask_operator` with `subject`, `context`, `choices`, `allow_text`, `task`; 3 open for each employee; the table `operator_questions`; `withdraw_question`; the answer and the close as operator messages) | Lena (`bus.rs`, `store.rs`) | W1.1 | Q-2, Q-3 |
+| W1.6b | Attention: the queue of `attention.rs` reads and writes the store of W1.6 (no in-memory request any more), the announcement events, a CLI permission prompt as an item of the queue; "Talk about it" by the paste of W1.2 | Priya (`app/attention.rs`, `session.rs`) | W1.2, W1.6 | Q-1 |
+| W1.7 | Tools and triggers: the MCP scope "floor" and the floor tools of the Floor Manager (`floor_get`, `floor_configure`, `project_list`, `employee_*`, the look tools); a policy raise is a proposal; the Efficiency Officer triggers with the daily limit and the `[efficiency]` settings; the Efficiency Officer in the team that the setup agent makes | Tomas (cross-area: `mcp.rs`, `tools.rs`, `bus.rs`; decision of Maya, T-59) | W1.1 (it runs beside W1.5 and W1.6) | R-3, R-4, R-6, E-1 |
+| W1.8 | The start of the Floor Manager: the `bwrap` view (`tmpfs` over each known floor, the app config folder, the user folder and the CLI folders; writable only the start folder and a private CLI home; the login file read-only), Claude `--tools=""` and `--strict-mcp-config`, the CLI choice in `programs.toml` | Dario (`adapter/`, `programs.rs`) | 0.10, W1.7 | R-7, R-8 |
+| W1.9 | UI: the question dialog and its announcement in the app bar, "Talk about it", the loop toast, the tab states "Waits: you have unsent text here." and "a message is in the input box; it was not sent" (W note 1) | Mila | W1.1 | W note 1.6 steps 1 to 12 |
+| W1.10 | UI: the CLI and the model of each employee and session (W note 2), the entry and the CLI picker of the Floor Manager with its lines (W note 3), the staff card of the Efficiency Officer (W note 4) | Mila | W1.1 | the acceptance tests of W note 2, 3, 4 |
+| W1.11 | Texts: the role texts of the Floor Manager and the Efficiency Officer (from `.swarm/reports/T-27.md`), the tool descriptions of `ask_operator` and `withdraw_question`, the instruction line about a message during a turn (W spec A.4) | Elise | — | — |
+| W1.12 | Review (lens: security: the prompt gate, the Floor Manager view) | Hugo | W1.1 to W1.11, W1.6b | — |
+| W1.13 | Acceptance | Zoe | W1.12 | — |
+
+Probe P8 (0.9) gates W1.2 for each CLI separately: a CLI that fails P8 keeps the delivery at the end of the turn (G3), and W1.2 turns the paste in `working` off for it (G-6). G-7 (P8 as a test after each CLI update) and R-8 (P6b as a test) are app tests that Dario keeps with the probes.
+
+### 8.2 V1-W2: Part B (projects in a floor)
+
+Acceptance: W spec B.11 steps 1 to 9; W note 5.6 steps 1 to 12. Proofs: J-1 to J-16.
+
+| Step | Work | Owner | Depends on | Proof |
+|---|---|---|---|---|
+| W2.1 | IPC: the project commands (`projects_list`, `project_create(name, import_from)`, archive, restore, `project_merge`, `project_update`, the active project), the error of `floor_open` with the list of uncommitted changes and the flag `migrate_with_changes`, the project in each view and event; the mock with two projects | Tomas | W1 merged, the W spec on `main` | the IPC test |
+| W2.2 | Store: the data model `.swarm/projects/<slug>/` (`project.toml`, `employees/`, `reports/`, `state/project.db`); the migration with the check before step 0, the WAL steps, the "done" mark last, the run only in `floor_handle`; a project with no state gets a new database; "Import the team"; the setup agent writes into the project | Lena (`store.rs`, `model.rs`) | W2.1, W2.6 | J-1, J-2, J-8, J-9, J-16 |
+| W2.3 | Git: the branch and the worktree of each project; the tool `commit` (it refuses `.swarm/` and uses the review file filter, G12); `project_merge` with step (c2) and `project_update` (G11); the task modes `project` and `own` (G10); archive | Lena (`tasks.rs`, `merge.rs`, `gitwork.rs`) | W2.2 | J-6, J-7, J-10, J-12, J-13, J-14 |
+| W2.4 | The project key: the registry of live sessions keyed by (floor, project, slug), the token identity with the project, each MCP tool scoped to the project of the caller (W spec B.9) | Tomas (cross-area: `app/mod.rs`, `bus.rs`, `mcp.rs`) | W2.2 | J-3, J-4 |
+| W2.5 | Adapters: the start folder in the project worktree, the trust flags that P9 needs, no `git` allow rule for any CLI, no resume across projects, the role instructions (the worktree, `commit`, the reports folder of the project) | Dario (`adapter/`), the instruction text with Lena (`bus.rs`) | 0.11, W2.3 | J-5, J-15 |
+| W2.6 | Test tools: the migration fixture (a copy of a real `.swarm/` with 3 tasks and reports, an open task worktree, a committed task only in `floor.db-wal`, tracked employee files, an uncommitted tracked change) | Oskar (`crates/core/tests/fixtures/`) | — | used by J-1, J-2, J-16 |
+| W2.7 | UI: the project tabs, the dialog "New project" (the team choice, the branch line, the line for a floor with no git), the dialog of the uncommitted changes at the move, the tab menu (Merge, Update, Archive), the store keyed by floor and project (the accessor of rule R1, section 1a) | Mila | W2.1 | W note 5.6 steps 1 to 12 |
+| W2.8 | Texts of W note 5 (the move toast, the dialogs, the refusals of `commit` and the merges) | Elise | — | — |
+| W2.9 | Test scripts: the `ui/e2e/` script of the mock e2e proof J-11 | Oskar | W2.7 | J-11 |
+| W2.10 | Review (lens: data: the migration, the `.swarm/` rule) | Hugo | W2.1 to W2.9 | — |
+| W2.11 | Acceptance, on a copy of a real floor before this floor | Zoe | W2.10 | — |
+
+Technical points (tech lead; they stay true in this order):
+- **The migration does not grow with M1 to M4.** Each new state file of M1 to M4 is outside `.swarm/` (`docs/ipc-mods.md` section 1). So the migration of W2 moves only the files of V0, in each order.
+- **W2 before M1 builds M1.4 and M3.4 one time.** If M1 starts before W2 (section 1a, step 4), rules R1 and R2 of section 1a keep the second change of M1.4 to one store accessor and one place in the app bar.
+- **The SDK freezes at M3.** W2 adds `tower.projects` and a `project` field (an addition, allowed in `api: 1`). Section 1a step 5 keeps M3 after the work model.
+- **W1 is independent of M1 to M4.** It changes the delivery, the hook program, the bus and the store, not the layout.
 
 V0 defect fixes that run now and are not part of this plan: T-26 (T-28, T-29, T-30, T-38) and T-34.
 
