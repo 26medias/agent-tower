@@ -208,6 +208,7 @@ A click opens its tab. If it has no live session, the click starts it, or resume
 - The lines under each CLI are the lines of T-31 C.2 (the table at lines 366-371), 12 px `--dim`.
 - When the file system view of the app does not work on this machine (`bwrap` fails or is missing), the line of Codex and OpenCode is "<CLI>: can read and change the files of this computer, the project too." in `--st-question`, and the radio button stays active (T-31: the operator can still choose it).
 - A CLI that is not installed (the programs check of Settings, `ui/src/lib/components/ProgramsPanel.svelte`) is disabled, with the line "Not installed."
+- When the file system view works on this machine, one more line under the 3 choices, 12 px `--dim`: "It cannot change the settings of <NAME> or the files of your other agents." It is true for each CLI only inside that view, and it rests on probe P6b of T-31 C.2: **true after P6b passes**. So the build shows it only after P6b passed, and never when `bwrap` fails; then the warning line above shows instead (Viktor, 2026-11-24).
 - The first selection is the floor default CLI when there is one, else Claude.
 - `Start` saves the choice and starts the session. `Cancel` closes the picker and starts nothing.
 - The menu of its tab (right-click) has `Change the CLI…`. It opens the same picker with the button `Save`. The new CLI applies at the next start. If the session is live, the picker adds the line "It applies at the next start." and the button `Save and restart`, with the "Sure?" step.
@@ -330,6 +331,8 @@ The menu of a tab (right-click). `F2` renames the focused tab.
 | `Update from <base branch>` | Runs `project_update` after the "Sure?" step. Disabled while a session of the project is `working` ("Wait until no agent of this project works."). A conflict: the toast lists the files, and says "An agent of this project can do the merge in its worktree." Not on a floor with no git. |
 | `Open the folder` | Opens the project worktree (or the floor folder with no git) in the file manager. |
 | `Archive` | The "Sure?" step. Disabled while a session of the project is live ("Stop the sessions of this project first."), with uncommitted files in its worktree ("Commit or remove the changes in its worktree first."), and for the last active project ("A floor needs one active project."). |
+
+The same refusal text for changes under `.swarm/` shows when the operator merges a task of the mode `own` on the task board (`task_merge`, T-31 B.8). The refusal of the agent tool `commit` is an answer to the agent, not a screen.
 
 ### 5.2 The dialog "New project"
 
