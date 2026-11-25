@@ -160,7 +160,7 @@ State rules. "Run" = the app serves its files and makes its frames.
 | `floor:read` | M3 | Read the open floor: its name and path, employees, sessions and their status, tasks, message previews, activity lines, questions and requests. Read the names and paths of the other known floors. | 1 "read" (see the note) |
 | `tasks:write` | M4 | Make a task, assign a task, change the status of a task. | 2 "change" (see the note) |
 | `sessions:control` | M4 | Start, resume and stop the session of an employee. It cannot send a message with the start. | 2 "change" |
-| `attention:write` | M4 | Close a question for the operator, with no answer. It cannot answer it. | 2 "change" |
+| `attention:write` | M4 | Mark a request for the operator as done. | 2 "change" |
 | `floor:control` | M4 | Open another known floor. | 2 "change" |
 | `net:<host>` | M4 | Use the network to `<host>` only. | 3 "high" |
 
@@ -211,13 +211,10 @@ interface Init {
     visible: boolean;
 }
 interface Floor       { path: string; name: string; description: string | null }
-interface Project     { slug: string; title: string; archived: boolean }   // spec 12.2
 interface FloorRef    { path: string; name: string | null; open: boolean }
 interface Employee    { slug: string; name: string; role: string; manager: string | null;
-                        cli: "claude" | "codex" | "opencode"; model: string | null; effort: string | null }
-interface Session     { id: string; slug: string; project: string; status: Status; canResume: boolean;
-                        cli: "claude" | "codex" | "opencode"; model: string | null;
-                        reportedModel: string | null }                      // spec 12.8
+                        cli: "claude" | "codex"; model: string | null }
+interface Session     { id: string; slug: string; status: Status; canResume: boolean }
 interface Task        { id: number; title: string; description: string; parent: number | null;
                         creator: string; assignee: string | null; status: TaskStatus;
                         report: string | null; branch: string | null;
@@ -226,14 +223,12 @@ interface Message     { at: number; from: string; fromName: string; to: string; 
                         kind: "message" | "task"; taskId: number | null; preview: string }
 interface ActivityEntry { id: number; at: number; kind: string; text: string; slug: string | null }
 interface Question    { sessionId: string; slug: string; label: string }
-interface OperatorQuestion { id: number; slug: string; name: string; role: string; subject: string;
-                        question: string; context: string | null; options: string[]; task: number | null;
-                        at: number }                                         // spec 12.7
+interface OperatorRequest { id: number; slug: string; name: string; role: string; text: string; at: number }
 interface TowerError  { code: "no_capability" | "unknown_method" | "bad_args" | "not_found"
                             | "failed" | "rate_limited"; message: string }
 ```
 
-Where the fields come from (VERIFIED at commit `d4058f8`): `Employee`, `SessionView`, `FloorView`, `OperatorRequest` at `ui/src/lib/types.ts:16-78`; the fields `project`, `cli`, `model`, `reportedModel` of `Session` and the type `OperatorQuestion` are new in spec 12; `TaskView` at `types.ts:252-268`; `MessageDeliveredPayload` at `types.ts:199-209`; `ActivityEntry` at `ui/src/lib/activity.ts:16`; `Question` at `ui/src/lib/store.svelte.ts:87-94`. The SDK types are their own shapes. A change of an internal view does not change them.
+Where the fields come from (VERIFIED): `Employee`, `SessionView`, `FloorView`, `OperatorRequest` at `ui/src/lib/types.ts:16-78`; `TaskView` at `types.ts:252-268`; `MessageDeliveredPayload` at `types.ts:199-209`; `ActivityEntry` at `ui/src/lib/activity.ts:16`; `Question` at `ui/src/lib/store.svelte.ts:87-94`. The SDK types are their own shapes. A change of an internal view does not change them.
 
 Left out on purpose: `Employee.policy`, `Employee.roleText`, `Employee.effort`, `SessionView.draft`, `SessionView.messageWaiting`, the worktree fields of a task, the logo fields. `Message.preview` is the 80 characters that the event has (`types.ts:209`); the full text of a message is not in the SDK.
 
@@ -247,9 +242,6 @@ tower.ready(): Promise<Init>                                                   /
 tower.floors.current(): Promise<Floor | null>
 tower.floors.list(): Promise<FloorRef[]>
 tower.floors.onChange(cb: (floor: Floor | null) => void): Unsubscribe
-tower.projects.current(): Promise<Project | null>               // the project tab that is open
-tower.projects.list(): Promise<Project[]>
-tower.projects.onChange(cb: (project: Project | null) => void): Unsubscribe
 tower.employees.list(): Promise<Employee[]>
 tower.employees.get(slug: string): Promise<Employee | null>
 tower.employees.onChange(cb: (employees: Employee[]) => void): Unsubscribe
@@ -265,7 +257,7 @@ tower.messages.onDelivered(cb: (message: Message) => void): Unsubscribe
 tower.activity.list(): Promise<ActivityEntry[]>                  // at most 30 lines, newest first
 tower.activity.onEntry(cb: (entry: ActivityEntry) => void): Unsubscribe
 tower.attention.questions(): Promise<Question[]>                 // the open floor only
-tower.attention.operatorQuestions(): Promise<OperatorQuestion[]>  // the open questions of the open project
+tower.attention.requests(): Promise<OperatorRequest[]>           // the open floor only
 tower.attention.onChange(cb: () => void): Unsubscribe
 
 // default, no capability                                                      // M3
@@ -290,7 +282,7 @@ tower.sessions.start(slug: string): Promise<Session>
 tower.sessions.resume(slug: string): Promise<Session>
 tower.sessions.stop(id: string): Promise<void>
 // cap attention:write                                                         // M4
-tower.attention.closeQuestion(id: number): Promise<void>     // closes an operator question with no answer; a mod never answers for the operator
+tower.attention.clearRequest(id: number): Promise<void>
 // cap floor:control                                                           // M4
 tower.floors.open(path: string): Promise<Floor>                  // a path of tower.floors.list() only
 ```
@@ -311,13 +303,12 @@ The broker has one closed table. A method that is not in the table gets `unknown
 | Method | Capability | Source in the host |
 |---|---|---|
 | `floors.current`, `floors.list` | `floor:read` | the store (`floorView`, `floors`) |
-| `projects.current`, `projects.list` | `floor:read` | the store (the projects of the open floor) |
 | `employees.list`, `employees.get` | `floor:read` | the store (`floorView.employees`) |
 | `sessions.list`, `sessions.get`, `sessions.active` | `floor:read` | the store (`sessionState`) |
 | `tasks.list`, `tasks.get` | `floor:read` | the store (`tasksByPath`); command `task_get` when the task is not loaded |
 | `messages.recent` | `floor:read` | a ring that the broker fills from `message-delivered` |
 | `activity.list` | `floor:read` | the store (`activity`) |
-| `attention.questions`, `attention.operatorQuestions` | `floor:read` | the store, filtered to the open project |
+| `attention.questions`, `attention.requests` | `floor:read` | the store, filtered to the open floor |
 | `ui.toast`, `ui.setTitle`, `ui.setBadge`, `ui.focusSession` | default | the host UI |
 | `theme.tokens` | default | the theme engine |
 | `storage.get`, `storage.set`, `storage.remove`, `storage.keys` | default | commands `mod_storage_*` (section 9) |
@@ -327,7 +318,7 @@ The broker has one closed table. A method that is not in the table gets `unknown
 | `sessions.start` | `sessions:control` | command `session_start` with `firstMessage: null` |
 | `sessions.resume` | `sessions:control` | command `session_resume` with `message: null` |
 | `sessions.stop` | `sessions:control` | command `session_stop` |
-| `attention.closeQuestion` | `attention:write` | command `operator_question_close` (spec 12.7) |
+| `attention.clearRequest` | `attention:write` | command `operator_request_clear` |
 | `floors.open` | `floor:control` | command `floor_open`, after a check that the path is in `floor_list` |
 
 Topics for a subscription:
@@ -335,7 +326,6 @@ Topics for a subscription:
 | Topic | Capability | Core event that feeds it (`src-tauri/src/lib.rs:33-93`) |
 |---|---|---|
 | `floors.changed`, `employees.changed` | `floor:read` | `floor-changed` |
-| `projects.changed` | `floor:read` | the project tabs of the open floor (new event, spec 12.2) |
 | `sessions.changed` | `floor:read` | `session-changed`, `employee-started` |
 | `tasks.changed` | `floor:read` | `tasks-changed` |
 | `messages.delivered` | `floor:read` | `message-delivered` |
@@ -343,7 +333,7 @@ Topics for a subscription:
 | `attention.changed` | `floor:read` | `session-changed`, `operator-request`, `floor-changed` |
 | `theme.changed`, `ui.visibility` | default | the host UI |
 
-Each event of the open floor and the open project only. An event of another floor or another project never goes to a mod. The data of a mod is the data of the project tab that is open.
+Each event of the open floor only. An event of another floor never goes to a mod.
 
 FROZEN at M3: the member names, the type fields and the topic names marked M3. FROZEN at M4: those marked M4.
 
