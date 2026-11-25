@@ -9,7 +9,7 @@ Labels: VERIFIED = read in the code (branch `main`, commit `694a414`). PROBED = 
 
 Each decision is **DECISION (default, operator can change at the gate)**, unless the text says that it is a decision of the operator.
 
-What goes through the gate (the full Anvil): Part A (delivery during a turn) and Part B (projects). Part C holds decisions for the light path; the build does not wait for the gate for them.
+What goes through the gate (the full Anvil): Part A (delivery during a turn) and Part B (projects). Part C is on the light path: no gate of the full Anvil. No build of Part A, B or C starts until the operator says so (the operator: "specs only"). The only build now is the V0 defect fix of task T-28; A.6 says which of its rules it builds now.
 
 ---
 
@@ -31,10 +31,10 @@ The operator's text proposes to write the message into the terminal at once, and
 
 1. A permission dialog can open between the status read and the write. Claude sends `PermissionRequest` 40 ms after `PreToolUse` (spec 4.3, PROBED). A paste with Enter into a permission dialog approves the action (spec 4.5 and risk 8, PROBED in Claude and Codex: the command ran). The app cannot close this race, because it sees the dialog only after the hook event arrives.
 2. The operator can have unsent text in the input box. The text and the message become one prompt (spec 4.5 rule 4, PROBED).
-3. For Claude the write gains nothing. Claude queues text that is typed during a turn, and runs it after the `Stop` (spec 4.3, "Claude queued turn", PROBED). The docs say: "a message you queue with `Enter` doesn't interrupt the turn" (code.claude.com/docs/en/hooks).
+3. Claude can take text that is typed during a turn into the SAME turn. PROBED in T-21 (Claude Code 2.1.330, a real PTY): a second prompt typed during a turn got the answer "Done. Noted: the sky is blue." in one turn, with one `Stop` (`.swarm/reports/T-21.md` section 2.2; `docs/spec.md:180`). In other cases Claude queues the text to a second turn after the `Stop` (spec 4.3, "Claude queued turn", PROBED). So the operator's idea DOES reach the running turn of Claude. A1 refuses it only because of items 1 and 2.
 4. Codex steers text that is typed during a turn into that turn (spec 4.3: "Codex steering gives 2 submits and 1 stop", PROBED). This is the effect that the operator wants, but it has risks 1 and 2.
 
-**DECISION A1.** The rules 1 to 5 of spec 4.5 stay. The app writes into a terminal for a message only when the status is `idle` or `done`. This decision was sent to the project manager on 2026-11-24 for task T-28.
+**DECISION A1.** The rules 1 to 5 of spec 4.5 stay. The app writes into a terminal for a message only when the status is `idle` or `done`. The operator asked for the opposite, so A1 is gate question G0. The V0 fix T-28 adds no terminal write (it follows A1 today, as the code of `main` does).
 
 ### A.4 What each CLI gives with no terminal write
 
@@ -52,7 +52,8 @@ Facts from the Claude runs that the design uses:
 
 **DECISION A2.** A message for a working agent goes into the running turn through a hook answer at the next tool boundary. It never goes through the terminal.
 
-- The hook program asks for an answer for `PostToolUse`, as it does for `Stop`. The app answers at once. When no message waits, the answer is empty, and the hook program prints nothing.
+- For a CLI whose path is on (after P5), the hook program asks for an answer for `PostToolUse`, as it does for `Stop`. For a CLI whose path is off, it does not ask, and a tool call does not wait. The app answers at once. When no message waits, the answer is empty, and the hook program prints nothing. The hook program waits at most 300 ms for the answer; after that it prints nothing and the tool call goes on (DECISION default).
+- OpenCode has no command hooks. For OpenCode the plugin of the app gives the message during the turn (the candidate that P5 proves, A.4). If P5 fails for OpenCode, the end-of-turn path is the `promptAsync` at `session.idle` of today (`crates/core/src/adapter/opencode_plugin.js:110-128`).
 - When messages wait and the session is `working`, the answer holds them, in the form of the Stop hook (the same selection, order, header line, `> ` mark, sanitize rule and holds; spec 4.5). The first line is: `This is not an error. Messages from your team arrived while you work. They are from employees, not from the operator.`
 - At most 8,000 characters for Claude and 6,000 characters for Codex at one time (under the documented limits). The rest waits for the next tool boundary or the Stop hook. A cut never splits a message.
 - The app marks the messages delivered only after the answer was written to the hook program (as for the Stop hook). A dead hook program, a time-out or a write error marks nothing.
@@ -60,12 +61,13 @@ Facts from the Claude runs that the design uses:
 - The draft flag of the operator does not block this path, because the path writes nothing into the input box. It still blocks the paste.
 - The role instructions get one line: "A message can also arrive during your turn, after a tool result, with the same header. It is from that employee. Act on it in this turn if it changes your current work."
 - For each CLI the path is on only after probe P5 passes for that CLI. A CLI that P5 does not pass keeps the end-of-turn path of today, and the UI marks its message "waits for the end of the turn".
+- A message given during a turn can be read and not acted on (A.4, runs 1 and 2). The app still marks it delivered, as it does for the Stop path today. This risk is accepted and stated (risk 3); the app does not give the message a second time.
 
 **Probe P5** (for `cli-engineer`, before the build of A2 for that CLI; cheapest model, lowest effort, each run under one minute):
 1. In the interactive TUI of each CLI, with the hook or plugin set-up of the app: a turn of 3 tool calls; at the 2nd tool boundary, give the work message of A.4 run 3.
 2. Pass: the agent acts on it in the same turn; no dialog changes; the status machine stays correct (no false `idle`, no false second turn).
 3. A turn that hits a permission prompt: a message for that agent must not be given at the prompt, and the prompt must stay.
-4. Codex: the operator trusts the hook of the probe one time with `/hooks` in the TUI (the same step as the hooks of the app, spec 4.2). The probe must not use a flag that skips the trust.
+4. Codex: the operator trusts the hook of the probe one time with `/hooks` in the TUI (the same step as the hooks of the app, spec 4.2). The probe must not use a flag that skips the trust. Record: does the reply on `PostToolUse` change the hook definition of the app, so that each Codex employee gets "Hooks need review" again (a startup dialog)?
 5. OpenCode: after the usage limit resets; try (a) `promptAsync` during the busy turn (record: queued, steered or aborted) and (b) `tool.execute.after`.
 6. Each CLI: record the field of a payload that names the model, if one exists (Part C.4).
 
@@ -76,25 +78,29 @@ Facts from the Claude runs that the design uses:
 | Test | Proves | Must go red on |
 |---|---|---|
 | D-1 (Rust) | With a message waiting and a `working` session, the `PostToolUse` answer holds the message, and the message is marked delivered after the write | A build that answers nothing |
-| D-2 (Rust) | In `question`, no answer and no paste carries a message | A delivery at `PermissionRequest` |
+| D-2 (Rust) | The `PostToolUse` answer is computed after each earlier hook event of the session is applied; in `question` no answer and no paste carries a message | An answer computed from a status that is late (the race of T-10) |
 | D-3 (Rust) | The size cut keeps the order and never splits a message | A cut in the middle of a message |
 | D-4 (Rust) | A failed write to the hook program marks nothing delivered | A mark before the write |
 | D-5 (Rust) | The draft flag blocks the paste, and does not block the hook answer | A hook path that checks the draft flag; a paste that ignores it |
-| D-6 (app, real CLI, cheapest model) | P5 as a test that the operator runs after each CLI update (spec risk 2) | — |
+| D-6 (app, real CLI, cheapest model) | P5 as a test that the operator runs after each CLI update (spec risk 2) | — (a hand test) |
+| D-7 (Rust) | For a CLI whose path is off, the hook program asks no reply on `PostToolUse` and no message goes during a turn; a reply that comes after 300 ms is ignored | A2 on for each CLI; a hook program with no time-out |
 
 ### A.6 The message limit (T-25, "the app blocks & deletes messages")
 
 **Today (VERIFIED).** At the 9th plain message of a pair in 5 minutes, `send` is refused before the message is stored (`bus.rs:1261-1265`, `:1286-1291`; `EXCHANGE_LIMIT` 8 and `EXCHANGE_WINDOW` 5 minutes at `bus.rs:94-98`). At 30 messages from one employee to one other in one hour, `send` is refused too (`LOOP_LIMIT`, `bus.rs:86`, `:1280-1285`). The text of a refused message exists only in the tool answer. An agent that ends its turn loses it.
 
-**DECISION A3.** A limit never refuses a message. It holds it.
-- Each `send` stores the message. A message over a limit gets the state `held`, with the name of the limit (new column of `messages`).
-- `EXCHANGE_LIMIT` holds a message until the window of the pair has room. Then the app delivers the held messages of the pair in order, by the normal paths. A fast exchange slows down; it does not stop.
-- `LOOP_LIMIT` is the sign of a loop. Its held messages wait for the operator. The app sends one `notice` for each pair and hour. The UI shows the held count with "Release" and "Drop". "Drop" marks the messages dropped; the text stays in the database.
-- The tool answer is not an error: `Stored. The app holds it: you and <Name> exchanged <n> messages in <m> minutes. It goes out when <the window has room | the operator releases it>. Do not send it again.`
-- Task assignment and task status messages are not held by these two limits. The messages of the operator are never counted (as today).
-- The project manager has this rule (sent on 2026-11-24, for T-28).
+**DECISION A3.** A limit never refuses a message. The message is stored, and it is "limited": it waits. (The word "held" has another meaning in the code: the first message of a starting session, `crates/core/src/app/bus.rs:33-42`, `struct Held` at `:251`.)
 
-**Tests.** M-1: the 9th message of a pair is stored `held`, and the tool answer is not an error; red on the refusal of today. M-2: a held message goes out after the window passes, before a newer message of the pair; red on a release out of order. M-3: a `LOOP_LIMIT` hold is not released by time; red on an auto-release. M-4: one notice for each pair and hour; red on one notice for each message.
+Two steps, agreed with the project manager (2026-11-24):
+- **V0, now (task T-28, the defect fix, T-25 item 2).** Each limited message gets a send time (`messages.send_at`, schema 4 -> 5 of T-28). Both limits release by time: a sweep of the app (`release_held` of T-28) gives out each message whose time came, by the normal paths, also after a restart. The operator sees the "msg" mark and one notice for each pair and window. Nothing is lost.
+- **V1-M0a.** One column more, `messages.limited_by` (NULL, `exchange`, `loop`).
+    - `EXCHANGE_LIMIT` (8 in 5 minutes, both directions) keeps the release by time. A fast exchange slows down; it does not stop.
+    - `LOOP_LIMIT` (30 in one hour, one direction) is the sign of a loop. Its messages get `limited_by = loop` and no send time: they wait for the operator. The UI shows the count with "Release" and "Drop". "Release" clears `limited_by`; the sweep then gives the messages. "Drop" marks them dropped; the text stays in the database. Reason: a release by time keeps a loop going, only slower.
+- The tool answer is not an error: `Stored. The app limits it: you and <Name> exchanged <n> messages in <m> minutes. It goes out when <the window has room | the operator releases it>. Do not send it again.`
+- Task assignment and task status messages are never limited (a limited assignment is the "unassigned tasks" of T-25 item 2). The messages of the operator are never counted (as today).
+- `employee_remove` of an employee with waiting or limited messages is refused, and the answer lists them. A limited message of an archived project waits; an archive needs no live session (B.4), so the message goes out at the next start in that project.
+
+**Tests.** M-1: the 9th message of a pair is stored limited, and the tool answer is not an error; red on the refusal of today. M-2: a limited message of a quiet pair (no newer message) goes out after the window passes; red on a build whose only release trigger is the next `send`. M-5: a restart with a limited message: it goes out after the window; red on a release state in memory only. M-6: a task assignment over the limit is never limited; red on a limited assignment. M-7: `employee_remove` with waiting or limited messages is refused and lists them; red on a removal that leaves them. M-3: a `LOOP_LIMIT` hold is not released by time; red on an auto-release. M-4: one notice for each pair and hour; red on one notice for each message.
 
 ---
 
@@ -172,17 +178,24 @@ Facts from the Claude runs that the design uses:
 
 ### B.8 Migration of an existing floor
 
-It runs when the app opens a floor that has `.swarm/state/floor.db` and no `.swarm/projects/`. The app is single-instance (`src-tauri/src/lib.rs:172`), and no session of the floor runs at that time.
+It runs only at the FIRST open of a floor in an app run: in `floor_handle`, before `repair_orphans` (`crates/core/src/app/mod.rs:1040-1054`). The app is single-instance (`src-tauri/src/lib.rs:172`), so no session of the floor runs at that time. Each other open of the store (`reload`, `mod.rs:648-652`, after a change of `floor.toml`; `floor_open`, `mod.rs:794-810`) does not migrate: there a floor with `.swarm/state/floor.db` and no `.swarm/projects/` is an error.
 
-1. Copy `.swarm/state/floor.db` to `.swarm/state/floor.db.before-projects` (a backup; the app never deletes it).
+The database is SQLite in WAL mode (`crates/core/src/store.rs:415`). A committed transaction can still be in `floor.db-wal`.
+
+0. Open `.swarm/state/floor.db`, run `PRAGMA wal_checkpoint(TRUNCATE)`, and close it. Then `floor.db-wal` is empty.
+1. Make the backup with `VACUUM INTO '.swarm/state/floor.db.before-projects'` (one file with each committed transaction; the app never deletes it).
 2. Make `.swarm/projects/main/project.toml` with the name of the floor.
-3. Move `.swarm/state/floor.db` to `.swarm/projects/main/state/project.db`, and `.swarm/state/logs/` to `.swarm/projects/main/state/logs/`.
+3. Move `.swarm/state/floor.db` to `.swarm/projects/main/state/project.db` (and `floor.db-wal`, `floor.db-shm` if they still exist), and `.swarm/state/logs/` to `.swarm/projects/main/state/logs/`.
 4. Move each file of `.swarm/reports/` to `.swarm/projects/main/reports/`. In the database, in one transaction, change each `tasks.report` that starts with `.swarm/reports/` to the new folder.
 5. Do not move a worktree. Each task keeps its `worktree` and `branch` values (for example `.swarm/worktrees/T-12` and `task/T-12-...`). So git and the merge work as before. New tasks use the new form.
 6. Add the new lines to `.swarm/.gitignore`.
 7. Write the new version number in `floor.toml` LAST. It is the mark that the migration is complete.
 
-Each step checks first if it is done. So a migration that stopped (a crash, a full disk) continues at the next open. A `floor.toml` with the new version and no `projects/` folder is an error, and the error text names the backup file. The migration is one way: the app does not write the old layout again.
+Each step checks first if it is done. So a migration that stopped (a crash, a full disk) continues at the next open. A `floor.toml` with the new version and no `projects/` folder is an error, and the error text names the backup file. A project folder with no `state/project.db` (a clone or a second machine: `project.toml` is shareable, `state/` is not) gets a new empty database.
+
+The work that runs at the migration:
+- The migration does not rewrite the employee files. Their role texts can name `.swarm/reports/`. The Floor Manager or the operator updates them.
+- An agent that resumes has old task messages in its context with `.swarm/reports/T-<n>.md`. So, for the project `main`, `task_update(report=".swarm/reports/<file>")` is accepted when the file is now in `.swarm/projects/main/reports/`, and the app stores the new path. Any other refused report path gets a text that names the reports folder of the project. The migration is one way: the app does not write the old layout again.
 
 ### B.9 Acceptance (a person)
 
@@ -198,19 +211,20 @@ Each step checks first if it is done. So a migration that stopped (a crash, a fu
 
 | Test | Proves | Must go red on |
 |---|---|---|
-| J-1 (Rust) | The migration on a copy of a real `.swarm/` (fixture: 3 tasks with reports, one with a worktree): the files are at the new paths; each `tasks.report` points to a file that exists; the worktree path of the task is the same; the backup exists | A migration that moves the worktree folder, or that does not rewrite `tasks.report` |
+| J-1 (Rust) | The migration on a copy of a real `.swarm/` (fixture: 3 tasks with reports, one with a worktree, and one committed task that is only in `floor.db-wal`): the files are at the new paths; each `tasks.report` points to a file that exists; the worktree path of the task is the same; the task of the `-wal` file is in the new database and in the backup | A migration that moves the worktree folder, that does not rewrite `tasks.report`, or that moves `floor.db` alone |
+| J-8 (Rust) | A `reload` of a floor with the old layout gives an error and does not migrate; `task_update` with an old `.swarm/reports/` path of `main` stores the new path | A migration in `FloorStore::open`; a refusal of the old report path |
 | J-2 (Rust) | A migration that stops after each step N (1 to 6) and runs again gives the same result as one run | A migration that writes the version before the moves |
 | J-3 (Rust) | A token of project A cannot read or change a task of project B; `send` from A never reaches the session of the same employee in B | A tool that takes the project from an argument |
 | J-4 (Rust) | Two live sessions of one employee in two projects: each has its own token, status and messages | A registry keyed by (floor, slug) |
 | J-5 (Rust) | A start in a new project gives a CLI command with no resume flag, also when the employee has a stored CLI session in another project | A start that reuses the CLI session of another project |
-| J-6 (Rust) | Two merges of two projects at the same time: the second one waits for the git lock | Two merges with no lock |
-| J-7 (mock e2e) | Steps 1, 2, 4, 6 and 7 of B.9 on the mock page | — |
+| J-6 (Rust) | Two merges of two projects at the same time, with a test hook that holds the git lock: the second one waits | Two merges with no lock |
+| J-7 (mock e2e) | Steps 1, 2, 4, 6 and 7 of B.9 on the mock page | A new project that copies the tasks of `main` |
 
 ---
 
 ## Part C. Decisions for the light path
 
-These decisions do not wait for the gate. The build follows them. A gate finding can still change them.
+These decisions are on the light path: no gate of the full Anvil. No build of them starts until the operator says so. A gate finding can still change them.
 
 ### C.1 A task with no worktree (T-25 item 4)
 
@@ -229,7 +243,7 @@ These decisions do not wait for the gate. The build follows them. A gate finding
 - The reason for the column: the app must know at `review` and at `task_merge` that a branch is shared. The `worktree` value alone cannot tell a shared worktree from an own one.
 - A `none` task closes with `done` and no merge. This also removes the case of T-27 F4 (a task with a branch that only a merge can close) for review and research tasks.
 
-**Tests.** W-10: `prepare_worktree` with `parent` returns the worktree of the parent and makes none; red on a worktree for each task. W-11: the `review` of a `parent` task commits on the parent branch; red on a new branch. W-12: `task_merge` of a `parent` task is refused with the text; red on a merge of the shared branch at the first sub-task.
+**Tests.** W-13: a `none` task makes no worktree and goes to `done` with no merge; red on a `none` task that makes a worktree. W-10: `prepare_worktree` with `parent` returns the worktree of the parent and makes none; red on a worktree for each task. W-11: the `review` of a `parent` task commits on the parent branch; red on a new branch. W-12: `task_merge` of a `parent` task is refused with the text; red on a merge of the shared branch at the first sub-task.
 
 ### C.2 The Floor Manager: how "no project access" is enforced (T-25)
 
@@ -254,7 +268,7 @@ PROBED (Claude 2.1.331, `claude -p ... --model haiku --strict-mcp-config --tools
 - A change of an employee applies at the next start of its sessions. `employee_remove` of an employee with a live session is refused, and the answer names the projects where the session is live.
 - A raise of the permission policy of an employee (`read_only` to `edit_in_worktree`, or any policy to a policy with fewer prompts) needs the operator: the app stores the change as a proposal, and the operator accepts it in the UI. A lower policy applies with no question. Reason: spec D6, a mod or an agent must not open the permission policy. (Agreed with Ines, T-19.)
 
-**Tests.** R-3: the token of scope "floor" is refused by `task_*`, `send`, `inbox`, `org_chart`; red on a token that has a project. R-4: `employee_remove` with a live session is refused; red on a removal that leaves a live session. R-6: a policy raise by the Floor Manager is stored as a proposal and not applied; red on a direct apply. R-7 (app, real Claude, cheapest model): the probe of C.2 as a test; red on a start command with no `--tools=""`.
+**Tests.** R-3: the token of scope "floor" is refused by `task_*`, `send`, `inbox`, `org_chart`; red on a build that does not check the scope of a token. R-4: `employee_remove` with a live session is refused; red on a removal that leaves a live session. R-6: a policy raise by the Floor Manager is stored as a proposal and not applied; red on a direct apply. R-7 (app, real Claude, cheapest model): the probe of C.2 as a test; red on a start command with no `--tools=""`.
 
 ### C.3 The operator question queue (T-25)
 
@@ -265,9 +279,11 @@ PROBED (Claude 2.1.331, `claude -p ... --model haiku --strict-mcp-config --tools
 - An employee can have 3 open questions. A 4th is refused with a clear tool error. A call with the subject of an open question of the same employee updates that question.
 - The table `operator_questions` of the project database: `id`, `slug`, `subject`, `context`, `choices`, `allow_text`, `task_id`, `asked_at`, `state` (`open`, `discussing`, `answered`, `closed`, `withdrawn`), `answer`, `answered_at`. `closed` = the operator closed it with no answer. `withdrawn` = the agent closed it. A restart keeps them.
 - The tool `withdraw_question(id)`: the agent closes its own question.
-- An answer goes to the agent as an operator message: `Answer to your question "<subject>": <choice>. <text>`. "Close it" sends: `The operator closed your question "<subject>" with no answer.` Operator messages are never held (A.6).
+- An answer goes to the agent as an operator message: `Answer to your question "<subject>": <choice>. <text>`. "Close it" sends: `The operator closed your question "<subject>" with no answer.` Operator messages are never limited (A.6).
 - "Talk about it": when the agent is `idle` or `done` and the draft flag is off, the app writes `Let's talk about "<subject>". Explain it to me.` and Enter into the terminal, as operator input, with the paste rules of spec 4.5. In each other state, the text goes as an operator message by the normal paths (during a turn: A2, or the end of the turn). The app never writes into a terminal in `question`. The state becomes `discussing`.
-- A CLI permission prompt (status `question`) is an item of the same queue, with no answer field. The UI takes its last lines from the xterm buffer of the session (the core has only raw PTY bytes).
+- A CLI permission prompt (status `question`) is an item of the same queue, with no answer field: it only opens its terminal and never answers (gate question G6). The UI takes its last lines from the xterm buffer of the session (the core has only raw PTY bytes).
+
+**Tests.** Q-1: "Talk about it" writes into a terminal only in `idle` or `done` with the draft flag off, else it sends an operator message; red on a write in `working` or with a draft. Q-2: 3 open questions, a 4th refused; the open questions survive a restart of the core; red on questions in memory only (today, `attention.rs:21-34`). Q-3: an answer and a close are operator messages that no limit holds; red on a limited answer.
 
 ### C.4 The CLI and the model of each employee (T-25)
 
@@ -279,6 +295,8 @@ PROBED (Claude 2.1.331, `claude -p ... --model haiku --strict-mcp-config --tools
 - The model that a live session really runs (after `/model` in the CLI) is not available for Claude: its hook payloads have no `model` field (PROBED, A.4). Codex and OpenCode: NOT TRACED (P5 step 6).
 - A resume uses a stored CLI session only when its `cli` is the CLI of the employee now. This is the rule that task T-26 (item 3, the old session after a CLI change) needs.
 
+**Tests.** C-1: a resume after the employee file changed from `claude` to `codex` starts a fresh Codex session; red on a resume of the Claude session. C-2: a start writes `cli`, `model`, `effort` in `sessions`; red on a start that writes none.
+
 ### C.5 The Efficiency Officer (T-25)
 
 **DECISION C5** (from the efficiency check, `.swarm/reports/T-27.md`, section "The Efficiency Officer as a default employee"):
@@ -287,6 +305,8 @@ PROBED (Claude 2.1.331, `claude -p ... --model haiku --strict-mcp-config --tools
 - The app gives it a check task (an agent cannot see time pass while all sessions are stopped, T-27 F1) when: a task has had no event for `stuck_hours` hours of floor activity (default 4); a message waits more than `waiting_minutes` minutes (default 20) while its target is idle or has no session; a task starts its 3rd repair round. At most one check task for each cause and task, and at most 6 a day for each project.
 - The check with the CEO: one cheap check at each start or resume of the CEO session, and one at the end of each feature. No timer (T-27: a check that nobody needs costs tokens).
 - The numbers are settings of `floor.toml`, `[efficiency]`. A value of 0 turns that trigger off.
+
+**Tests.** E-1: each trigger makes one check task for each cause and task, and at most 6 a day for each project; red on a check task at each sweep.
 
 ---
 
@@ -307,14 +327,16 @@ These changes go into `docs/ipc-mods.md` when the mods spec and this spec have b
 ## 9. Risks
 
 1. **The migration moves the files of each floor, the floor of this team too** (B.8). The backup, the "done" mark written last, and the tests J-1 and J-2 are the controls.
-2. **A second wait in each tool call** (A.5). The `PostToolUse` hook waits for the app. A slow app slows each tool call of each agent. The app answers at once when no message waits, and the hook program has a time-out.
+2. **A second wait in each tool call** (A.5). The `PostToolUse` hook waits for the app, only for a CLI whose path is on. A slow app slows each tool call of that agent by 300 ms at most (the time-out of A.5). The app answers at once when no message waits.
 3. **A message that reads as an injection is refused** (A.4, runs 1 and 2). A team message that asks for an odd action can be ignored during a turn. The header line and the role line are the control. The Stop path has the same risk (spec 4.5, N14).
 4. **Two projects, one main checkout** (B.7). Merges wait for each other, and two projects can conflict on a file.
 
 ## 10. Questions for the gate
 
-- G1: one team for each floor (B1), or a copy for each project?
+- G0: you asked to send a message into the terminal at once. The app does not do this while an agent works, because a paste into a permission dialog approves the action (PROBED). The message goes in through the hook at the next tool call (A2). Accept?
+- G1: in a new project you see the same employees, with fresh sessions and no tasks. A change to an employee (role, CLI, model) applies in all projects. Or: each project gets its own copy of the employee files, and you edit each copy. Default: the same employees (B1).
 - G2: `none` tasks that edit the main checkout with no prompt? This spec says no (C.1): it would remove the review step of spec 4.8.
 - G3: if P5 fails for a CLI, that CLI keeps the end-of-turn delivery. Accepted? The other choice is the terminal write, with the risk of A.3.
 - G4: the Floor Manager on Claude only in V1.0 (C.2). Accepted?
 - G5: the trigger numbers of the Efficiency Officer (C.5).
+- G6: a CLI permission prompt is an item of the question queue that only opens its terminal and never answers (C.3). Default: yes.
