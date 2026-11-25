@@ -144,7 +144,7 @@ Facts from the Claude runs that the design uses:
 - A task ID is a counter for each project. `T-12` can exist in two projects. Outside the tab of its project, the UI shows the project name with the ID.
 - A task branch is `task/<project-slug>/T-<id>-<title-slug>`. The app never makes a branch with the bare name `task/<project-slug>`, so the two forms do not collide in git.
 - The `.gitignore` of `.swarm/` adds `projects/*/state/` and `projects/*/worktrees/`, and `projects/*/reports/` by default (as `reports/` today).
-- The app keeps the active project of each floor across a restart (in the settings of the app).
+- The app keeps the active project of each floor across a restart, in the config file of the app (`programs.toml` in `~/.config/dev.agenttower.app/`, the file of `crates/core/src/app/mod.rs:686`), with one key for each floor path, as the floor rules `[floor_permissions]` (spec 4.7).
 
 ### B.5 "New project" and a new floor
 
@@ -263,7 +263,7 @@ PROBED (Claude 2.1.331, `claude -p ... --model haiku --strict-mcp-config --tools
 **DECISION C3** (names agreed with Ines, T-19 section 15):
 - `ask_operator` keeps its name. New arguments: `subject` (1 to 80 characters, one line), `context` (0 to 2,000 characters: paragraphs and `code`), `choices` (0 to 6, each 1 to 80 characters), `allow_text` (true when there is no choice), `task` (optional). The old form with `text` only stays valid: `text` becomes the context, and its first 80 characters the subject.
 - An employee can have 3 open questions. A 4th is refused with a clear tool error. A call with the subject of an open question of the same employee updates that question.
-- The table `operator_questions` of the project database: `id`, `slug`, `subject`, `context`, `choices`, `allow_text`, `task_id`, `asked_at`, `state` (`open`, `discussing`, `answered`, `withdrawn`), `answer`, `answered_at`. A restart keeps them.
+- The table `operator_questions` of the project database: `id`, `slug`, `subject`, `context`, `choices`, `allow_text`, `task_id`, `asked_at`, `state` (`open`, `discussing`, `answered`, `closed`, `withdrawn`), `answer`, `answered_at`. `closed` = the operator closed it with no answer. `withdrawn` = the agent closed it. A restart keeps them.
 - The tool `withdraw_question(id)`: the agent closes its own question.
 - An answer goes to the agent as an operator message: `Answer to your question "<subject>": <choice>. <text>`. "Close it" sends: `The operator closed your question "<subject>" with no answer.` Operator messages are never held (A.6).
 - "Talk about it": when the agent is `idle` or `done` and the draft flag is off, the app writes `Let's talk about "<subject>". Explain it to me.` and Enter into the terminal, as operator input, with the paste rules of spec 4.5. In each other state, the text goes as an operator message by the normal paths (during a turn: A2, or the end of the turn). The app never writes into a terminal in `question`. The state becomes `discussing`.
