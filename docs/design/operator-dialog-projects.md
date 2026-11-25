@@ -2,7 +2,7 @@
 
 Author: Ines (Product Designer). Dates: 2026-11-24 (first version), 2026-11-24 (after the operator decisions of the gate T-37). Task T-32. Parent: T-25 (the issue list of the operator, word for word). The operator keeps "specs only": no build starts until the operator says so.
 
-The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `22cc87f` of its branch (written "T-31" below; section numbers and lines of that commit). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
+The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `63c6ca9` of its branch (written "T-31" below; section numbers and lines of that commit). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
 
 Labels: **DECISION (operator, 2026-11-24)** for a choice that the operator made at the gate T-37 (word for word in a comment on T-36). **DECISION (default, operator can change at the gate)** for a choice that the operator did not make. **NOT TRACED** for a fact that I did not verify.
 
@@ -12,7 +12,7 @@ Each `path:line` of the UI is for `main` at `694a414`. The colour names (`--dim`
 
 **Purpose.** An agent that needs the operator calls `ask_operator`. The app keeps each question, shows them in a dialog with their context, and sends the choice or the text of the operator to the agent. It replaces the amber request row of the app bar (`ui/src/lib/components/TopStrip.svelte:94-112`) and its "Done" button.
 
-**Data (T-31 C.3, lines 405-419).** A question has `subject` (1 to 80 characters, one line), `context` (0 to 2,000 characters: paragraphs and `code`), `choices` (0 to 6, each 1 to 80 characters), `allow_text` (true when there is no choice), `task` (optional), `asked_at`, `state` (`open`, `discussing`, `answered`, `closed`, `withdrawn`; `closed` = the operator closed it with no answer, `withdrawn` = the agent closed it). An employee can have 3 open questions. A call with the subject of an open question updates it. The queue is stored: a restart keeps it. The agent can withdraw its question (`withdraw_question`). A CLI permission prompt (status `question`) is an item of the same queue that only opens its terminal and never answers: **DECISION (operator, 2026-11-24)**, G6 and Ines Q2.
+**Data (T-31 C.3, lines 407-421).** A question has `subject` (1 to 80 characters, one line), `context` (0 to 2,000 characters: paragraphs and `code`), `choices` (0 to 6, each 1 to 80 characters), `allow_text` (true when there is no choice), `task` (optional), `asked_at`, `state` (`open`, `discussing`, `answered`, `closed`, `withdrawn`; `closed` = the operator closed it with no answer, `withdrawn` = the agent closed it). An employee can have 3 open questions. A call with the subject of an open question updates it. The queue is stored: a restart keeps it. The agent can withdraw its question (`withdraw_question`). A CLI permission prompt (status `question`) is an item of the same queue that only opens its terminal and never answers: **DECISION (operator, 2026-11-24)**, G6 and Ines Q2.
 
 **Delivery (T-31 A.4 to A.7, lines 54-153).** A message to an agent goes in at once, also while it works (**DECISION (operator, 2026-11-24)**, G0), with one exception for Claude (T-31 A.4, line 62): Codex gets it in its terminal at once (the paste); a working Claude gets no paste, and the message goes into its turn at its next tool call (the hook path, A.7 line 113), or at the end of a turn with no tool call. A message waits only in `question`, `starting`, `stopped`, or while the operator has unsent text in that terminal (a draft; for a working Claude a draft does not hold the hook path). A CLI that fails probe P8 keeps the delivery at the end of the turn (G3). No limit holds a message (T-31 A.8). The screen texts of a message that waits are in 1.2.
 
@@ -100,7 +100,7 @@ A message of the operator goes in at once (Codex: into the terminal; a working C
 
 1. The operator clicks `Talk about it`.
 2. The dialog closes. The tab of the employee opens.
-3. The app sends `Let's talk about "<subject>". Explain it to me.` as operator input, by the delivery of each message (T-31 C.3, line 415): to Codex by the paste, at once, also while it works; to a working Claude by the hook path, at its next tool call (no write into its terminal). It waits in the cases of 1.2.
+3. The app sends `Let's talk about "<subject>". Explain it to me.` as operator input, by the delivery of each message (T-31 C.3, line 417): to Codex by the paste, at once, also while it works; to a working Claude by the hook path, at its next tool call (no write into its terminal). It waits in the cases of 1.2.
 4. The state becomes `discussing`. The question stays in the dialog, so the operator can answer it later. The agent can also ask again with the same subject.
 
 When the text waits, a toast says why: the title "Your message to <name>" and, as its body, the text of the table of 1.2, for example "Waits: you have unsent text here." (the one wait text of T-31 A.6). The typed text of the operator stays in the box.
@@ -142,7 +142,7 @@ No limit holds a message (T-31 A.8, lines 154-173). When two employees send each
 
 **Purpose.** The operator sees the CLI and the model of each employee with no click. Today only the bar of the selected employee shows them (`ui/src/lib/components/EmployeeBar.svelte:59-62`).
 
-**Data (T-31 C.4, lines 420-431).** At each start the app stores the `cli`, `model` and `effort` that it gave to the CLI; `SessionView` and `org_chart` carry them. The UI shows the values of the session, or of the employee file when no session exists, with "default" for a null model. The model that a live session really runs is reported by Claude and Codex (T-31 C.4, line 427, PROBED in the TUI after P5): Claude gives `model` in `SessionStart`, Codex in each event. The app stores it as `reported_model` and shows it in place of "configured". OpenCode: NOT TRACED (probe P8 step 7).
+**Data (T-31 C.4, lines 422-433).** At each start the app stores the `cli`, `model` and `effort` that it gave to the CLI; `SessionView` and `org_chart` carry them. The UI shows the values of the session, or of the employee file when no session exists, with "default" for a null model. The model that a live session really runs is reported by Claude and Codex (T-31 C.4, line 429, PROBED in the TUI after P5): Claude gives `model` in `SessionStart`, Codex in each event. The app stores it as `reported_model` and shows it in place of "configured". OpenCode: NOT TRACED (probe P8 step 7).
 
 **The text.** `<CLI> · <model>`: "Claude · default", "Codex · gpt-6-luna", "OpenCode · zai/glm-5". The CLI name has the colour of today: Claude `#ff9a62`, Codex `#7dbcff`, OpenCode `#c3a3ff` (`EmployeeBar.svelte:195-205`). The model is `--dim`. The effort, when there is one, follows the model: "Claude · opus · high".
 
@@ -177,7 +177,7 @@ No limit holds a message (T-31 A.8, lines 154-173). When two employees send each
 
 **Purpose.** A helper that changes the floor itself (the look, the teams), at any time. It is outside the hierarchy. It does not touch the project (T-25).
 
-**Data (T-31 C.2, lines 357-404).** One session for the floor, not for each project. Slug `floor-manager` (reserved). Not an employee file, not in `org_chart`, no manager, no reports. Only the operator talks to it. It can resume. It edits the team of the active project tab (its tools take a project; the UI gives it the active one). The operator picks its CLI; the choice is saved in the config file of the app (`programs.toml` in `~/.config/dev.agenttower.app/`, one key for each floor, so an agent cannot change it) and can be changed: **DECISION (operator, 2026-11-24)**, G4. On a new floor, the setup agent makes the team first; after the setup, the Floor Manager takes its place (T-31 B.5).
+**Data (T-31 C.2, lines 357-406).** One session for the floor, not for each project. Slug `floor-manager` (reserved). Not an employee file, not in `org_chart`, no manager, no reports. Only the operator talks to it. It can resume. It edits the team of the active project tab (its tools take a project; the UI gives it the active one). The operator picks its CLI; the choice is saved in the config file of the app (`programs.toml` in `~/.config/dev.agenttower.app/`, one key for each floor, so an agent cannot change it) and can be changed: **DECISION (operator, 2026-11-24)**, G4. On a new floor, the setup agent makes the team first; after the setup, the Floor Manager takes its place (T-31 B.5).
 
 **How the operator opens it.** Three ways, with the same result:
 
@@ -198,8 +198,7 @@ A click opens its tab. If it has no live session, the click starts it, or resume
 |     tool to change files.                        |
 | ( ) Codex                                        |
 |     Codex: cannot read the project files or      |
-|     change the rules of the app. It can use the  |
-|     online tools of your ChatGPT account.        |
+|     change the rules of the app.                 |
 | ( ) OpenCode                                     |
 |     OpenCode: cannot read the project or change  |
 |     the rules of the app.                        |
@@ -212,7 +211,7 @@ A click opens its tab. If it has no live session, the click starts it, or resume
 
 - The lines under each CLI are the lines of T-31 C.2 (the table at lines 381-386), 12 px `--dim`:
     - Claude: "Claude: cannot read the project, and has no tool to change files."
-    - Codex: "Codex: cannot read the project files or change the rules of the app. It can use the online tools of your ChatGPT account." (P6b passed for Codex, T-61.) The last sentence stays until probe P6c finds the setting that turns off the remote plugins of the ChatGPT account (T-31 C.2, line 384). A tool of the account can reach data online.
+    - Codex: "Codex: cannot read the project files or change the rules of the app." (P6b and P6c passed for Codex, T-61, T-77: the Codex Floor Manager starts with the online tools of the ChatGPT account off; T-31 C.2, lines 374 and 384.)
     - OpenCode: "OpenCode: cannot read the project or change the rules of the app." Until P6b passes for OpenCode (NOT TRACED, T-61), only "OpenCode: cannot read the project." (line 385).
     - The shell of Codex and OpenCode can still read the other files of the home folder, read-only (T-31 risk 6). No line says that it cannot.
 - When the file system view of the app does not work on this machine (`bwrap` fails or is missing), the line of Codex and OpenCode is "<CLI>: can read and change the files of this computer, the project too." in `--st-question`, and the radio button stays active (T-31: the operator can still choose it).
@@ -248,7 +247,7 @@ It is not in the roster, not in the org chart, and not in the room.
 **Acceptance test.**
 
 1. In a floor with a team and no saved Floor Manager CLI, click `Floor manager` in the floor header. The CLI picker opens, with one line for each CLI. Choose Codex and click `Start`. Its tab opens at the left of the session row, and a Codex session starts.
-1a. The picker line of Codex says "It can use the online tools of your ChatGPT account." Choose Claude in a second floor: the line above its terminal says "The first start of Claude asks a few questions. Answer them here." Answer them; after the first turn the usual line is back.
+1a. The picker line of Codex is "Codex: cannot read the project files or change the rules of the app.", with no warning about online tools; in the Codex Floor Manager, `/mcp` lists only `codex_tui` (the local tools of the Codex TUI) and `tower` (T-31 C.2, line 374). Choose Claude in a second floor: the line above its terminal says "The first start of Claude asks a few questions. Answer them here." Answer them; after the first turn the usual line is back.
 2. Ask it: "Add a QA Engineer under the PM of this project." The roster and the org chart of the active project show the new employee. Another project does not.
 3. Ask it to read `src/main.rs`. It cannot. No file is read.
 4. Ask it to give the QA Engineer the policy `edit_in_worktree`. The toast of the proposal shows. `Review` → `Accept` → `Sure?`. The employee form shows the new policy.
@@ -261,7 +260,7 @@ It is not in the roster, not in the org chart, and not in the room.
 
 **Purpose.** A default employee of each new team. It reports to the CEO, and it checks that the work goes on without waste and that nobody is stuck (T-25).
 
-**Data (T-31 C.5, lines 432-444).** Slug `efficiency-officer`, role "Efficiency Officer", manager `ceo`, policy `read_only`, and the field `staff = true` in its employee file. The setup agent puts it in each new team. It can be removed. An imported team keeps it if the source team has it. The app gives it a check task when a task has no event for `stuck_hours` (default 4), when a message waits more than `waiting_minutes` (default 20), at the 3rd repair round of a task, or at a loop signal (1.5). The numbers: **DECISION (operator, 2026-11-24)**, G5.
+**Data (T-31 C.5, lines 434-446).** Slug `efficiency-officer`, role "Efficiency Officer", manager `ceo`, policy `read_only`, and the field `staff = true` in its employee file. The setup agent puts it in each new team. It can be removed. An imported team keeps it if the source team has it. The app gives it a check task when a task has no event for `stuck_hours` (default 4), when a message waits more than `waiting_minutes` (default 20), at the 3rd repair round of a task, or at a loop signal (1.5). The numbers: **DECISION (operator, 2026-11-24)**, G5.
 
 **In the org chart.** An employee with `staff = true` is a staff position of its manager, not a line report.
 
@@ -446,7 +445,7 @@ The app makes the project `main` with the name of the floor (and its branch and 
 
 ## 6. Agreed with Viktor
 
-All names, states and texts of this note are the ones of T-31 at `22cc87f`, or Viktor sent them to me (messages of 2026-11-24):
+All names, states and texts of this note are the ones of T-31 at `63c6ca9`, or Viktor sent them to me (messages of 2026-11-24):
 
 - The one wait text "Waits: you have unsent text here." for the tab and the toast (A.6, line 100), "Waits for the end of the turn." (A.7), and "Waits for its next tool call." for a working Claude (A.4 line 62, A.7 line 113; the same text in T-31 A.7, line 113, after the check T-72).
 - "A message is in the input box; it was not sent." for a paste that the prompt gate stopped (A.5 step 5).
@@ -454,8 +453,8 @@ All names, states and texts of this note are the ones of T-31 at `22cc87f`, or V
 - The team choice of "New project" and its two texts; `project/<slug>`; "Merge into <base branch>" (`project_merge`) and "Update from <base branch>" (`project_update`); the refusal of a branch that changes files under `.swarm/` (B.8 (c2)); the line for a floor with no git (B.4, line 221).
 - The dialog "Commit your changes first" before the move of an existing floor (B.10, line 298).
 - The first-start line of a Claude Floor Manager "The first start of Claude asks a few questions. Answer them here." (C.2, line 372).
-- The CLI picker of the Floor Manager and its 4 lines (the Codex line with "It can use the online tools of your ChatGPT account." until P6c passes) (C.2, lines 383-386), the CLI saved in `programs.toml`, and the team of the active project tab.
-- From earlier rounds: `closed` for `Close it` (C.3, line 412), `staff = true` (C.5), the active project in `programs.toml` (B.4, line 220).
+- The CLI picker of the Floor Manager and its 4 lines (the Codex line with no warning about online tools: P6c passed, T-77) (C.2, lines 383-386), the CLI saved in `programs.toml`, and the team of the active project tab.
+- From earlier rounds: `closed` for `Close it` (C.3, line 414), `staff = true` (C.5), the active project in `programs.toml` (B.4, line 220).
 
 ## 7. Texts
 
