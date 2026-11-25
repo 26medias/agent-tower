@@ -98,7 +98,7 @@ FROZEN at M1: `<USER>`, `layouts/`, `builtin/`, `errors/`. FROZEN at M2: `themes
 | `panels[].entry` | string | yes | A relative path in the mod folder to an HTML file. No `..`, no leading `/`. |
 | `panels[].min` | `{w, h}` | no | Pixels. Default `{ "w": 120, "h": 120 }`. |
 | `panels[].single` | boolean | no | Default `false`. `true`: a layout holds this panel one time at most. |
-| `panels[].place` | string | no | A hint for "Add to layout": `left`, `right`, `bottom`, `center`, or `tab:<mod-id>/<panel-id>`. Default `right`. |
+| `panels[].place` | string | no | A hint for "Add to layout": `left`, `right`, `bottom`, `center`, or `tab:<full panel id>` (for example `tab:builtin/task-board` or `tab:weather/main`; a `builtin/...` id is a valid target). Default `right`. Meaning: `left`, `right`, `bottom` = a new stack at that edge of the window; `center` = a new stack above the terminal, with half of its slot; `tab:X` = a tab in the stack that holds X. A hint that is not possible (X is not in the layout) gives `right`. The hint is a default only; the layout file decides (design note 5.7). |
 | `capabilities` | array of string | no | Names of section 4. Default: empty. An unknown name makes the manifest not valid. |
 
 - The app ignores a field that it does not know. A later minor version can add fields.
@@ -111,7 +111,8 @@ FROZEN at M3: the field names of the table, the id patterns, the `place` values.
 
 The frame of a mod gets this CSP header on each response (section 6.2). The results for the author:
 
-- Scripts: files of the mod folder only, as ES modules or classic scripts. No inline `<script>`, no `eval`, no script from a CDN. A mod copies its libraries into its folder.
+- Scripts: files of the mod folder only, as ES modules (`<script type="module">`). The SDK is an ES module, and no global `tower` exists, so a classic script cannot get the SDK. No inline `<script>`, no `eval`, no script from a CDN. A mod copies its libraries into its folder.
+- A mod loads files of its own folder and of `/@tower/v1/` only. It cannot load a file of another mod (the CSP of 6.2 has path sources).
 - Styles: files of the mod folder, and inline styles.
 - Images and fonts: files of the mod folder, `data:` and `blob:`.
 - Network: none, except the hosts of its approved `net:` capabilities (M4).
@@ -126,9 +127,10 @@ The frame of a mod gets this CSP header on each response (section 6.2). The resu
 The record of a mod in `<STATE>/mods.json`:
 
 ```
-{ id, enabled, approved_capabilities[], files_hash, keep_on, source }
+{ id, enabled, approved_capabilities[], approved_version, files_hash, keep_on, source }
 ```
 
+- `approved_version`: the `version` of the manifest at the last approval. The UI shows "update" and "1.0.0 → 1.1.0" from it.
 - `files_hash`: SHA-256 over the sorted list of (relative path, content) of each file of the mod folder.
 - `keep_on`: the switch "Keep it on when its files change, if the permissions stay the same" (design note 6.5). Its first value is `true` for a local mod (no `source`) and `false` for a mod with a `source`. The operator sets it in the review dialog.
 
@@ -144,7 +146,7 @@ State rules. "Run" = the app serves its files and makes its frames.
 | The manifest asks for fewer capabilities | Stays enabled. `approved_capabilities` becomes the smaller list. |
 | The manifest is not valid | Not enabled. State `invalid`. `errors/mod-<id>.error` has the reason. The record stays. |
 | The folder is removed | The record stays for 30 days (so a mod that comes back with the same hash is still approved), then goes. |
-| Safe mode | No third-party mod runs. No record changes. |
+| Safe mode | No third-party mod runs. Safe mode itself deletes and changes nothing. "Remove" in safe mode works as usual (a command of the operator). |
 
 - A mod runs only when `enabled` is true AND the hash of the folder is the hash of the record. The Rust side checks this at each request of the scheme handler (section 6.2).
 - The capability list that the broker uses is `approved_capabilities`. It is never the list of the manifest.
@@ -157,8 +159,8 @@ State rules. "Run" = the app serves its files and makes its frames.
 | Name | From | A mod with it can | Level in the review dialog |
 |---|---|---|---|
 | (default, no name) | M3 | Draw its panel. Show a toast. Set its title and its badge. Read the theme tokens. Keep its own storage. Focus the tab of a session. | not listed |
-| `floor:read` | M3 | Read the open floor: its name and path, employees, sessions and their status, tasks, message previews, activity lines, questions and requests. Read the names and paths of the other known floors. | 1 "read" (see the note) |
-| `tasks:write` | M4 | Make a task, assign a task, change the status of a task. | 2 "change" (see the note) |
+| `floor:read` | M3 | Read the open floor: its name and path, employees, sessions and their status, tasks, message previews, activity lines, questions and requests. Read the names and paths of the other known floors (the dialog line says "and the folders of your other floors"). | 1 "read" (see the note) |
+| `tasks:write` | M4 | Make a task, assign a task, change the status of a task. | 3 "high" (see the note) |
 | `sessions:control` | M4 | Start, resume and stop the session of an employee. It cannot send a message with the start. | 2 "change" |
 | `attention:write` | M4 | Mark a request for the operator as done. | 2 "change" |
 | `floor:control` | M4 | Open another known floor. | 2 "change" |
@@ -168,7 +170,7 @@ State rules. "Run" = the app serves its files and makes its frames.
 
 Notes:
 - `floor:read`: until probe P1b passes (spec 11.6), a mod with `floor:read` can send out what it reads, with no `net:` capability. If P1b fails, `floor:read` has level 3 and the dialog says so.
-- `tasks:write`: an employee acts on a task that it gets. So a mod with `tasks:write` can give work to an agent that has a shell. The dialog line must say this. Gate 1 question: level 2 or level 3.
+- `tasks:write`: an employee acts on a task that it gets. So a mod with `tasks:write` can give work to an agent that has a shell. The dialog line must say this. Level 3 (gate 1, finding 10; DECISION default, the operator can change it).
 - Reserved, NOT in V1.0: `employees:write` (an employee file holds its permission policy and its role text; a mod must never change the permission policy), `terminal:read`, `terminal:write`, `messages:send`, `fs:*`, `exec`. A manifest that names one of them is not valid in V1.0.
 
 A mod never gets: the permission rules of a floor, the settings, the program paths, the debug paste, a merge or a discard of a task branch, the text of a terminal.
@@ -193,6 +195,7 @@ const init = await tower.ready();
 - Each read is a function that returns a `Promise`. Each `on...` function takes a callback and returns a function that stops the subscription.
 - A call with no capability rejects with `{ code: "no_capability" }`.
 - A value is plain JSON. A time is Unix milliseconds.
+- When no floor is open, each read of the open floor gives the empty value: `null` for a single value (`floors.current()`, `sessions.active()`), `[]` for a list. It never rejects for this.
 - "M3" or "M4" says in which milestone the member ships.
 
 ### 5.1 Types
@@ -213,7 +216,7 @@ interface Init {
 interface Floor       { path: string; name: string; description: string | null }
 interface FloorRef    { path: string; name: string | null; open: boolean }
 interface Employee    { slug: string; name: string; role: string; manager: string | null;
-                        cli: "claude" | "codex"; model: string | null }
+                        cli: string; model: string | null }  // cli: "claude", "codex", "opencode" today; the list can grow
 interface Session     { id: string; slug: string; status: Status; canResume: boolean }
 interface Task        { id: number; title: string; description: string; parent: number | null;
                         creator: string; assignee: string | null; status: TaskStatus;
@@ -225,7 +228,7 @@ interface ActivityEntry { id: number; at: number; kind: string; text: string; sl
 interface Question    { sessionId: string; slug: string; label: string }
 interface OperatorRequest { id: number; slug: string; name: string; role: string; text: string; at: number }
 interface TowerError  { code: "no_capability" | "unknown_method" | "bad_args" | "not_found"
-                            | "failed" | "rate_limited"; message: string }
+                            | "failed" | "rate_limited"; message: string }  // message: the fixed text of 6.4 rule K7
 ```
 
 Where the fields come from (VERIFIED): `Employee`, `SessionView`, `FloorView`, `OperatorRequest` at `ui/src/lib/types.ts:16-78`; `TaskView` at `types.ts:252-268`; `MessageDeliveredPayload` at `types.ts:199-209`; `ActivityEntry` at `ui/src/lib/activity.ts:16`; `Question` at `ui/src/lib/store.svelte.ts:87-94`. The SDK types are their own shapes. A change of an internal view does not change them.
@@ -262,7 +265,7 @@ tower.attention.onChange(cb: () => void): Unsubscribe
 
 // default, no capability                                                      // M3
 tower.ui.toast(text: string, options?: { kind?: "info" | "error" }): Promise<void>
-tower.ui.setTitle(text: string): Promise<void>                   // the tab title of this panel
+tower.ui.setTitle(text: string): Promise<void>                   // the tab title of this panel, at most 40 characters
 tower.ui.setBadge(count: number | null): Promise<void>
 tower.ui.focusSession(id: string): Promise<void>                 // makes the terminal tab active
 tower.ui.onVisibility(cb: (visible: boolean) => void): Unsubscribe
@@ -323,7 +326,7 @@ The broker has one closed table. A method that is not in the table gets `unknown
 
 Topics for a subscription:
 
-| Topic | Capability | Core event that feeds it (`src-tauri/src/lib.rs:33-93`) |
+| Topic | Capability | Core event that feeds it (the observer methods, `src-tauri/src/lib.rs:28-94`) |
 |---|---|---|
 | `floors.changed`, `employees.changed` | `floor:read` | `floor-changed` |
 | `sessions.changed` | `floor:read` | `session-changed`, `employee-started` |
@@ -364,11 +367,15 @@ FROZEN at M3: the member names, the type fields and the topic names marked M3. F
 - Each HTML response has this header. The `connect-src` list comes from `approved_capabilities`, never from the manifest:
 
 ```
-Content-Security-Policy: default-src 'none'; script-src <SCHEME>://localhost;
-    style-src <SCHEME>://localhost 'unsafe-inline'; img-src <SCHEME>://localhost data: blob:;
-    font-src <SCHEME>://localhost data:; connect-src <hosts of the approved net: capabilities>;
+Content-Security-Policy: default-src 'none';
+    script-src <SCHEME>://localhost/mods/<mod-id>/ <SCHEME>://localhost/@tower/v1/;
+    style-src <SCHEME>://localhost/mods/<mod-id>/ <SCHEME>://localhost/@tower/v1/ 'unsafe-inline';
+    img-src <SCHEME>://localhost/mods/<mod-id>/ data: blob:;
+    font-src <SCHEME>://localhost/mods/<mod-id>/ data:; connect-src <hosts of the approved net: capabilities>;
     form-action 'none'; base-uri 'none'; frame-src 'none'
 ```
+
+The path sources stop mod A from loading a file of mod B. NOT TRACED: path sources for a custom scheme in WebKitGTK (probe P1b step 5 checks it).
 
 PROBED (T-5): this form of CSP blocks `fetch` and `<img>` to a host that is not listed. It does NOT block a navigation of the frame (spec 11.6, probe P1b).
 
@@ -401,11 +408,16 @@ Limits (DECISION default): a message is at most 256 KB as JSON. A frame can have
 
 Fact (PROBED, T-5 section 2): the frame has the raw IPC channel of the webview. Only the invoke key of Tauri stops a command from a frame. With the key, a frame runs each command.
 
+Where the key is (VERIFIED in the source of tauri 2.12.7, gate 1 finding 3): a constant in a closure of the init script (`scripts/ipc-protocol.js:12`), sent as the header `Tauri-Invoke-Key` with each `invoke` (`ipc-protocol.js:35`). Tauri injects that script into the main frame only (`src/manager/webview.rs:184`, `main_frame_script`). The key is not in a served file of the main window. A script that runs in the main window can read the key (for example by a wrap of `Headers.prototype.set`; read in the code, not run). Tauri prints the expected key to stderr at each message with a wrong key (`src/webview/mod.rs:2009-2024`).
+
 - **K1.** One module, the broker, is the only code that calls `postMessage` on the window of a frame, and the only code that listens to messages of a frame.
-- **K2.** Each value that the broker posts goes through one function that makes a new plain JSON value (`JSON.parse(JSON.stringify(value))`). The broker gives no transfer list.
+- **K2.** Each value that the broker posts goes through one function, `plain()`. It REFUSES (throws) a value that is not plain JSON: an object whose prototype is not `Object.prototype` or `Array.prototype` or `null`, a function, an object with a `toJSON` member, a `BigInt`, a symbol, a cycle, `undefined` in an array, a number that is not finite. It does not convert. Then it returns a deep copy. A refused value gives the frame the error `failed`. The broker gives no transfer list. Reason (gate 1 finding 1, run): `JSON.parse(JSON.stringify(v))` turns a Tauri `Channel` into the text `__CHANNEL__:<id>` (its `toJSON`), a `MessagePort` into `{}`, and throws on `window`.
 - **K3.** The broker module imports nothing of `@tauri-apps/api` and does not use `window.__TAURI_INTERNALS__`. It gets the host functions of the method table as arguments.
-- **K4.** A string from a mod (a title, a toast, a manifest field, an error text) goes into the host page as text only. Never as HTML. An icon of a mod shows with `<img>` only. Reason: a script injection in the host page gives the full command set.
+- **K4.** A string from a mod (a title, a toast, a manifest field, an error text) goes into the host page as text only. Never as HTML. An icon of a mod shows with `<img>` only. Reason: a script injection in the host page can read the invoke key (see above), so it gives the full command set. K4 is the critical rule.
 - **K5.** The method table of 5.3 is a constant. The broker builds no command name from a mod string.
+- **K6.** The Rust side never writes the invoke key into a response of the scheme handler. No file of `/@tower/v1/` and no mod file is made from a template that holds the key.
+- **K7.** The broker sends a fixed `message` for each error code: `no_capability` = "This mod has no capability for this call.", `unknown_method` = "No such method.", `bad_args` = "The arguments are not valid.", `not_found` = "Not found.", `failed` = "The call failed.", `rate_limited` = "Too many calls. Wait and try again.". It never sends the text of a command error, a path or a stack to a frame.
+- **K8.** The log of the app (its stderr) can hold the invoke key after a hostile message (see above). No path that a mod can read gets that log. A test that runs a hostile mod redacts the key in its own logs.
 
 The tests that prove these rules are in spec 11.9 (tests K-1 to K-4).
 
@@ -474,7 +486,7 @@ Rules (a file that breaks one is not valid, except where "the app repairs" is wr
 6. A panel id that the app does not know is valid. Its slot shows the card "missing mod".
 7. The depth is at most 8. The file has at most 64 leaves and 256 KB.
 8. `collapsed: true` has an effect only for a stack that touches the left or the right edge of the window. A stack with the terminal never collapses.
-9. The effective minimum of a leaf is the larger of the `min` of the file and the `min` of the panel manifest. The terminal has 320 x 160 (`TERMINAL_MIN`, `ui/src/lib/sizes.ts:10`).
+9. The effective minimum of a leaf is the larger of the `min` of the file and the `min` of the panel manifest. The terminal has a minimum height of 160 (`TERMINAL_MIN`, `ui/src/lib/sizes.ts:10`) and a minimum width of 320 (new; DECISION default).
 10. The app ignores a field that it does not know, and keeps it when it writes the changed copy.
 
 The edit mode is a state of the host. It is not in the file.
@@ -525,10 +537,11 @@ FROZEN at M1: `layout: 1`, the node type names `row`, `column`, `stack`, `panel`
 
 - `<name>`: `^[a-z0-9][a-z0-9-]{0,39}$`.
 - The app reads only the declarations of a `:root` rule whose property is a token of 8.3. It ignores each other rule and each other property, with no message for a property that starts with `--tower-`, and one count of "lines that the app cannot read" for the rest (design note 7.4).
-- A value that contains `url(`, `image-set(`, `@import`, `expression(` or a backslash is refused. Reason: a value goes into the style of the host page, and a `url()` there makes a network request.
+- A value is refused when, compared with no case, it contains `url(`, `image-set(`, `image(`, `@import`, `expression(`, or one of the characters `\`, `{`, `}`, `;`, `<`. Reason: a value goes into the style of the host page; a CSS function name has no case, so `URL(` makes a network request too, and `}` can end the rule (gate 1 finding 8, run in Chromium). Until V1-M3 the main window has no CSP, so this filter is the only control on a shared theme file.
+- The host sets each token with `element.style.setProperty(name, value)` only. It never writes theme values into CSS text.
 - A value is at most 200 characters. A file is at most 256 KB.
 - A theme can omit each token. The default of the token applies.
-- NOT TRACED: the method that the host uses to parse the file in WebKitGTK. The rules above are the contract; the parser is free.
+- The parser that reads the file is free, but its output goes only through the filter and `setProperty` above. NOT TRACED: the run of the filter cases in WebKitGTK.
 
 ### 8.2 How the app uses the tokens
 
@@ -583,17 +596,17 @@ FROZEN at M2: the token names of the table.
 |---|---|---|
 | `ui_state_get()` | M1 | The active layout name, the active theme name, `safe` (boolean). |
 | `ui_state_set({ layout?, theme? })` | M1 | Stores the active names in the settings file. |
-| `layouts_list()` | M1 | Each layout: `name`, `title`, `origin` (`builtin` or `user`), `changed` (a changed copy exists), `valid`, `error`. |
+| `layouts_list()` | M1 | Each layout: `name`, `title`, `origin` (`builtin` or `user`), `changed` (a changed copy exists), `source_changed` (a changed copy exists and its source file changed after the copy was made), `valid`, `error`. |
 | `layout_get(name)` | M1 | The tree that applies: the changed copy, or the source. |
 | `layout_save(name, layout)` | M1 | Writes the changed copy in `<STATE>/layouts/`. Refuses a tree that is not valid. |
 | `layout_reset(name)` | M1 | Deletes the changed copy. |
-| `layout_save_as(new_name, layout)` | M1 | Writes a new source in `<USER>/layouts/`. Refuses a name that exists. |
-| `layout_delete(name)` | M1 | Deletes a source of `<USER>/layouts/` and its changed copy. Refuses a built-in layout. |
+| `layout_save_as(new_name, layout)` | M1 | Writes a new source in `<USER>/layouts/`. Refuses a name that exists. The dialog takes a title; the UI makes `new_name` from it (lower case, `-` for other characters, a number suffix when the name exists) and puts the title in `layout.title`. |
+| `layout_delete(name)` | M1 | Deletes a source of `<USER>/layouts/` and its changed copy. Refuses a built-in layout and a name that does not match the name pattern of 7.1. |
 | `themes_list()` | M2 | Each theme: `name`, `origin`, `valid`, `error`. |
 | `theme_get(name)` | M2 | The text of the theme file. The UI parses it (8.1). |
-| `theme_delete(name)` | M2 | Deletes a theme file of `<USER>/themes/`. Refuses a built-in theme. If it was the active theme, the active theme becomes `night`. |
+| `theme_delete(name)` | M2 | Deletes a theme file of `<USER>/themes/`. Refuses a built-in theme and a name that does not match the name pattern of 8.1. If it was the active theme, the active theme becomes `night`. |
 | `user_css_get()` | M2 | The text of `user.css`, or null. Null in safe mode. |
-| `mods_list()` | M3 | Each mod: the manifest fields, `state` (`on`, `off`, `needs_review`, `invalid`), `approved_capabilities`, `keep_on`, `local` (no `source`), `error`. |
+| `mods_list()` | M3 | Each mod: the manifest fields, `state` (`on`, `off`, `needs_review`, `invalid`), `approved_capabilities`, `approved_version`, `keep_on`, `local` (no `source`), `error`. |
 | `mod_set_enabled(id, enabled, capabilities, keep_on)` | M3 | The approval. Refuses when `capabilities` is not the list of the manifest on disk now (the dialog showed an old list). |
 | `mod_remove(id)` | M3 | Deletes `<USER>/mods/<id>/`, the record and `<STATE>/mod-data/<id>.json`. |
 | `mod_storage_get(id, key)`, `mod_storage_set(id, key, value)`, `mod_storage_remove(id, key)`, `mod_storage_keys(id)` | M3 | The storage of one mod. The broker gives the `id`; a mod cannot name another mod. |
@@ -620,6 +633,7 @@ The watcher (PROBED, `.swarm/reports/T-7.md`):
 - The crate `notify`, recursive, on `<USER>/mods/`, `<USER>/layouts/`, `<USER>/themes/` and `<USER>/user.css`.
 - It ignores each event of the kind `Access`. Without this filter a read makes an event, and a mod that reloads makes a loop (T-7, "One important finding").
 - One trailing debounce of 100 ms for each item (a mod folder, a layout file, a theme file). An editor save (temp file and rename) gives one event.
+- The watcher puts the items whose debounce ends within 500 ms of each other into one `mods-changed` event. So a package that an agent copies at one time (a layout, its mods, its theme) comes as one event, and the UI can show one toast: it groups a new layout with the new mods and the theme that its `requires` and `theme` name.
 - One named thread, in the pattern of `crates/core/src/app/floors_watch.rs`.
 - For a changed mod, the host reloads only the frames of that mod, by a new `src` (PROBED in Chromium, T-7 check (c)).
 - The UI also has a "Reload" button that reads the three folders again.
@@ -640,7 +654,7 @@ The app writes `<USER>/AGENTS.md` at each start. The final wording is for the te
 4. **Add a layout or a theme.** Copy `layouts/<name>.json` or `themes/<name>.css`. A package can hold a layout, its mods and a theme: add each part. Run `<BIN> check` on each part. Tell the person the name to choose in the app.
 5. **Update.** Copy the new files over the old ones (the person asked for it). Run `check`. A new capability needs a new review.
 6. **Remove.** The person uses "Remove" in the app. Or delete `mods/<id>/` and say which layouts name it.
-7. **Write a mod.** The manifest (section 2). What a mod file can contain (2.1). The SDK (`tower.d.ts`). The tokens (`tokens.css`). One full small example (a manifest, an `index.html`, a `main.js` that lists the tasks). Hot reload: save a file and the panel reloads. A broken mod: read `errors/mod-<id>.error`.
+7. **Write a mod.** The manifest (section 2). What a mod file can contain (2.1). The SDK (`tower.d.ts`). The tokens (`tokens.css`). One full small example (a manifest, an `index.html`, a `main.js` that lists the tasks). ES modules only. Note: `min` is `{ "w", "h" }` in a manifest, and one number (pixels on the axis of the parent) in a layout. Hot reload: save a file and the panel reloads. A broken mod: read `errors/mod-<id>.error`.
 8. **Write a layout.** The format (section 7), the built-in panel ids, `builtin/layouts/default.json` as the example.
 9. **Write a theme.** The format (8.1), the token list.
 
@@ -665,6 +679,6 @@ Read ~/.config/agent-tower/AGENTS.md, then add this mod: <url>
 - Output: one line `error: <file>: <text>` or `warning: <file>: <text>` for each finding, then `check passed` or `check failed`.
 - Exit status: 0 = passed (warnings are possible), 1 = failed, 2 = bad usage or the path is not there.
 
-`<BIN> --safe` starts the app in safe mode (design note 7.6): the built-in layout `default` with no changed copy, the theme `night`, no `user.css`, no third-party mod. Nothing is deleted. The key `Ctrl+Shift+0` enters the same mode in a running app.
+`<BIN> --safe` starts the app in safe mode (design note 7.6): the built-in layout `default` with no changed copy, the theme `night`, no `user.css`, no third-party mod. Safe mode itself deletes and changes nothing; "Remove" in safe mode works as usual. The key `Ctrl+Shift+0` enters the same mode in a running app.
 
 FROZEN at M3: `check`, its exit status values, the lines `check passed` and `check failed`. FROZEN at M2: `--safe`.
