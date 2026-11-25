@@ -2,7 +2,7 @@
 
 Author: Ines (Product Designer). Dates: 2026-11-24 (first version), 2026-11-24 (after the operator decisions of the gate T-37). Task T-32. Parent: T-25 (the issue list of the operator, word for word). The operator keeps "specs only": no build starts until the operator says so.
 
-The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `bfc7c9d` of its branch (written "T-31" below; section numbers and lines of that commit). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
+The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `481808e` of its branch (written "T-31" below; section numbers and lines of that commit). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
 
 Labels: **DECISION (operator, 2026-11-24)** for a choice that the operator made at the gate T-37 (word for word in a comment on T-36). **DECISION (default, operator can change at the gate)** for a choice that the operator did not make. **NOT TRACED** for a fact that I did not verify.
 
@@ -398,7 +398,7 @@ The app makes the project `main` with the name of the floor (and its branch and 
 
 ## 6. Agreed with Viktor
 
-All names, states and texts of this note are the ones of T-31 at `bfc7c9d`, or Viktor sent them to me (message of 2026-11-24 after his rework): the waiting texts "waits: you have unsent text here" and "waits for the end of the turn"; `loop_suspected`; the team choice of "New project" and its two texts; `project/<slug>`, `project_merge` ("Merge into <base branch>") and `project_update` ("Update from <base branch>"); the line "Projects share the folder: this floor has no git"; the CLI picker of the Floor Manager and its lines; the CLI saved in `programs.toml`, and the team of the active project tab (Viktor's working copy of T-31 after `bfc7c9d`: C.2, B.3). Earlier points that stay: `closed` for `Close it` (T-31 C.3), `staff = true` (C.5), the active project in `programs.toml` (B.4).
+All names, states and texts of this note are the ones of T-31 at `481808e`, or Viktor sent them to me (message of 2026-11-24 after his rework): the waiting texts "waits: you have unsent text here" and "waits for the end of the turn"; `loop_suspected`; the team choice of "New project" and its two texts; `project/<slug>`, `project_merge` ("Merge into <base branch>") and `project_update` ("Update from <base branch>"); the line "Projects share the folder: this floor has no git"; the CLI picker of the Floor Manager and its lines; the CLI saved in `programs.toml`, and the team of the active project tab (T-31 C.2). Earlier points that stay: `closed` for `Close it` (T-31 C.3), `staff = true` (C.5), the active project in `programs.toml` (B.4).
 
 ## 7. Texts
 
