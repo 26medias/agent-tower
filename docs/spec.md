@@ -31,7 +31,7 @@ Not a goal: to replace the agent CLIs. The app is a manager on top of them.
 | D2 | Session mode | The real CLI runs in a pseudo-terminal (PTY). The operator can type in it. |
 | D3 | Autonomy | A permission policy for each role. Risky actions wait for the operator. |
 | D4 | Work folders | One git worktree and one branch for each task. |
-| D5 | Customisation (V1.0, 2026-11-23) | The panels are mods, except the agent CLI container. The layout and the style are customisable. A mod installs with one prompt to an agent. The design is section 11. Its 13 decisions (V1 to V13, section 11.2) are defaults that the operator can change at gate 1 of V1.0. |
+| D5 | Customisation (V1.0, 2026-11-23) | The panels are mods, except the agent CLI container. The layout and the style are customisable. A mod installs with one prompt to an agent. The design is section 11. Its decisions V1 to V19 (section 11.2) were accepted by the operator at gate 1 (2026-11-24, "accept all recommendations" of `.swarm/reports/T-24.md`). |
 | D6 | Authority of a mod (V1.0) | A mod acts as the operator, limited to the capabilities that the operator approved. A mod is not an employee: the hierarchy rules of 4.4 do not apply to it. A mod never changes the permission policy (4.7), an employee file, the settings or the program paths, and never writes into a terminal (11.6). |
 
 ## 3. Terms
@@ -622,7 +622,7 @@ Probes of V1.0 (2026-11-23). The reports are in `.swarm/reports/`. The probe cod
 6. **Storage.** One Claude transcript was about 600 KB after a few short turns (PROBED). The PTY logs come on top. The logs have a size limit.
 7. **Usage limits.** Each employee uses the subscription limits of its CLI. The gate 1 probes alone used a visible part of the weekly Codex limit.
 8. **Paste into a dialog.** A paste with Enter can approve a permission prompt (PROBED). The rules of 4.5 are the control. A change in those rules needs a new probe.
-9. **One control between a mod and the commands (V1.0).** A mod frame has the raw IPC channel. Only the invoke key of Tauri stops it (PROBED, P1). A script injection in the main window, or host code that gives a Tauri object to a frame, gives a mod each command, `pty_write` included. The rules K1 to K8 and their tests are the control (11.6, 11.9). A second control (the isolation pattern of Tauri, or a separate webview for mods) is NOT TRACED and is a later option.
+9. **One control between a mod and the commands (V1.0).** A mod frame has the raw IPC channel. Only the invoke key of Tauri stops it (PROBED, P1). A script injection in the main window, or host code that gives a Tauri object to a frame, gives a mod each command, `pty_write` included. The rules K1 to K8 and their tests are the control (11.6, 11.9). DECISION (operator, 2026-11-24): this one control is sufficient for V1-M3. A second control (the isolation pattern of Tauri, or a separate webview for mods) must be probed before V1-M4 (probe P7, 11.10).
 10. **A mod that reads can send out (V1.0).** Until probe P1b passes, a mod with `floor:read` can send task text and message previews out of the machine by a navigation of its frame (PROBED, P1). No text of the app can promise the opposite before P1b passes.
 11. **A mod gives work to agents (V1.0).** A mod with `tasks:write` makes tasks that employees act on, with the rights of the employee. The review dialog must say this in plain words.
 12. **A forged approval (V1.0).** An agent with the file rights of the user can edit the approval record. The approval is hard to forge, not impossible to forge.
@@ -634,7 +634,7 @@ Status: written for gate 1 of V1.0 (2026-11-23). Inputs: the reports `T-2.md` (a
 
 ### 11.1 Name and paths (the one place)
 
-DECISION V1 (default, operator can change at gate 1). A rename of the product changes this table, and the placeholder table at the top of the contract. The operator has a new name in mind (candidates: Shellco, Holdco, Skelcrew); it is open.
+DECISION V1 (operator, 2026-11-24). A rename of the product changes this table, and the placeholder table at the top of the contract. The operator has a new name in mind (candidates: Shellco, Holdco, Skelcrew); it is open.
 
 | What | Value |
 |---|---|
@@ -647,11 +647,11 @@ DECISION V1 (default, operator can change at gate 1). A rename of the product ch
 | SDK object | `tower` |
 | Token prefix | `--tower-` |
 
-The last three rows hold a part of the name and freeze at V1-M2 and V1-M3 (11.11). So the name must be final before V1-M2 ships, or the operator accepts that `tower` stays in the API after a rename.
+The last three rows hold a part of the name and freeze at V1-M2 and V1-M3 (11.11). DECISION (operator, 2026-11-24): `tower` is an API word. It stays in the SDK object, the token prefix `--tower-` and the URI scheme `tower-mod` after a rename of the product. So a rename changes only the other rows of this table, and the name does not need to be final before V1-M2.
 
 ### 11.2 Decisions
 
-V1 to V13 are **DECISION (default, operator can change at gate 1)**. They are the 13 recommendations that the CEO gave for this spec. The design note has the same 13 as D1 to D13.
+V1 to V13 are **DECISION (operator, 2026-11-24)**: the operator accepted them at gate 1. They are the 13 recommendations that the CEO gave for this spec. The design note has the same 13 as D1 to D13.
 
 | # | Decision |
 |---|---|
@@ -669,7 +669,7 @@ V1 to V13 are **DECISION (default, operator can change at gate 1)**. They are th
 | V12 | No pop-out window and no floating panel in V1.0. |
 | V13 | Linux only for V1.0. Each PROBED fact of this section is for Linux with WebKitGTK. |
 
-Decisions of this spec that are not in the list of 13. Each one is **DECISION (default, operator can change at gate 1)**:
+Decisions of this spec that are not in the list of 13. Each one is **DECISION (operator, 2026-11-24)**: the operator accepted them at gate 1:
 
 | # | Decision | Reason |
 |---|---|---|
@@ -776,7 +776,7 @@ NOT TRACED: that the app works with it (the inline styles of Svelte, the logo im
 - The sandbox protects against the code of a mod at run time. It does not protect against the agent that installs the mod. That agent has the file rights of the user and can edit the approval record. This is the trust that the operator gives an agent with a shell today.
 - "Local mod" means "no `source` field". A mod says this itself. It sets only the first value of the switch `keep_on`, which the operator sees in the review dialog.
 - A floor employee can install a mod if its permission mode lets it write in the user folder. NOT TRACED: which permission modes of 4.7 allow that write. The review in the app is the control.
-- `tasks:write` lets a mod give work to an employee (risk 11 of section 10). So it has the level 3 "high" in the review dialog (gate 1 finding 10; DECISION default, the operator can change it).
+- `tasks:write` lets a mod give work to an employee (risk 11 of section 10). So it has the level 3 "high" in the review dialog (gate 1 finding 10; DECISION (operator, 2026-11-24)).
 
 ### 11.7 Install and the watcher
 
@@ -896,6 +896,14 @@ Pass: with N1 or N2, the listener gets no request for EACH item of step 3 (an it
 4. With a real mouse: drag a panel over a mod frame (from V1-M3; in V1-M1, over a test frame) and drop it. Drag a resize handle over the frame. The drag follows the pointer and ends at the release.
 5. Select text in the terminal, then resize a neighbour panel. Say if the selection stays (P2: NOT TRACED).
 
+**P7 — a second control between a mod and the commands. Before V1-M4.** DECISION (operator, 2026-11-24): V1-M4 gives mods rights that act (`tasks:write`, `sessions:control`), so one control (the invoke key) is not sufficient there. Use the harness of P1 and the hostile test mod of K-1.
+
+1. Candidate A, the isolation pattern of Tauri (`app.security.pattern = "isolation"`): it encrypts each IPC payload with a key that only an isolation frame has (`T-5.md` section 6, NOT TRACED). Check: with the invoke key leaked to the mod frame (the "leak" run of P1), does a raw message of the mod frame still fail?
+2. Candidate B, a separate webview for the mod frames, with a capability (ACL) that permits no app command for that webview (P1 showed that an ACL applies to a whole webview, not to a frame). Check: the same leak run; and that `postMessage` between the two webviews, or another channel, carries the broker messages.
+3. For each candidate: the cost (start time, memory, the work of the broker), and what breaks in the app today.
+
+Pass: one candidate stops the leak run with no loss of the main window commands. Without a pass, V1-M4 does not ship rights that act; it goes back to its own gate.
+
 ### 11.11 Costly to reverse: the names that freeze
 
 Each row freezes when its milestone ships. After that, a change breaks the files that people shared. The exact lists are the `FROZEN` blocks of the contract.
@@ -915,8 +923,8 @@ The report `.swarm/reports/T-4.md` (the summary of P1 to P4) has 7 questions for
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | Which control stops a frame that navigates itself? | Not proven. 11.6 names the controls N1 to N4, and probe P1b (11.10) must pass before V1-M3. 11.6 says what V1-M3 ships if it fails. OPEN for gate 1: the fallback. |
-| 2 | Is the rule "the main window never gives the key to a frame" sufficient, or is the isolation pattern of Tauri necessary? | The rule, with K1 to K8 and the tests K-1 to K-4 and S-9 to S-14, is the control of V1-M3. The isolation pattern is NOT TRACED and is a later option (11.13). OPEN for gate 1: is one control sufficient. |
+| 1 | Which control stops a frame that navigates itself? | Not proven. 11.6 names the controls N1 to N4, and probe P1b (11.10) must pass before V1-M3. 11.6 says what V1-M3 ships if it fails. DECISION (operator, 2026-11-24): if P1b fails, V1-M3 ships with the fallback texts. |
+| 2 | Is the rule "the main window never gives the key to a frame" sufficient, or is the isolation pattern of Tauri necessary? | The rule, with K1 to K8 and the tests K-1 to K-4 and S-9 to S-14, is the control of V1-M3. DECISION (operator, 2026-11-24): one control is sufficient for V1-M3 (read-only mods), with these rules and tests. A second control must be probed before V1-M4 (probe P7, 11.10). |
 | 3 | Floating panels or pop-out windows in V1? | No (V12). |
 | 4 | Where is the rule that a hidden terminal keeps its last box? | 11.4, item 5, and the contract 6.1. Test L-6 covers a frame; P2b step 3 covers the terminal in the real window. |
 | 5 | The payload of `mods-changed`? | The contract, section 9: a list of items, each with `kind`, `id`, `change` (`added`, `changed`, `removed`), `by_app`, `valid`, `error`, and for a mod `capabilities_changed`. |
@@ -929,6 +937,6 @@ The report `.swarm/reports/T-4.md` (the summary of P1 to P4) has 7 questions for
 - A mod with no panel (a background mod).
 - `terminal:read`, `terminal:write`, `messages:send`, `employees:write`, file access, programs.
 - Keys that a mod sets. Items that a mod adds to the app bar.
-- A second control next to the invoke key: the isolation pattern of Tauri, or a separate webview for mods (risk 9).
+- A second control next to the invoke key: the isolation pattern of Tauri, or a separate webview for mods (risk 9). Not a later option any more: probe P7 (11.10) must give a result before V1-M4.
 - Art packs (V11). A token editor (design note 7.7). A gallery of mods.
 - macOS and Windows (V13).

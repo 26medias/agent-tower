@@ -102,7 +102,7 @@ FROZEN at M1: `<USER>`, `layouts/`, `builtin/`, `errors/`. FROZEN at M2: `themes
 | `capabilities` | array of string | no | Names of section 4. Default: empty. An unknown name makes the manifest not valid. |
 
 - The app ignores a field that it does not know. A later minor version can add fields.
-- A manifest larger than 64 KB is not valid. A mod folder larger than 20 MB or with more than 2000 files is not valid. (DECISION default; the numbers can change before M3.)
+- A manifest larger than 64 KB is not valid. A mod folder larger than 20 MB or with more than 2000 files is not valid. (DECISION (operator, 2026-11-24), at gate 1. The numbers do not freeze.)
 - A full panel id is `<mod-id>/<panel-id>`, for example `team-pulse/main`.
 
 FROZEN at M3: the field names of the table, the id patterns, the `place` values.
@@ -170,7 +170,7 @@ State rules. "Run" = the app serves its files and makes its frames.
 
 Notes:
 - `floor:read`: until probe P1b passes (spec 11.6), a mod with `floor:read` can send out what it reads, with no `net:` capability. If P1b fails, `floor:read` has level 3 and the dialog says so.
-- `tasks:write`: an employee acts on a task that it gets. So a mod with `tasks:write` can give work to an agent that has a shell. The dialog line must say this. Level 3 (gate 1, finding 10; DECISION default, the operator can change it).
+- `tasks:write`: an employee acts on a task that it gets. So a mod with `tasks:write` can give work to an agent that has a shell. The dialog line must say this. Level 3 (gate 1 finding 10; DECISION (operator, 2026-11-24)).
 - Reserved, NOT in V1.0: `employees:write` (an employee file holds its permission policy and its role text; a mod must never change the permission policy), `terminal:read`, `terminal:write`, `messages:send`, `fs:*`, `exec`. A manifest that names one of them is not valid in V1.0.
 
 A mod never gets: the permission rules of a floor, the settings, the program paths, the debug paste, a merge or a discard of a task branch, the text of a terminal.
