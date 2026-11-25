@@ -170,7 +170,7 @@ Pass for a CLI: steps 1, 2 and 4 (gate ON) pass.
 ### B.3 A team for each project
 
 **DECISION B1 (operator, 2026-11-24, G1).** Each project has its own team: its own employee files. "New project" can import the team of an earlier project.
-- The floor keeps: `floor.toml` (name, brand, defaults, the CLI of the Floor Manager), the floor logo and the office art.
+- The floor keeps: `floor.toml` (name, brand, defaults), the floor logo and the office art.
 - A project has: its employee files, its sessions, tasks, messages, reports, questions, its worktree and its branch.
 - A change to an employee of one project does not change another project.
 
@@ -317,7 +317,7 @@ These decisions are on the light path: no gate of the full Anvil. No build of th
 
 The request: "a Floor Manager, not part of the hierarchy, but can be open at any time, to update the floor design, add/remove/update employees, ... They do not touch or access the project. They only handle the floor itself." And at the gate: "Why not offer which CLI to use tho? Then save as default with an option to change."
 
-**DECISION C2 (operator, 2026-11-24, G4).** The operator picks the CLI of the Floor Manager. It is saved in `floor.toml` (`[floor_manager] cli`), and the operator can change it. The picker shows one line for each CLI that says how the app keeps it away from the project.
+**DECISION C2 (operator, 2026-11-24, G4).** The operator picks the CLI of the Floor Manager. It is saved in the config file of the app (`programs.toml` in `~/.config/dev.agenttower.app/`), with one key for each floor path, as the active project (B.4). Reason (Ines): the choice decides how the app keeps the Floor Manager away from the project, so an agent must not be able to change it; `floor.toml` is in the floor folder. The operator changes it with "Change the CLI" in the menu of its tab; it applies at the next start. The picker shows one line for each CLI that says how the app keeps it away from the project.
 
 Three controls, for each CLI:
 1. **The scope of the token (each CLI).** The MCP token of the Floor Manager has the scope "floor". With it, the app accepts only the floor tools: `floor_get`, `floor_configure`, `project_list`, `employee_list(project)`, `employee_define(project, ...)`, `employee_remove(project, slug)`, `floor_look`, `floor_logo_set`, `floor_look_set`. The app refuses each `task_*`, `send`, `inbox`, `wait`, `org_chart`, `employee_start`, `ask_operator`, `commit`.
@@ -335,7 +335,7 @@ The gap that stays: the CLIs keep their transcripts in the home folder, and thos
 
 Other rules (as before):
 - It is not an employee file and not in a hierarchy: not in `org_chart`, no `send` to or from an employee. Only the operator talks to it. Slug `floor-manager` (reserved, as `setup`, `crates/core/src/app/mod.rs:111`). One session for the floor. It can resume (the setup agent cannot today, `crates/core/src/app/live.rs:369`).
-- It edits the team of any project of the floor (the tools take `project`). A change applies at the next start of the sessions of that employee. `employee_remove` of an employee with a live session is refused.
+- It edits the team of a project of the floor (the tools take `project`). The UI gives it the active project tab; the line above its terminal names it (Ines). A change applies at the next start of the sessions of that employee. `employee_remove` of an employee with a live session is refused.
 - A raise of the permission policy of an employee needs the operator: the app stores it as a proposal, and the operator accepts it in the UI (spec D6).
 
 **Probe P6b** (for `cli-engineer`, cheapest model): for each CLI, the Floor Manager start of control 2 (and 3 for Claude), with the MCP config of the app. Ask it to read a file of the floor by its absolute path, to list the floor folder, and to read the transcripts of a session of the floor. Record each result. Check that the CLI can log in, write its own session and reach the MCP server of the app (`127.0.0.1`) inside the view.
@@ -394,7 +394,7 @@ These changes go into `docs/ipc-mods.md` when this spec has passed its gate. The
 
 - Part B: the folder `.swarm/projects/<slug>/` and its sub-folders (`employees/`, `reports/`, `state/`, `worktree/`, `worktrees/`), `project.toml`, the slug `main`, the branch forms `project/<slug>` and `task/<project>/T-<id>-<slug>`, the values `project` and `own`, the tools `commit`, `project_merge`, `project_update`. The migration is one way.
 - Part A: none of its names is public.
-- Part C: the arguments of `ask_operator`, the tool `withdraw_question`, the answer texts (agents read them), the slugs `efficiency-officer` and `floor-manager`, the key `[floor_manager] cli`.
+- Part C: the arguments of `ask_operator`, the tool `withdraw_question`, the answer texts (agents read them), the slugs `efficiency-officer` and `floor-manager`.
 
 ## 9. Risks
 
