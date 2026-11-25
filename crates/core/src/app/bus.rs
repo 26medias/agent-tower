@@ -25,6 +25,8 @@
 //!   the same messages as the paste, in the same order, with the same text (`format_waiting`) and
 //!   the same holds. The messages are marked delivered after the answer was written to the hook
 //!   program. A stop that is blocked keeps the status `working` (`Machine`, `StopBlockedByApp`).
+//!   It blocks in `working`, and also in the Claude `idle` of a queued-mark quiet watch, where the
+//!   paste is off (`Session::turn_may_run`, T-76).
 //!   The setup session never gets it. Codex acts on the text of a blocked stop (spec item N14,
 //!   PROBED on 2026-11-21: 3 of 3). The paste stays the fallback for all.
 //! - `inbox()`: the receiver takes its waiting messages. They are marked delivered after the
@@ -1790,7 +1792,8 @@ impl TowerCore {
     /// `working`. Otherwise return `false` (no answer is written, the connection closes, and the
     /// turn ends as usual; the paste path delivers later).
     ///
-    /// A block needs all of these: the session is `working` and had a first turn; a message
+    /// A block needs all of these: the session is `working` (or in the `idle` of a queued-mark
+    /// quiet watch, T-76) and had a first turn; a message
     /// waits that is not held; `StopState::may_block` agrees (`stop_hook_active`, and at most
     /// `STOP_BLOCK_LIMIT` in a row); the request is young enough that the hook program still
     /// reads; and the answer was written. A failed write marks nothing.
@@ -1811,7 +1814,9 @@ impl TowerCore {
         };
         // The same lock as the paste and `inbox`: no other path takes these messages.
         let _delivery = locked(&self.bus.delivery);
-        if live.session.status() != Status::Working || !live.worked() {
+        // T-76: an `idle` of a queued-mark quiet watch is like `working`: the paste is off, and
+        // the `Stop` of a quiet queued turn delivers.
+        if !live.session.turn_may_run() || !live.worked() {
             return false;
         }
         let Ok(waiting) = self.waiting_messages(&floor, slug) else {

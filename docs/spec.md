@@ -180,6 +180,7 @@ Special cases:
 - **Claude queued turn (PROBED).** A message that is submitted during a turn starts a second turn after the `Stop`, with no event at its start.
   Claude adapter rule: a `UserPromptSubmit` that comes while the status is `working` sets a "queued turn" mark. The next `Stop` keeps `working` and clears the mark. The `Stop` after it gives `idle`.
   Claude can also put such a prompt into the turn that runs (the report of a subagent, the notification of a background task). Then it sends the same `UserPromptSubmit`, but no queued turn follows and no second `Stop` comes. So the `Stop` that clears the mark starts a quiet watch: if the output stays quiet for 2000 ms, the status is `idle`. A turn that runs writes output all the time, so it keeps `working`.
+  That `idle` (or `done`) does not permit a paste (T-76): a real queued turn can be quiet for 2 s before its first hook event, and a paste with Enter just after a `PreToolUse` approves the tool (probe P8, T-60). A waiting message goes out at the next `Stop` through the Stop hook, as in `working`, or by paste after the next mapped hook event (a `Stop`, a `SessionStart`, or a turn that the Esc/Ctrl-C rule ends), or by paste after 10 s with no PTY output and no hook event (`QUIET_HOLD_MS`: then no queued turn runs). Output and each hook event start the 10 s again. The status shown stays `idle` or `done`.
 - **`Notification` (Claude).** Used only when `notification_type` is `permission_prompt`, as a backup for `PermissionRequest` (it comes 6 s later, PROBED),
   and only if `PreToolUse` is still the last event of the session. Thus a late notification cannot set `question` again after the operator answered. The type `idle_prompt` is ignored.
 - **`SubagentStop` (Claude)** is ignored. It fires for internal agents on most turns.
@@ -287,7 +288,7 @@ With the role instructions in place, a Codex agent acts on this text (item N14, 
 
 1. The app never writes to a PTY in `question` or `starting`.
 2. One write lock for each PTY. The app reads the status again inside the lock, immediately before the write.
-3. `idle` permits a paste only if no `PreToolUse` or `PermissionRequest` came after the last turn end. A turn end is a `Stop`, a Codex `Interrupt`, or an `idle` from the 2 s quiet rule (deny, Esc, Ctrl-C).
+3. `idle` permits a paste only if no `PreToolUse` or `PermissionRequest` came after the last turn end. A turn end is a `Stop`, a Codex `Interrupt`, or an `idle` from the 2 s quiet rule (deny, Esc, Ctrl-C). The `idle` of the Claude queued-mark quiet watch is not a turn end for this rule: no paste (4.3).
 4. **Draft flag.** A key from the operator that can put text into the input box of the CLI, typed while the status is `idle`, `done` or `working`,
    sets a `draft` flag for that session. Such keys are printable text, a paste, and control keys that insert text: Ctrl+V (the CLI reads the clipboard itself),
    Up arrow and Ctrl+P (history), Ctrl+R, Ctrl+Y, Tab and some others (the full table is in `crates/core/src/session.rs`).

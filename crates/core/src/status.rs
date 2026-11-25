@@ -24,6 +24,12 @@ pub const STARTING_LIMIT_MS: u64 = 20_000;
 /// Time with no PTY output that ends a Claude interrupt or deny (spec 4.3).
 pub const QUIET_MS: u64 = 2_000;
 
+/// The end of the hold after a queued-mark quiet watch (T-76): this long with no PTY output and
+/// no hook event, and the paste is permitted again. A turn that runs draws output all the time
+/// (a tool each 0.1 s, the spinner), so 10 s of silence is a Claude that waits for a prompt.
+/// Without an end, a message waits with no end when no queued turn runs (the T-21 case).
+pub const QUIET_HOLD_MS: u64 = 10_000;
+
 /// How recent the last PTY output must be, at 2000 ms after an answer key, to count as "output
 /// still comes" (spec 4.3, approval of a long tool). The output counts if it is less than this
 /// many milliseconds old at that time. A deny stops its output within 0.03 to 0.14 s of the key
@@ -233,6 +239,14 @@ pub struct Machine {
     /// The quiet watch started at a `Stop` that the queued mark kept `working`, and not at a key.
     /// Its end is a turn end, so it gives `done` when the task was marked (T-21).
     queued_watch: bool,
+    /// Claude only: the status `idle` or `done` came from the end of a queued-mark quiet watch
+    /// (T-21), not from a `Stop`, a `SessionStart` or the Esc/Ctrl-C rule. A real queued turn can
+    /// be quiet for 2 s before its first hook event, so Claude may work now. A paste with Enter
+    /// 3 to 17 ms after a `PreToolUse` approves the tool with no dialog (probe P8, T-60). So no
+    /// paste until the next mapped hook event, or until [`QUIET_HOLD_MS`] with no PTY output and
+    /// no hook event (T-76, option (a) of T-72 finding 2). The value is the start of the hold;
+    /// each hook event moves it. The status that the operator sees stays `idle` or `done`.
+    quiet_hold: Option<Millis>,
     /// The quiet watch started with an answer key (Enter or a digit) in `question`, and the check
     /// at key + 2000 ms did not run yet.
     approval_check: bool,
@@ -258,6 +272,7 @@ impl Machine {
             last_output: None,
             quiet_watch: None,
             queued_watch: false,
+            quiet_hold: None,
             approval_check: false,
             task_done: false,
             stop_blocked: false,
@@ -297,6 +312,13 @@ impl Machine {
         self.quiet_watch
     }
 
+    /// The status `idle` or `done` came from the end of a queued-mark quiet watch, no mapped
+    /// hook event came after it, and the hold did not end. `paste_allowed` is false then (see
+    /// `quiet_hold`).
+    pub fn quiet_turn_end(&self) -> bool {
+        self.quiet_hold.is_some()
+    }
+
     /// The time at which a rule fires if nothing else happens. `None` if no rule waits.
     /// The caller sends [`Input::Tick`] at this time.
     pub fn next_deadline(&self) -> Option<Millis> {
@@ -307,15 +329,21 @@ impl Machine {
             (self.status == Status::Starting).then(|| self.started_at.plus(STARTING_LIMIT_MS + 1));
         let quiet = self.quiet_deadline();
         let approval = self.approval_deadline();
-        [starting, quiet, approval].into_iter().flatten().min()
+        let hold = self.hold_deadline();
+        [starting, quiet, approval, hold]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Whether the paste gate of spec 4.5 lets a paste pass, as far as the status goes: the status
     /// is `idle` or `done`, no `PreToolUse` or `PermissionRequest` came after the last `Stop`,
-    /// and a Codex session has had a prompt. The session adds the draft flag and the lock.
+    /// the `idle` or `done` did not come from a queued-mark quiet watch (`quiet_turn_end`), and a
+    /// Codex session has had a prompt. The session adds the draft flag and the lock.
     pub fn paste_allowed(&self) -> bool {
         matches!(self.status, Status::Idle | Status::Done)
             && !self.tool_since_stop
+            && self.quiet_hold.is_none()
             && (self.cli != CliKind::Codex || self.prompt_seen)
     }
 
@@ -346,6 +374,13 @@ impl Machine {
             .flatten()
     }
 
+    /// The end of the hold: [`QUIET_HOLD_MS`] after its start or the last PTY output.
+    fn hold_deadline(&self) -> Option<Millis> {
+        let since = self.quiet_hold?;
+        let from = self.last_output.map_or(since, |output| output.max(since));
+        Some(from.plus(QUIET_HOLD_MS))
+    }
+
     fn clear_watch(&mut self) {
         self.quiet_watch = None;
         self.queued_watch = false;
@@ -354,6 +389,12 @@ impl Machine {
 
     /// The timed rules.
     fn expire(&mut self, now: Millis) {
+        if let Some(deadline) = self.hold_deadline()
+            && now >= deadline
+        {
+            // No output and no hook event for QUIET_HOLD_MS: no queued turn runs (T-21 case).
+            self.quiet_hold = None;
+        }
         if self.status == Status::Starting && now.since(self.started_at) > STARTING_LIMIT_MS {
             self.status = Status::Question;
             self.startup_question = true;
@@ -373,6 +414,7 @@ impl Machine {
             });
             if still_comes {
                 self.clear_watch();
+                self.quiet_hold = None;
                 self.status = Status::Working;
                 return;
             }
@@ -385,6 +427,9 @@ impl Machine {
             self.clear_watch();
             self.queued_turn = false;
             self.tool_since_stop = false;
+            // A queued turn can still run (see `quiet_turn_end`). The Esc/Ctrl-C rule and the
+            // deny rule are real ends.
+            self.quiet_hold = turn_end.then_some(deadline);
             self.status = if turn_end && self.task_done {
                 self.task_done = false;
                 Status::Done
@@ -425,6 +470,11 @@ impl Machine {
 
     fn on_hook(&mut self, event: &HookEvent, now: Millis) {
         let claude = self.cli == CliKind::Claude;
+        // Any hook event, also an ignored one (`SubagentStop`), says that Claude may work: the
+        // hold starts again. A mapped event ends it below.
+        if self.quiet_hold.is_some() {
+            self.quiet_hold = Some(now);
+        }
         let mut watch_queued_turn = false;
         let (mapped, status) = match &event.kind {
             HookKind::SessionStart => (
@@ -486,6 +536,9 @@ impl Machine {
         };
         self.last_event = Some(mapped);
         self.clear_watch();
+        // A mapped event tells the real state: a `Stop` or `SessionStart` is a real end, any
+        // other event gives `working`, `question` or `stopped`.
+        self.quiet_hold = None;
         if watch_queued_turn {
             // The queued mark kept `working`, but it is not sure that a queued turn runs: Claude
             // sends the same `UserPromptSubmit` for a prompt that it put into the turn that just
@@ -526,6 +579,7 @@ impl Machine {
     fn stop(&mut self) {
         self.status = Status::Stopped;
         self.clear_watch();
+        self.quiet_hold = None;
         self.queued_turn = false;
         self.startup_question = false;
     }
@@ -855,8 +909,12 @@ mod tests {
         assert_eq!(rig.machine.next_deadline(), Some(Millis(last + QUIET_MS)));
         assert_eq!(rig.at(last + QUIET_MS - 1, Input::Tick), None);
         assert_eq!(rig.at(last + QUIET_MS, Input::Tick), Some(Status::Idle));
-        assert!(rig.machine.paste_allowed());
-        assert_eq!(rig.machine.next_deadline(), None);
+        // T-76: a quiet queued turn may run, so no paste in this `idle` until the hold ends.
+        assert!(!rig.machine.paste_allowed());
+        assert_eq!(
+            rig.machine.next_deadline(),
+            Some(Millis(last + QUIET_MS + QUIET_HOLD_MS))
+        );
     }
 
     #[test]
@@ -1633,6 +1691,138 @@ mod tests {
     }
 
     // ---- paste_allowed -------------------------------------------------------------------------
+
+    /// A Claude rig in the `idle` of a queued-mark quiet watch (T-21): the second prompt went
+    /// into the turn that ran, the Stop kept `working`, then 2000 ms of quiet output.
+    fn claude_quiet_turn_end(task_done: bool) -> Rig {
+        let mut rig = Rig::claude_working();
+        rig.hook(HookKind::UserPromptSubmit); // queued mark
+        if task_done {
+            rig.after(10, Input::TaskMarkedDone);
+        }
+        assert_eq!(rig.hook(HookKind::Stop), None);
+        let expected = if task_done {
+            Status::Done
+        } else {
+            Status::Idle
+        };
+        assert_eq!(rig.after(QUIET_MS, Input::Tick), Some(expected));
+        assert!(rig.machine.quiet_turn_end());
+        rig
+    }
+
+    /// T-76 (T-72 finding 2, option (a)): an `idle` or `done` from the queued-mark quiet watch
+    /// does not permit a paste. Red on main at 620a6d9: `paste_allowed()` was true.
+    #[test]
+    fn no_paste_after_a_queued_mark_quiet_watch() {
+        for task_done in [false, true] {
+            let mut rig = claude_quiet_turn_end(task_done);
+            assert!(!rig.machine.paste_allowed(), "task_done {task_done}");
+            // Output and ignored events do not end it. Keys of the operator in `idle` start no
+            // rule and do not end it.
+            rig.after(10, Input::PtyOutput);
+            rig.hook(HookKind::Notification);
+            rig.hook(HookKind::SubagentStop);
+            rig.after(10, Input::OperatorKey(KeyKind::Esc));
+            rig.after(10, Input::OperatorKey(KeyKind::CtrlC));
+            assert_eq!(rig.after(QUIET_MS, Input::Tick), None);
+            assert!(!rig.machine.paste_allowed(), "task_done {task_done}");
+        }
+    }
+
+    /// The T-21 case: no queued turn runs. After QUIET_HOLD_MS with no output and no hook event,
+    /// the paste is permitted. Red on a build with no end of the hold.
+    #[test]
+    fn the_hold_ends_after_quiet_hold_ms_of_silence() {
+        for task_done in [false, true] {
+            let mut rig = claude_quiet_turn_end(task_done);
+            let start = rig.now;
+            assert_eq!(
+                rig.machine.next_deadline(),
+                Some(Millis(start + QUIET_HOLD_MS))
+            );
+            assert_eq!(rig.at(start + QUIET_HOLD_MS - 1, Input::Tick), None);
+            assert!(!rig.machine.paste_allowed(), "task_done {task_done}");
+            assert_eq!(
+                rig.at(start + QUIET_HOLD_MS, Input::Tick),
+                None,
+                "status stays"
+            );
+            assert!(!rig.machine.quiet_turn_end());
+            assert!(rig.machine.paste_allowed(), "task_done {task_done}");
+            assert_eq!(rig.machine.next_deadline(), None);
+        }
+    }
+
+    /// A queued turn that was quiet for 2 s and then draws output: output and hook events start
+    /// the hold again, so it never permits a paste while the turn draws.
+    #[test]
+    fn a_queued_turn_that_draws_output_never_ends_the_hold() {
+        let mut rig = claude_quiet_turn_end(false);
+        // Output each 1 s for 60 s.
+        for _ in 0..60 {
+            rig.after(1_000, Input::PtyOutput);
+            rig.after(0, Input::Tick);
+            assert!(!rig.machine.paste_allowed(), "at {}", rig.now);
+        }
+        // Then a quiet subagent: its SubagentStop moves the hold too.
+        rig.after(QUIET_HOLD_MS - 100, Input::Tick);
+        rig.hook(HookKind::SubagentStop);
+        assert_eq!(
+            rig.machine.next_deadline(),
+            Some(Millis(rig.now + QUIET_HOLD_MS))
+        );
+        rig.after(QUIET_HOLD_MS - 1, Input::Tick);
+        assert!(!rig.machine.paste_allowed());
+        // Then 10 s of silence: the hold ends.
+        rig.after(1, Input::Tick);
+        assert!(rig.machine.paste_allowed());
+    }
+
+    /// The real queued turn ran quietly and ended with a `Stop`: that `idle` permits a paste.
+    #[test]
+    fn a_stop_after_a_quiet_turn_end_permits_a_paste() {
+        let mut rig = claude_quiet_turn_end(false);
+        assert_eq!(rig.hook(HookKind::Stop), None, "idle stays idle");
+        assert!(!rig.machine.quiet_turn_end());
+        assert!(rig.machine.paste_allowed());
+        // From `done`, the Stop gives `idle` (the mark was used by the watch).
+        let mut rig = claude_quiet_turn_end(true);
+        assert_eq!(rig.hook(HookKind::Stop), Some(Status::Idle));
+        assert!(rig.machine.paste_allowed());
+        // A SessionStart (a /clear) is a real idle too.
+        let mut rig = claude_quiet_turn_end(false);
+        rig.hook(HookKind::SessionStart);
+        assert!(rig.machine.paste_allowed());
+    }
+
+    /// The queued turn shows itself with a tool, then ends: the normal rules apply again. The
+    /// Esc/Ctrl-C rule gives a real idle.
+    #[test]
+    fn a_queued_turn_that_shows_itself_ends_the_hold() {
+        let mut rig = claude_quiet_turn_end(false);
+        assert_eq!(rig.hook(HookKind::PreToolUse), Some(Status::Working));
+        assert!(!rig.machine.quiet_turn_end());
+        assert!(!rig.machine.paste_allowed(), "working");
+        assert_eq!(rig.hook(HookKind::Stop), Some(Status::Idle));
+        assert!(rig.machine.paste_allowed());
+        // Esc in the turn, then 2000 ms quiet: a real idle.
+        let mut rig = claude_quiet_turn_end(false);
+        rig.hook(HookKind::PostToolUse);
+        rig.after(10, Input::OperatorKey(KeyKind::Esc));
+        assert_eq!(rig.after(QUIET_MS, Input::Tick), Some(Status::Idle));
+        assert!(!rig.machine.quiet_turn_end());
+        assert!(rig.machine.paste_allowed());
+        // A normal Stop never sets the hold.
+        let mut rig = Rig::claude_working();
+        rig.hook(HookKind::Stop);
+        assert!(!rig.machine.quiet_turn_end());
+        assert!(rig.machine.paste_allowed());
+        // The process ends: the hold ends with it.
+        let mut rig = claude_quiet_turn_end(false);
+        rig.after(10, Input::ProcessExit);
+        assert!(!rig.machine.quiet_turn_end());
+    }
 
     #[test]
     fn paste_allowed_in_idle_after_a_stop() {
