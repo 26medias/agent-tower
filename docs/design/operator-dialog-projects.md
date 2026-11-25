@@ -2,7 +2,7 @@
 
 Author: Ines (Product Designer). Dates: 2026-11-24 (first version), 2026-11-24 (after the operator decisions of the gate T-37). Task T-32. Parent: T-25 (the issue list of the operator, word for word). The operator keeps "specs only": no build starts until the operator says so.
 
-The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `0b34a8f` of its branch (written "T-31" below; section numbers and lines of that commit). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
+The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `22cc87f` of its branch (written "T-31" below; section numbers and lines of that commit). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
 
 Labels: **DECISION (operator, 2026-11-24)** for a choice that the operator made at the gate T-37 (word for word in a comment on T-36). **DECISION (default, operator can change at the gate)** for a choice that the operator did not make. **NOT TRACED** for a fact that I did not verify.
 
@@ -446,9 +446,9 @@ The app makes the project `main` with the name of the floor (and its branch and 
 
 ## 6. Agreed with Viktor
 
-All names, states and texts of this note are the ones of T-31 at `0b34a8f`, or Viktor sent them to me (messages of 2026-11-24):
+All names, states and texts of this note are the ones of T-31 at `22cc87f`, or Viktor sent them to me (messages of 2026-11-24):
 
-- The one wait text "Waits: you have unsent text here." for the tab and the toast (A.6, line 100), "Waits for the end of the turn." (A.7), and "Waits for its next tool call." for a working Claude (A.4 line 62, A.7 line 113; the screen text is of this note, after the check T-72: T-31 has no tab text for this case).
+- The one wait text "Waits: you have unsent text here." for the tab and the toast (A.6, line 100), "Waits for the end of the turn." (A.7), and "Waits for its next tool call." for a working Claude (A.4 line 62, A.7 line 113; the same text in T-31 A.7, line 113, after the check T-72).
 - "A message is in the input box; it was not sent." for a paste that the prompt gate stopped (A.5 step 5).
 - `loop_suspected` (A.8).
 - The team choice of "New project" and its two texts; `project/<slug>`; "Merge into <base branch>" (`project_merge`) and "Update from <base branch>" (`project_update`); the refusal of a branch that changes files under `.swarm/` (B.8 (c2)); the line for a floor with no git (B.4, line 221).
