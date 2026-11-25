@@ -3,10 +3,12 @@
 //! The machine is pure. It does no I/O and it reads no clock. The caller gives the time with each
 //! input as a [`Millis`] value, so tests are exact. Two rules depend on time: the quiet watch of
 //! Claude after Esc, Ctrl-C or an answer key (2 s with no PTY output), and the start limit
-//! (20 s with no hook). The quiet watch also starts at a Claude `Stop` that the queued-turn mark
-//! kept `working`: if no queued turn draws output, the turn has ended. The machine checks both rules at the start of each [`Machine::apply`]. The
-//! caller should also send [`Input::Tick`] at [`Machine::next_deadline`], so that the change shows
-//! at the right time and not at the next input.
+//! (20 s with no hook). The quiet watch also starts at a Claude `Stop` that the queued-turn
+//! mark kept `working`: if no queued turn writes output, the turn has ended, and the result is
+//! `idle`, or `done` when the task was marked. The machine checks both rules at the start of
+//! each [`Machine::apply`]. The caller should also send [`Input::Tick`] at
+//! [`Machine::next_deadline`], so that the change shows at the right time and not at the next
+//! input.
 //!
 //! "Last event wins": the machine never counts submits against stops. "Last event" means the last
 //! event that the table of spec 4.3 maps. Ignored events (`SubagentStop`, `Notification` of the
@@ -223,17 +225,13 @@ pub struct Machine {
     status: Status,
     started_at: Millis,
     last_event: Option<MappedEvent>,
-    /// Claude only: a prompt was submitted during a turn. The next `Stop` keeps `working`, and it
-    /// starts a quiet watch (see `queued_watch`).
+    /// Claude only: a prompt was submitted during a turn. The next `Stop` keeps `working`.
     queued_turn: bool,
     last_output: Option<Millis>,
-    /// Claude only: time of the key, or of the `Stop`, that started the quiet watch.
+    /// Claude only: time of the key that started the quiet watch.
     quiet_watch: Option<Millis>,
-    /// The quiet watch started at a `Stop` that the queued-turn mark kept `working`. The CLI can
-    /// take a prompt in during the turn (Claude Code 2.1.330, PROBED for T-21): then no queued
-    /// turn comes after that `Stop`, and no other event comes. If the PTY is quiet for
-    /// `QUIET_MS`, the turn has ended. A queued turn that runs draws its output, so it keeps
-    /// `working`, and its first hook event ends the watch.
+    /// The quiet watch started at a `Stop` that the queued mark kept `working`, and not at a key.
+    /// Its end is a turn end, so it gives `done` when the task was marked (T-21).
     queued_watch: bool,
     /// The quiet watch started with an answer key (Enter or a digit) in `question`, and the check
     /// at key + 2000 ms did not run yet.
@@ -294,7 +292,7 @@ impl Machine {
         self.last_output
     }
 
-    /// The time of the key that started the quiet watch, if a watch runs.
+    /// The time of the key or the `Stop` that started the quiet watch, if a watch runs.
     pub fn quiet_watch_since(&self) -> Option<Millis> {
         self.quiet_watch
     }
@@ -382,7 +380,7 @@ impl Machine {
         if let Some(deadline) = self.quiet_deadline()
             && now >= deadline
         {
-            // A watch that started at a `Stop` is a turn end: it gives `done` like a `Stop` does.
+            // A watch that started at a `Stop` ends a turn: it gives `done` as a `Stop` does.
             let turn_end = self.queued_watch;
             self.clear_watch();
             self.queued_turn = false;
@@ -418,8 +416,8 @@ impl Machine {
             _ => false,
         };
         if starts_watch {
-            self.queued_watch = false;
             self.quiet_watch = Some(now);
+            self.queued_watch = false;
             self.approval_check =
                 self.status == Status::Question && matches!(key, KeyKind::Enter | KeyKind::Digit);
         }
@@ -427,20 +425,24 @@ impl Machine {
 
     fn on_hook(&mut self, event: &HookEvent, now: Millis) {
         let claude = self.cli == CliKind::Claude;
-        let mut queued_stop = false;
+        let mut watch_queued_turn = false;
         let (mapped, status) = match &event.kind {
             HookKind::SessionStart => (
                 MappedEvent::SessionStart,
-                if claude {
-                    Status::Idle
-                } else {
+                // Claude and OpenCode send it when the prompt is ready. Codex sends it at the
+                // first prompt.
+                if self.cli == CliKind::Codex {
                     Status::Working
+                } else {
+                    Status::Idle
                 },
             ),
             HookKind::UserPromptSubmit => {
                 self.prompt_seen = true;
                 if self.status == Status::Working {
-                    // Claude starts a queued turn after the next Stop, with no event at its start.
+                    // Claude can start a queued turn after the next Stop, with no event at its
+                    // start. It can also put the prompt into the turn that runs (a report of a
+                    // subagent, a notification of a background task), and then no turn follows.
                     // A Codex steering prompt does not queue a turn.
                     self.queued_turn |= claude;
                 } else {
@@ -460,8 +462,8 @@ impl Machine {
             }
             HookKind::Stop => {
                 self.tool_since_stop = false;
-                // A stop that the app blocked does not use the queued-turn mark.
-                queued_stop = claude && self.queued_turn && !self.stop_blocked;
+                // This Stop uses the queued mark. See the quiet watch below.
+                watch_queued_turn = claude && self.queued_turn && !self.stop_blocked;
                 (MappedEvent::Stop, self.status_after_stop(claude))
             }
             HookKind::Interrupt if !claude => {
@@ -484,9 +486,13 @@ impl Machine {
         };
         self.last_event = Some(mapped);
         self.clear_watch();
-        if queued_stop {
+        if watch_queued_turn {
+            // The queued mark kept `working`, but it is not sure that a queued turn runs: Claude
+            // sends the same `UserPromptSubmit` for a prompt that it put into the turn that just
+            // ended. A turn that runs writes output all the time. So if the output stays quiet,
+            // no turn runs, and the quiet watch gives `idle`. Without this, the status stays
+            // `working` with no end and the app never pastes the waiting messages.
             self.quiet_watch = Some(now);
-            self.queued_watch = true;
         }
         self.startup_question = false;
         if status == Status::Idle && mapped != MappedEvent::Stop {
@@ -497,6 +503,8 @@ impl Machine {
         } else {
             self.status = status;
         }
+        // The watch of a queued mark (above) ends a turn: see `queued_watch`.
+        self.queued_watch = watch_queued_turn;
     }
 
     /// The status that a `Stop` gives, and the marks that it uses up.
@@ -830,111 +838,59 @@ mod tests {
         assert_eq!(rig.hook(HookKind::Stop), Some(Status::Idle));
     }
 
-    /// T-21. Claude Code 2.1.330 takes a prompt in during the turn: `UserPromptSubmit` at once,
-    /// then ONE `Stop`, and no queued turn. With no quiet rule the status stayed `working`.
+    /// The defect of 2026-11-23: Claude put a prompt (the report of a subagent) into the turn
+    /// that ran. The queued mark was set, the Stop kept `working`, no queued turn came, and the
+    /// status stayed `working` with no end.
     #[test]
-    fn claude_prompt_taken_in_during_a_turn_gives_idle_after_the_quiet_time() {
+    fn claude_queued_mark_with_no_queued_turn_gives_idle_after_quiet() {
         let mut rig = Rig::claude();
         rig.hook(HookKind::SessionStart);
         rig.hook(HookKind::UserPromptSubmit);
-        rig.hook(HookKind::UserPromptSubmit);
-        assert!(rig.machine.queued_turn());
-        // The only Stop of the turn. The mark keeps `working`, and the quiet watch starts.
+        rig.hook(HookKind::UserPromptSubmit); // put into the turn that runs
         assert_eq!(rig.hook(HookKind::Stop), None);
-        let stop = rig.now;
-        assert_eq!(rig.machine.next_deadline(), Some(Millis(stop + QUIET_MS)));
-        assert_eq!(rig.at(stop + QUIET_MS - 1, Input::Tick), None);
         assert_eq!(rig.status(), Status::Working);
-        assert_eq!(rig.at(stop + QUIET_MS, Input::Tick), Some(Status::Idle));
+        // The last output of the turn. Then the CLI is quiet.
+        rig.after(50, Input::PtyOutput);
+        let last = rig.now;
+        assert_eq!(rig.machine.next_deadline(), Some(Millis(last + QUIET_MS)));
+        assert_eq!(rig.at(last + QUIET_MS - 1, Input::Tick), None);
+        assert_eq!(rig.at(last + QUIET_MS, Input::Tick), Some(Status::Idle));
         assert!(rig.machine.paste_allowed());
         assert_eq!(rig.machine.next_deadline(), None);
-        // The next turn is a usual turn: one Stop gives idle.
-        assert_eq!(rig.hook(HookKind::UserPromptSubmit), Some(Status::Working));
-        assert!(!rig.machine.queued_turn());
-        assert_eq!(rig.hook(HookKind::Stop), Some(Status::Idle));
     }
 
     #[test]
-    fn claude_queued_turn_that_draws_output_keeps_working_until_its_stop() {
+    fn claude_queued_turn_that_runs_stays_working_while_output_comes() {
         let mut rig = Rig::claude();
         rig.hook(HookKind::SessionStart);
         rig.hook(HookKind::UserPromptSubmit);
         rig.hook(HookKind::UserPromptSubmit);
         assert_eq!(rig.hook(HookKind::Stop), None);
-        // The queued turn runs with no event: it draws each 500 ms for 6 s.
-        for _ in 0..12 {
+        // The queued turn runs for 10 s with no hook event. Its output comes each 500 ms.
+        for _ in 0..20 {
             assert_eq!(rig.after(500, Input::PtyOutput), None);
-            assert_eq!(rig.after(0, Input::Tick), None);
         }
         assert_eq!(rig.status(), Status::Working);
-        // Its first hook event ends the watch: a long quiet tool does not give idle.
-        assert_eq!(rig.hook(HookKind::PreToolUse), None);
-        assert_eq!(rig.machine.next_deadline(), None);
+        // A tool of the queued turn ends the watch. A long quiet tool does not give idle.
+        rig.hook(HookKind::PreToolUse);
         assert_eq!(rig.after(60_000, Input::Tick), None);
-        assert_eq!(rig.hook(HookKind::PostToolUse), None);
+        assert_eq!(rig.status(), Status::Working);
         assert_eq!(rig.hook(HookKind::Stop), Some(Status::Idle));
     }
 
     #[test]
-    fn claude_output_after_the_stop_moves_the_quiet_time() {
+    fn a_stop_that_the_app_blocked_starts_no_quiet_watch() {
         let mut rig = Rig::claude();
         rig.hook(HookKind::SessionStart);
         rig.hook(HookKind::UserPromptSubmit);
-        rig.hook(HookKind::UserPromptSubmit);
-        rig.hook(HookKind::Stop);
-        let stop = rig.now;
-        // The CLI draws its prompt 300 ms after the Stop, and then it is quiet.
-        rig.at(stop + 300, Input::PtyOutput);
-        assert_eq!(rig.at(stop + QUIET_MS, Input::Tick), None);
-        assert_eq!(
-            rig.at(stop + 300 + QUIET_MS, Input::Tick),
-            Some(Status::Idle)
-        );
-    }
-
-    /// The case of T-21 with the Stop hook of the app: the block continues the turn and does not
-    /// use the mark. The Stop that ends the turn uses it, and the quiet time gives idle.
-    #[test]
-    fn claude_blocked_stop_keeps_the_mark_and_the_last_stop_starts_the_watch() {
-        let mut rig = Rig::claude();
-        rig.hook(HookKind::SessionStart);
-        rig.hook(HookKind::UserPromptSubmit);
-        rig.hook(HookKind::UserPromptSubmit);
+        rig.hook(HookKind::UserPromptSubmit); // queued mark
         rig.after(10, Input::StopBlockedByApp);
         assert_eq!(rig.hook(HookKind::Stop), None);
-        assert!(rig.machine.queued_turn());
-        // No watch after a blocked stop: the turn goes on, also if it is quiet for a long time.
         assert_eq!(rig.machine.next_deadline(), None);
-        assert_eq!(rig.after(30_000, Input::Tick), None);
+        assert_eq!(rig.after(60_000, Input::Tick), None);
+        // The stop after the block uses the mark and starts the watch.
         assert_eq!(rig.hook(HookKind::Stop), None);
-        assert!(!rig.machine.queued_turn());
         assert_eq!(rig.after(QUIET_MS, Input::Tick), Some(Status::Idle));
-    }
-
-    #[test]
-    fn claude_quiet_time_after_a_stop_gives_done_when_the_task_was_marked() {
-        let mut rig = Rig::claude();
-        rig.hook(HookKind::SessionStart);
-        rig.hook(HookKind::UserPromptSubmit);
-        rig.hook(HookKind::UserPromptSubmit);
-        rig.after(10, Input::TaskMarkedDone);
-        assert_eq!(rig.hook(HookKind::Stop), None);
-        assert_eq!(rig.after(QUIET_MS, Input::Tick), Some(Status::Done));
-        // An interrupt is not a turn end: Esc and quiet give idle, also with the task mark.
-        let mut rig = Rig::claude_working();
-        rig.after(10, Input::TaskMarkedDone);
-        rig.after(10, Input::OperatorKey(KeyKind::Esc));
-        assert_eq!(rig.after(QUIET_MS, Input::Tick), Some(Status::Idle));
-    }
-
-    #[test]
-    fn codex_stop_never_starts_a_quiet_watch() {
-        let mut rig = Rig::codex();
-        rig.hook(HookKind::SessionStart);
-        rig.hook(HookKind::UserPromptSubmit);
-        rig.hook(HookKind::UserPromptSubmit);
-        assert_eq!(rig.hook(HookKind::Stop), Some(Status::Idle));
-        assert_eq!(rig.machine.next_deadline(), None);
     }
 
     #[test]
@@ -1087,6 +1043,34 @@ mod tests {
     }
 
     // ---- Claude quiet watch ----------------------------------------------------------------------
+
+    /// T-21 (T-22 finding 2): a watch that started at a `Stop` ends a turn, so a marked task gives
+    /// `done`, as the `Stop` would. A watch that started at a key is an interrupt: `idle`.
+    #[test]
+    fn claude_quiet_time_after_a_stop_gives_done_when_the_task_was_marked() {
+        let mut rig = Rig::claude();
+        rig.hook(HookKind::SessionStart);
+        rig.hook(HookKind::UserPromptSubmit);
+        rig.hook(HookKind::UserPromptSubmit);
+        rig.after(10, Input::TaskMarkedDone);
+        assert_eq!(rig.hook(HookKind::Stop), None);
+        assert_eq!(rig.after(QUIET_MS, Input::Tick), Some(Status::Done));
+        // An interrupt is not a turn end: Esc and quiet give idle, also with the task mark.
+        let mut rig = Rig::claude_working();
+        rig.after(10, Input::TaskMarkedDone);
+        rig.after(10, Input::OperatorKey(KeyKind::Esc));
+        assert_eq!(rig.after(QUIET_MS, Input::Tick), Some(Status::Idle));
+    }
+
+    #[test]
+    fn codex_stop_never_starts_a_quiet_watch() {
+        let mut rig = Rig::codex();
+        rig.hook(HookKind::SessionStart);
+        rig.hook(HookKind::UserPromptSubmit);
+        rig.hook(HookKind::UserPromptSubmit);
+        assert_eq!(rig.hook(HookKind::Stop), Some(Status::Idle));
+        assert_eq!(rig.machine.next_deadline(), None);
+    }
 
     #[test]
     fn esc_in_working_then_two_seconds_of_quiet_gives_idle() {
@@ -1712,6 +1696,25 @@ mod tests {
         assert!(!rig.machine.paste_allowed(), "question");
         assert_eq!(rig.hook(HookKind::Interrupt), Some(Status::Idle));
         assert!(rig.machine.paste_allowed());
+    }
+
+    #[test]
+    fn opencode_goes_idle_at_session_start_and_follows_its_events() {
+        let mut rig = Rig::new(CliKind::Opencode);
+        assert_eq!(rig.status(), Status::Starting);
+        assert!(!rig.machine.paste_allowed(), "starting");
+        assert_eq!(rig.hook(HookKind::SessionStart), Some(Status::Idle));
+        // Unlike Codex, no prompt is needed before the first paste.
+        assert!(rig.machine.paste_allowed(), "idle after SessionStart");
+        assert_eq!(rig.hook(HookKind::UserPromptSubmit), Some(Status::Working));
+        assert!(!rig.machine.paste_allowed(), "working");
+        assert_eq!(
+            rig.hook(HookKind::PermissionRequest),
+            Some(Status::Question)
+        );
+        assert_eq!(rig.hook(HookKind::PostToolUse), Some(Status::Working));
+        assert_eq!(rig.hook(HookKind::Stop), Some(Status::Idle));
+        assert!(rig.machine.paste_allowed(), "idle after Stop");
     }
 
     #[test]
