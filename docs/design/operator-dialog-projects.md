@@ -2,7 +2,7 @@
 
 Author: Ines (Product Designer). Dates: 2026-11-24 (first version), 2026-11-24 (after the operator decisions of the gate T-37). Task T-32. Parent: T-25 (the issue list of the operator, word for word). The operator keeps "specs only": no build starts until the operator says so.
 
-The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `7110af8` of its branch (written "T-31" below; section numbers and lines of that commit). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
+The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `dbed50c` of its branch (written "T-31" below; section numbers and lines of that commit). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
 
 Labels: **DECISION (operator, 2026-11-24)** for a choice that the operator made at the gate T-37 (word for word in a comment on T-36). **DECISION (default, operator can change at the gate)** for a choice that the operator did not make. **NOT TRACED** for a fact that I did not verify.
 
@@ -141,11 +141,14 @@ No limit holds a message (T-31 A.8, lines 147-166). When two employees send each
 
 **Purpose.** The operator sees the CLI and the model of each employee with no click. Today only the bar of the selected employee shows them (`ui/src/lib/components/EmployeeBar.svelte:59-62`).
 
-**Data (T-31 C.4, lines 401-412).** At each start the app stores the `cli`, `model` and `effort` that it gave to the CLI; `SessionView` and `org_chart` carry them. The UI shows the values of the session, or of the employee file when no session exists, with "default" for a null model. The model that a live session really runs (after `/model` in the CLI) is not available for Claude (PROBED by Viktor: no `model` field in its hook payloads). Codex and OpenCode: NOT TRACED (probe P8 step 7).
+**Data (T-31 C.4, lines 401-412).** At each start the app stores the `cli`, `model` and `effort` that it gave to the CLI; `SessionView` and `org_chart` carry them. The UI shows the values of the session, or of the employee file when no session exists, with "default" for a null model. The model that a live session really runs is reported by Claude and Codex (T-31 C.4, line 408, PROBED in the TUI after P5): Claude gives `model` in `SessionStart`, Codex in each event. The app stores it as `reported_model` and shows it in place of "configured". OpenCode: NOT TRACED (probe P8 step 7).
 
 **The text.** `<CLI> · <model>`: "Claude · default", "Codex · gpt-6-luna", "OpenCode · zai/glm-5". The CLI name has the colour of today: Claude `#ff9a62`, Codex `#7dbcff`, OpenCode `#c3a3ff` (`EmployeeBar.svelte:195-205`). The model is `--dim`. The effort, when there is one, follows the model: "Claude · opus · high".
 
-- The tooltip of each place says: "Configured model. The CLI can use another one after /model." This is the word "configured" of T-31 C.4.
+- Which model shows (T-31 C.4):
+    - A live session with a `reported_model` (Claude after `SessionStart`, Codex after its first event): that model, with no extra word. The tooltip says "Model reported by <CLI>." When it differs from the employee file, the tooltip adds "Configured: <model>."
+    - No reported model (OpenCode, a session before its first event, or no live session): the model of the session or of the employee file, and the tooltip "Configured model. The CLI can use another one after /model." This is the word "configured" of T-31 C.4.
+    - An operator `/model` in a Claude or Codex session: the line shows the new model at the next event that reports it (NOT TRACED: that `SessionStart` fires again after `/model` for Claude; P8 step 7).
 - Today `modelDisplay` gives "<model> (floor default)" and "CLI default" (`ui/src/lib/models.ts:127-134`). Keep "(floor default)" when the floor default fills the model, because it tells the operator where the value comes from: **DECISION (operator, 2026-11-24)**, Ines Q3. Use "default" (T-31) in place of "CLI default".
 
 **Where.** The second line in each session tab: **DECISION (operator, 2026-11-24)**, Ines Q4, with the check of 7 tabs at 1280 px (step 5 of the test).
@@ -158,14 +161,14 @@ No limit holds a message (T-31 A.8, lines 147-166). When two employees send each
 | Roster row (`ui/src/lib/components/Roster.svelte:37-43`) | After the name, a short CLI chip (`CL`, `CX`, `OC`, 10 px, border 1 px in the CLI colour), then the model in 11 px `--dim`. The model hides when the row is narrower than 260 px; the chip stays. | — |
 | Employee bar | No change. | — |
 
-**States.** Empty: an employee with no model shows "default". `stopped`: the values of the employee file. A live session: the values that the app gave at its start.
+**States.** Empty: an employee with no model shows "default". `stopped`: the values of the employee file. A live session: the reported model when there is one, else the values that the app gave at its start.
 
 **Acceptance test.**
 
 1. Open a floor with a Claude employee with no model and a Codex employee with the model `gpt-6-luna`.
 2. The session tabs, the org chart cards and the roster show "Claude · default" and "Codex · gpt-6-luna".
 3. Hover the character of the Codex employee in the room. The title has "Codex · gpt-6-luna".
-4. Hover a tab. The tooltip says "Configured model. The CLI can use another one after /model."
+4. Start the Claude employee. After its session starts, its tab shows the model that Claude reported (for example "Claude · claude-haiku-5-5"), and the tooltip says "Model reported by Claude." Hover the tab of a stopped employee: the tooltip says "Configured model. The CLI can use another one after /model."
 5. Make the window 1280 × 800 and open 7 session tabs. Each tab shows its name and the line `<CLI> · <model>`, cut with an ellipsis when it is long; the tab row stays 33 px high, and no text overlaps.
 6. Change the Claude employee to Codex in its form and start it. Its tab shows "Codex", and a fresh session starts, not a resume (T-31 C.4).
 
@@ -193,11 +196,11 @@ A click opens its tab. If it has no live session, the click starts it, or resume
 |     Claude: cannot read the project, and has no  |
 |     tool to change files.                        |
 | ( ) Codex                                        |
-|     Codex: cannot read the project. It has a     |
-|     shell, in a closed view of this computer.    |
+|     Codex: cannot read the project or change the |
+|     rules of the app.                            |
 | ( ) OpenCode                                     |
-|     OpenCode: cannot read the project. It has a  |
-|     shell, in a closed view of this computer.    |
+|     OpenCode: cannot read the project or change  |
+|     the rules of the app.                        |
 |                                                  |
 | Saved for this floor. You can change it in the   |
 | menu of its tab.                                 |
@@ -205,10 +208,9 @@ A click opens its tab. If it has no live session, the click starts it, or resume
 +--------------------------------------------------+
 ```
 
-- The lines under each CLI are the lines of T-31 C.2 (the table at lines 366-371), 12 px `--dim`.
+- The lines under each CLI are the lines of T-31 C.2 (the table at lines 366-371), 12 px `--dim`, with one change from the check T-53: the Codex and OpenCode line is "<CLI>: cannot read the project or change the rules of the app." in place of "…It has a shell, in a closed view of this computer.", because the shell can still read other files of the home folder (T-31 C.2, lines 369-370, the same words). The words "or change the rules of the app" are **true after P6b passes** (they rest on the new binds of the view): before that, the line is "<CLI>: cannot read the project." (the hidden floor folder is PROBED, T-31 C.2).
 - When the file system view of the app does not work on this machine (`bwrap` fails or is missing), the line of Codex and OpenCode is "<CLI>: can read and change the files of this computer, the project too." in `--st-question`, and the radio button stays active (T-31: the operator can still choose it).
 - A CLI that is not installed (the programs check of Settings, `ui/src/lib/components/ProgramsPanel.svelte`) is disabled, with the line "Not installed."
-- When the file system view works on this machine, one more line under the 3 choices, 12 px `--dim`: "It cannot change the settings of <NAME> or the files of your other agents." It is true for each CLI only inside that view, and it rests on probe P6b of T-31 C.2: **true after P6b passes**. So the build shows it only after P6b passed, and never when `bwrap` fails; then the warning line above shows instead (Viktor, 2026-11-24).
 - The first selection is the floor default CLI when there is one, else Claude.
 - `Start` saves the choice and starts the session. `Cancel` closes the picker and starts nothing.
 - The menu of its tab (right-click) has `Change the CLI…`. It opens the same picker with the button `Save`. The new CLI applies at the next start. If the session is live, the picker adds the line "It applies at the next start." and the button `Save and restart`, with the "Sure?" step.
@@ -435,7 +437,7 @@ The app makes the project `main` with the name of the floor (and its branch and 
 
 ## 6. Agreed with Viktor
 
-All names, states and texts of this note are the ones of T-31 at `7110af8`, or Viktor sent them to me (messages of 2026-11-24):
+All names, states and texts of this note are the ones of T-31 at `dbed50c`, or Viktor sent them to me (messages of 2026-11-24):
 
 - The one wait text "Waits: you have unsent text here." for the tab and the toast (A.6, line 98), and "Waits for the end of the turn." (A.7).
 - "A message is in the input box; it was not sent." for a paste that the prompt gate stopped (A.5 step 5).
@@ -452,7 +454,7 @@ Elise (tech-writer) owns the final wording. The texts above are working texts: t
 ## 8. NOT TRACED
 
 - That the session tab of 33 px holds two lines (2).
-- The model of a live Codex or OpenCode session (T-31, probe P8 step 7).
+- The model of a live OpenCode session (T-31, probe P8 step 7), and a new report after `/model` in Claude (2).
 - The desk order of the room for the new employee (4).
 - The programs check of Settings as the source of "Not installed" in the CLI picker (3).
 - How the UI knows that `bwrap` fails (the Codex sandbox probe of today, T-31 C.2) for the picker line (3).
