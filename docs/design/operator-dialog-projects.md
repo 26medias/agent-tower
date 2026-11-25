@@ -4,7 +4,7 @@ Author: Ines (Product Designer). Dates: 2026-11-24 (first version), 2026-11-24 (
 
 The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `63c6ca9` of its branch (written "T-31" below; section numbers and lines of that commit). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
 
-Labels: **DECISION (operator, 2026-11-24)** for a choice that the operator made at the gate T-37 (word for word in a comment on T-36). **DECISION (default, operator can change at the gate)** for a choice that the operator did not make. **NOT TRACED** for a fact that I did not verify.
+Labels: **DECISION (operator, 2026-11-24)** for a choice that the operator made at the gate T-37 (word for word in a comment on T-36). **DECISION (operator, 2026-11-25)** for a choice of the operator's "accept all" (Ada's comment on T-25, 2026-11-25). **DECISION (default, operator can change at the gate)** for a choice that the operator did not make. **NOT TRACED** for a fact that I did not verify.
 
 Each `path:line` of the UI is for `main` at `694a414`. The colour names (`--dim`, `--st-question`, ...) are the CSS names of today (`ui/src/app.css:3-28`).
 
@@ -173,6 +173,58 @@ No limit holds a message (T-31 A.8, lines 154-173). When two employees send each
 5. Make the window 1280 × 800 and open 7 session tabs. Each tab shows its name and the line `<CLI> · <model>`, cut with an ellipsis when it is long; the tab row stays 33 px high, and no text overlaps.
 6. Change the Claude employee to Codex in its form and start it. Its tab shows "Codex", and a fresh session starts, not a resume (T-31 C.4).
 
+### 2.1 The online tools of the account, for each employee (G13)
+
+**Purpose.** A Codex employee can get the plugins and apps of the ChatGPT account, and a Claude employee the claude.ai connectors (T-31 G13). These tools act outside the floor (mail, documents, calendars), and the permission rules of the app do not know them. They are off for each employee by default, and the operator turns them on for one employee: **DECISION (operator, 2026-11-25)**, item 6, option B.
+
+**Data** (W spec C.6, task T-81 at `b777c6d`, lines 462-481; agreed with Viktor, 2026-11-25). A field of the employee file, `account_tools` (`true` or `false`; missing = `false`). With `false`:
+
+- Codex starts with `-c features.plugins=false -c features.apps=false` (P6c). The MCP servers of the operator's Codex config stay (P6d step 2).
+- Claude: the variable `ENABLE_CLAUDEAI_MCP_SERVERS=false`, if probe P6d passes; it turns off only the claude.ai connectors. Else `--strict-mcp-config`, which also turns off the operator's own MCP servers and the `.mcp.json` of the project (C.6, line 471). The text of the setting says which case applies.
+
+With `true`, the start is as today. Web search is not an account tool and stays on (Viktor). A change applies at the next start; `SessionView` carries the value given at the start of the session, as `cli` and `model`. The Floor Manager has them off at all times, with no setting.
+
+**Where the operator sets it: the employee form** (`ui/src/lib/components/EmployeeForm.svelte`), under the row "Model / Effort" (`:174-192`), because it belongs with the CLI.
+
+```
+| Model                     | Effort            |
+| [ floor default        v] | [ default      v] |
+|                                               |
+| [ ] Online tools of your account              |
+|     Lets <name> use the connectors of your    |
+|     claude.ai account (mail, documents,       |
+|     calendars). They act outside the floor,   |
+|     and Agent Tower does not check them.      |
+```
+
+- A checkbox, default not checked, label "Online tools of your account" (13 px, `--text`).
+- The help line under it (12 px `--dim`) follows the CLI of the form:
+    - Claude: "Lets <name> use the connectors of your claude.ai account (mail, documents, calendars). They act outside the floor, and <NAME> does not check them." While the app uses `--strict-mcp-config` (P6d has not passed), one more sentence: "While it is off, <name> also gets none of your own MCP servers."
+    - Codex: "Lets <name> use the plugins and apps of your ChatGPT account. They act outside the floor, and <NAME> does not check them."
+    - OpenCode: the checkbox is disabled, with "Not checked yet for OpenCode." (NOT TRACED: probe P6d gets an OpenCode step after the Z.AI reset, Viktor). If that step finds no account tools, the text becomes "OpenCode has no online tools of an account."
+- When the operator checks it, a box shows under the help line, border 1 px `--st-question`: "<name> can then send your floor's tasks and messages to these services." `Save` keeps the change; no other step.
+- With a live session, one line under the box: "It applies at the next start of <name>."
+- A change to true is a raise (G12, test R-6): the operator makes it in this form. A change to true by the Floor Manager is a proposal that the operator accepts in this form, as a policy raise (section 3, "A raise of a permission policy"). A change to false applies at once, with no question (agreed with Viktor).
+
+**How the screen shows that it is on.** Only when it is on; off is the default and shows nothing.
+
+| Place | Mark |
+|-------|------|
+| Session tab, second line (section 2) | `<CLI> · <model> · online`; the word `online` in `--st-question`. |
+| Org chart card (`HierarchyChart.svelte:60-72`) | A chip `online` (the `n-chip` style, `:67-71`), in `--st-question`, on the line of the CLI and the model. |
+| Roster row | No mark: the row has no room. The tooltip of the CLI chip says it. |
+| Tooltip of each mark | "Online tools of your account are on for <name>." |
+
+**States.** Empty: off, no mark. A stopped employee with the setting on: the marks show (the setting is of the employee). A session that started before the change: the tooltip adds "Since the last start of <name>." until the next start, because the session runs with the old value (`SessionView` carries the value of the start, Viktor).
+
+**Acceptance test.**
+
+1. Open the form of a Claude employee. "Online tools of your account" is not checked. Start it: `/mcp` in its terminal lists no claude.ai connector (and, while the app uses `--strict-mcp-config`, none of your own MCP servers: the help line says so).
+2. Check it. The box "… can then send your floor's tasks and messages to these services." shows. Save. The tab shows `· online`, and the org chart card shows the chip `online`.
+3. Restart the employee: `/mcp` lists the claude.ai connectors too.
+4. Open the form of an OpenCode employee: the checkbox is disabled, with its line.
+5. Ask the Floor Manager to turn it on for another employee: a proposal shows (section 3), and nothing changes until you accept it.
+
 ## 3. The Floor Manager
 
 **Purpose.** A helper that changes the floor itself (the look, the teams), at any time. It is outside the hierarchy. It does not touch the project (T-25).
@@ -332,7 +384,7 @@ In the app bar, right of the floor name, because the project changes the whole s
 - After a restart, the active project of each floor is the one of before.
 - Outside its project, a task ID shows with the project name: "Billing · T-4" (toasts, the question dialog, the team activity of another project).
 
-The menu of a tab (right-click). `F2` renames the focused tab.
+The menu of a tab (right-click). `F2` renames the focused tab. `Merge into <base branch>` and `Update from <base branch>` are in this menu only; the task board has no button for them: **DECISION (operator, 2026-11-25)**, item 2.
 
 | Item | Action and rules |
 |------|------------------|
@@ -343,6 +395,17 @@ The menu of a tab (right-click). `F2` renames the focused tab.
 | `Archive` | The "Sure?" step. Disabled while a session of the project is live ("Stop the sessions of this project first."), with uncommitted files in its worktree ("Commit or remove the changes in its worktree first."), and for the last active project ("A floor needs one active project."). |
 
 The same refusal text for changes under `.swarm/` shows when the operator merges a task of the mode `own` on the task board (`task_merge`, T-31 B.8). The refusal of the agent tool `commit` is an answer to the agent, not a screen.
+
+### 5.1a The worktree of a task, on the task board
+
+The agent that makes a task chooses where it works (`worktree` of `task_create`: `project` or `own`, T-31 B.7). The operator sees the choice and does not change it: **DECISION (operator, 2026-11-25)**, item 1.
+
+- `project` (the default: the task works in the project worktree): the card shows no mark. Most tasks are this case, so a mark would be noise.
+- `own` (a task worktree and branch): the card shows the chip of today (`ui/src/lib/components/TaskBoard.svelte:241-243`, style `:566-575`), with the text `own` in place of `branch`. Its tooltip: "Own worktree and branch: <branch>. It merges into project/<slug>."
+- The task detail (`TaskDetail.svelte`) shows one line under the title, 12 px `--dim`: "Worktree: the project worktree" or "Worktree: its own, on <branch>".
+- An `own` task shows `Merge` on the task detail as today; its refusal texts are the ones of 5.1 (also for changes under `.swarm/`).
+
+Acceptance test: (1) Ask the PM to make a small task and a risky task with its own worktree. The small task has no mark; the risky task has the chip `own`, and its tooltip names the branch. (2) Open each task: the line "Worktree: …" says the same. (3) The task detail has no control to change it.
 
 ### 5.2 The dialog "New project"
 
@@ -458,7 +521,7 @@ All names, states and texts of this note are the ones of T-31 at `63c6ca9`, or V
 
 ## 7. Texts
 
-Elise (tech-writer) owns the final wording. The texts above are working texts: the button and toasts of 1.1 to 1.5, the dialog of 1.2 to 1.4, the text format and tooltip of section 2, the button, the picker, the line and the proposal box of section 3, the chip `staff`, the project tab menu and its toasts, the dialog "New project" and its errors. The texts that go to an agent (the answer, the close, "Let's talk about …") and the lines of the CLI picker are fixed in T-31; a change of wording there is a change of T-31.
+Elise (tech-writer) owns the final wording. The texts above are working texts: the button and toasts of 1.1 to 1.5, the dialog of 1.2 to 1.4, the text format and tooltip of section 2, the button, the picker, the line and the proposal box of section 3, the chip `staff`, the project tab menu and its toasts, the dialog "New project" and its errors. New for Elise (T-82): the label, the help lines, the box and the line of "Online tools of your account" (2.1), the mark `online` and its tooltip, the chip `own` and its tooltip, and the line "Worktree: …" of the task detail (5.1a). The texts that go to an agent (the answer, the close, "Let's talk about …") and the lines of the CLI picker are fixed in T-31; a change of wording there is a change of T-31.
 
 ## 8. NOT TRACED
 
