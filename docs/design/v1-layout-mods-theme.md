@@ -12,6 +12,8 @@ Labels:
 - **NOT TRACED**: not verified. Do not build on it.
 - **AGREED WITH VIKTOR**: Viktor answered the point (T-18). Section 13 gives his answer.
 
+Colour, font and shape names such as `--dim`, `--panel-2`, `--accent`, `--accent-ink`, `--danger`, `--st-question`, `--mono` and `--display` are the CSS names of today (`ui/src/app.css:3-28`). From M2 each one is the token of the contract 8.3 with the prefix: `--dim` is `--tower-dim`, `--st-question` is `--tower-st-question`, `--mono` is `--tower-font-mono`, `--display` is `--tower-font-display` (gate 1, T-24, minor list).
+
 Each `path:line` is for the branch `main` at commit `3915a25`. The files in `ui/src` are the same as at `3bb1fc0` (`git diff --stat 3bb1fc0 HEAD -- ui/src` gives no line).
 
 ## 0. Decisions
@@ -174,7 +176,7 @@ The operator decided on 2026-11-23: there is no "Day 1" layout that is fixed in 
 
 ```
 row
- ├─ column                                  320 px   (min 240, max 50 % of the window)
+ ├─ column                                  320 px   (min 240, max 640 px)
  │   ├─ panel  builtin/office-header        104 px
  │   ├─ panel  builtin/agents               weight 3
  │   ├─ panel  builtin/team-activity        weight 2
@@ -272,10 +274,10 @@ row
 
 - The app saves each change to the active layout at once. There is no "Save" button.
 - A built-in layout or an installed layout is a source that the app never changes. The changes of the operator are a changed copy. The row shows `changed` in `--dim`. (AGREED WITH VIKTOR, point 2.) The app keeps the copy in its state folder, `~/.config/dev.agenttower.app/layouts/<name>.json`, not in the agent folder. The app writes a file in `~/.config/agent-tower/layouts/` only for `Save as a new layout...` (a new file).
-- The copy wins while it exists. When the source file changes on disk and a copy exists, the row shows `changed on disk` in `--st-question` in place of `changed`, and toast T14 shows (8.2). The app does not apply the new source until the operator resets.
+- The copy wins while it exists. When the source file changes on disk and a copy exists, the row shows `changed on disk` in `--st-question` in place of `changed`, and toast T14 shows (8.2). After a restart the row keeps this text: it uses the flag `source_changed` of `layouts_list` (AGREED WITH VIKTOR, point 12). The app does not apply the new source until the operator resets.
 - `Reset "<name>"` deletes the changed copy. The entry is disabled when the layout has no change. The first click changes the text to `Sure? Reset "<name>"` for 3 s; the second click does it. This is the pattern of `ConfirmButton.svelte:7`.
-- `Save as a new layout...` asks for a name in a small dialog (one text field, `Save` and `Cancel`). A name that exists gives the error "A layout with this name exists." under the field. The new layout becomes active. The source layout goes back to its state with no change.
-- A click on a layout name applies it at once. The terminal keeps its session, its text and its scroll position (P2: the terminal moves by a move of its DOM node, T-6 "Answers").
+- `Save as a new layout...` asks for a title in a small dialog (one text field, `Save` and `Cancel`). The app makes the file name from the title: lower case, each run of other characters becomes `-`, at most 40 characters (the pattern of the contract 7.1). The line under the field shows it: "File: layouts/<name>.json" in 11 px `--mono` `--dim`. The title goes into the field `title` of the layout, so `layout_save_as(new_name, layout)` needs no change. When the name exists, the app adds a number: `mine-2`, then `mine-3` (AGREED WITH VIKTOR, point 12); the file line shows the final name. A title that gives no letter or digit gives "Use at least one letter or digit." The new layout becomes active. The source layout goes back to its state with no change.
+- A click on a layout name applies it at once. The terminal keeps its session, its text and its scroll position: with the overlay layer its node does not move (T-18 spec 11.4 items 2 and 4).
 - If the layout names a theme (the `theme` field of T-2 section 6), a switch in this menu does not change the theme. Only "Apply" in the Mods window offers it. (AGREED WITH VIKTOR, point 1: the `theme` field is a hint only.)
 - `Manage layouts...` opens the Mods window on the tab "Layouts".
 
@@ -399,7 +401,7 @@ For a target stack of width W and height H:
 
 - One group for each mod, the built-in group first, then by name. The group title is the mod name and its version, 11 px, upper case, `--dim`.
 - A card is 56 px high, with a gap of 6 px: icon 32 × 32 px, the panel title, and `Add` or the text `in the layout` in `--dim`.
-- `Add`, or a drop of the card, adds the panel. `Add` uses the `place` hint of the panel: `left`, `right`, `bottom` = the window edge; `center` = a tab beside the terminal; `tab:<panel-id>` = a tab in the stack of that panel. With no hint, or when the hint is not possible, the panel becomes a tab in the stack that had the focus last.
+- `Add`, or a drop of the card, adds the panel. `Add` uses the `place` hint of the panel (AGREED WITH VIKTOR, point 13): `left`, `right`, `bottom` = a new stack at that window edge; `center` = a new stack above the terminal, with half of its slot; `tab:<full panel id>` = a tab in the stack that holds that panel, for example `tab:builtin/task-board` or `tab:weather/main`. The default is `right`. When the hint is not possible (the target panel is not in the layout), `right` applies.
 - A click on a card that is `in the layout` flashes that panel: border 2 px `--accent` for 1.5 s.
 - The search filters by panel title and mod name. With no result: "No panel has this name."
 - In M1 and M2 the drawer has only the group "AGENT TOWER", and the bottom block is absent. The mod groups and the bottom block come with M3.
@@ -429,7 +431,7 @@ The card: max width 320 px, padding 16 px, background `--panel`, border 1 px `--
 - A built-in panel can show S3 and S4 only. Then the body is "This is a part of Agent Tower." and the buttons are `Reload` and `Copy error`.
 - `Turn on` for a mod that was never approved opens the review dialog (6.4).
 - `Remove from layout` works out of edit mode too. A toast offers `Undo`.
-- `Copy error` copies: the mod id, the version, the path of the mod folder, the path of the file `errors/<mod-id>.error` (T-2 section 8), and the full error text. The operator pastes it to an agent.
+- `Copy error` copies: the mod id, the version, the path of the mod folder, the path of the file `errors/mod-<id>.error` (`.swarm/worktrees/T-18/docs/ipc-mods.md:38`, `:145`), and the full error text. The operator pastes it to an agent.
 - `Copy the install prompt` in S6 copies the install sentence with the source URL, if the layout package gives one. If not, with the mod id.
 - A panel with nothing to show is not a card of this table. The panel decides its text. The texts of today stay: "No floor yet." (`BuildingColumn.svelte:179`), "Nothing yet. Changes of the team show here." (`TeamActivity.svelte:34`).
 - A panel in a tab that is not active stays alive. It gets `visibility: hidden` and keeps its last box (P4, `.swarm/worktrees/T-8/ui/src/lib/probe/HandTree.svelte:69-73`). A tab switch does not load it again. (AGREED WITH VIKTOR, point 8.)
@@ -449,7 +451,7 @@ The tabs: `Mods <n>`, `Layouts <n>`, `Themes <n>`. The count does not include th
 +--------------------------------------+-------------------------------------------+
 | NEEDS YOUR REVIEW                    |  [icon]  Team pulse              1.0.0    |
 | > Team pulse    1.0.0   new   (off)  |  github.com/owner/repo                    |
-|                                      |  Installed today at 12:41                 |
+|                                      |  A mod from a URL                         |
 | ON                                   |                                           |
 |   Weather       0.3.0  update (on )  |  Shows the activity of the team as a      |
 |                                      |  chart.                                   |
@@ -458,7 +460,8 @@ The tabs: `Mods <n>`, `Layouts <n>`, `Themes <n>`. The count does not include th
 |                                      |                                           |
 | BUILT IN                             |  THIS MOD CAN                             |
 |   Agent Tower panels (8)             |  o  Read the floor: employees, sessions,  |
-|                                      |     tasks, messages and activity          |
+|                                      |     tasks, messages, activity, and the    |
+|                                      |     names and folders of your other floors|
 | ------------------------------------ |                                           |
 | Add a mod: tell an agent             |  FILES  ~/.config/agent-tower/mods/       |
 | [ https://github.com/...           ] |         team-pulse      [Open folder]     |
@@ -471,7 +474,7 @@ The list:
 
 - 4 groups, in this order: `NEEDS YOUR REVIEW`, `ON`, `OFF`, `BUILT IN`. A group with no row does not show. In a group the rows are in order of the name.
 - A row is 36 px high: name, version (`--dim`), one badge, a switch.
-- Badges, 11 px, border 1 px in their colour: `new` (`--accent`), `update` (`--st-working`), `needs review` (`--st-question`), `error` (`--danger`), `local` (`--dim`), `auto-update` (`--dim`). When a row has more than one, it shows the first of this order: `error`, `needs review`, `new`, `update`, `local`, `auto-update`.
+- Badges, 11 px, border 1 px in their colour: `new` (`--accent`: never approved), `update` (`--st-working`: the manifest version differs from `approved_version`, AGREED WITH VIKTOR, point 12), `needs review` (`--st-question`), `error` (`--danger`), `local` (`--dim`), `auto-update` (`--dim`). When a row has more than one, it shows the first of this order: `error`, `needs review`, `new`, `update`, `local`, `auto-update`.
 - The switch of a mod that needs a review opens the review dialog. It does not turn the mod on.
 - The row "Agent Tower panels (8)" has no switch. Its detail lists the 8 panels with `Add to layout` for each one.
 - `Reload` in the title bar reads the folders again. It is the fallback when the watcher misses a change (T-2 section 8).
@@ -480,7 +483,7 @@ The list:
 
 The detail of a mod:
 
-- Icon 32 × 32 px, name, version. The source URL (a link, it opens in the browser). "Installed <date> at <time>". The app does not name the installer: it cannot know it.
+- Icon 32 × 32 px, name, version. The source URL (a link, it opens in the browser), or "A local mod". The app does not name the installer or the install time: the record of a mod has neither (`.swarm/worktrees/T-18/docs/ipc-mods.md:129`).
 - The description of the manifest.
 - `PANELS`: each panel with `Add to layout` (disabled, with the text `in the layout`, when a `single` panel is there). `Add to layout` closes the window, adds the panel with its `place` hint and flashes it.
 - `THIS MOD CAN`: the lines of 6.3.
@@ -493,7 +496,7 @@ The detail of a mod:
 - `Copy the update prompt` copies a sentence for an agent. The app never downloads a mod itself (AGREED WITH VIKTOR, point 6).
 - A mod with an error shows the error text in `--mono` in a box with a border of 1 px `--danger`, and `Copy error`.
 
-The tab "Layouts": the same list and detail. Groups: `ACTIVE`, `INSTALLED`, `BUILT IN`. The detail has a picture (480 × 270 px) if the package has a `preview.png`, the list "NEEDS THESE MODS" with `installed`, `off` or `missing` for each one, and the buttons `Apply`, `Preview`, `Reset` (when changed), `Remove`. A built-in layout has no `Remove`. `Remove` has the "Sure?" step. Then the app command `layout_delete(name)` deletes the layout file and its changed copy. If the layout was active, the app uses `default` (AGREED WITH VIKTOR, point 11; `.swarm/worktrees/T-18/docs/ipc-mods.md:591`, `:605`). With a `theme` field: the checkbox "Also use its theme "<name>"", checked when that theme is installed.
+The tab "Layouts": the same list and detail. Groups: `ACTIVE`, `INSTALLED`, `BUILT IN`. The detail has the list "NEEDS THESE MODS" with `installed`, `off` or `missing` for each one, and the buttons `Apply`, `Preview`, `Reset` (when changed), `Remove`. A built-in layout has no `Remove`. `Remove` has the "Sure?" step. Then the app command `layout_delete(name)` deletes the layout file and its changed copy. If the layout was active, the app uses `default` (AGREED WITH VIKTOR, point 11; `.swarm/worktrees/T-18/docs/ipc-mods.md:591`, `:605`). With a `theme` field: the checkbox "Also use its theme "<name>"", checked when that theme is installed.
 
 The tab "Themes": section 7.2.
 
@@ -503,7 +506,7 @@ The level has a sign and a colour, so the colour is not the only signal.
 
 | Level | Sign | Colour | Capability (T-2 section 5) | Line on the screen |
 |-------|------|--------|----------------------------|--------------------|
-| 1 Read | `o` | `--dim` | `floor:read` | "Read the floor: employees, sessions, tasks, messages and activity" (level and text depend on P1b: table "Blocked text" below) |
+| 1 Read | `o` | `--dim` | `floor:read` | "Read the floor: employees, sessions, tasks, messages and activity, and the names and folders of your other floors" (level and text depend on P1b: table "Blocked text" below) |
 | 3 High | `!!` | `--danger` | `tasks:write` | "Make and change tasks. Your employees act on tasks." |
 | 2 Change | `!` | `--st-question` | `sessions:control` | "Start and stop the sessions of your employees" |
 | 2 Change | `!` | `--st-question` | `attention:write` | "Mark a request for you as done" |
@@ -512,9 +515,9 @@ The level has a sign and a colour, so the colour is not the only signal.
 
 - The lines are in order of the level, the highest first.
 - `employees:write` is not in V1.0 (T-18, `.swarm/worktrees/T-18/docs/spec.md:678`, V16): an employee file holds its permission policy and its role text, and a mod must never change the permission policy. So the table has 6 lines.
-- `tasks:write` is level 3: **DECISION (default, operator can change at gate 1)**. Reason: an employee acts on a task that it gets, and an employee has a shell. So a mod with `tasks:write` can give work to an agent with a shell (T-18). If gate 1 chooses level 2, the line stays the same and gets `!` and `--st-question`.
+- `tasks:write` is level 3, in this note and in the contract (gate 1, T-24 finding 10; the contract row `.swarm/worktrees/T-18/docs/ipc-mods.md:161` changes from 2 to 3, AGREED WITH VIKTOR, point 12). Reason: an employee acts on a task that it gets, and an employee has a shell. So a mod with `tasks:write` can give work to an agent with a shell. The operator can still choose level 2 (operator decision 4 of T-24); then the line stays the same and gets `!` and `--st-question`.
 - `sessions:control` cannot send a first message with a start, and a mod cannot send a message to an employee (T-18, `.swarm/worktrees/T-18/docs/spec.md:679`, V17). So its line says only "start and stop".
-- The default rights (draw its panel, show a toast, keep its own settings, read the theme and the layout) are not lines. One sentence under the list says it: "Each mod can also draw its panel, show a notice and keep its own settings."
+- The default rights (draw its panel, show a toast, keep its own settings, read the theme tokens; `.swarm/worktrees/T-18/docs/ipc-mods.md:159`) are not lines. One sentence under the list says it: "Each mod can also draw its panel, show a notice and keep its own settings."
 - Some mods get a warning box under the list, border 1 px `--danger`. Which mods and which text: the table "Blocked text" below.
 - A mod with no capability in the manifest shows: "This mod asks for no access to your floor."
 - M3 has only the capability `floor:read` (T-18, decision 2). The other capabilities come with M4. The dialog is the same. The level of `floor:read` depends on P1b (table below).
@@ -527,7 +530,7 @@ The result of P1b selects one of two sets of text. The build uses one set only.
 | | P1b passes | P1b fails (fallback) |
 |---|------------|----------------------|
 | Level of `floor:read` | 1 Read: `o`, `--dim` | 3 High: `!!`, `--danger` |
-| Line of `floor:read` | "Read the floor: employees, sessions, tasks, messages and activity" | "Read the floor: employees, sessions, tasks, messages and activity, and send it out of this computer" |
+| Line of `floor:read` | "Read the floor: employees, sessions, tasks, messages and activity, and the names and folders of your other floors" | "Read the floor: employees, sessions, tasks, messages and activity, and the names and folders of your other floors, and send it out of this computer" |
 | Mod with no `net:` line | One more sentence under the list: "This mod cannot use the network." | No sentence about the network. |
 | Warning box | Only for `floor:read` with one or more `net:` lines: "This mod can read your tasks and messages, and it can send data to <host>." | For each mod with `floor:read`: "This mod can read your tasks and messages, and it can send them out of this computer." With a `net:` line too, the box adds: "It also gets data from <host>." |
 | M3 | Has only level 1. | Has level 3 lines too. M3 still ships read-only mods (Viktor). |
@@ -542,12 +545,12 @@ A modal, 480 px wide. It opens from: the toast of a new mod, a switch or `Turn o
 +------------------------------------------------------+
 | Turn on "Team pulse"?                                |
 | Version 1.0.0, from github.com/owner/repo            |
-| Installed today at 12:41.                            |
 |                                                      |
 | This mod can:                                        |
 |  !!  Send data to and get data from api.example.com  |
 |  o   Read the floor: employees, sessions, tasks,     |
-|      messages and activity                           |
+|      messages and activity, and the names and        |
+|      folders of your other floors                    |
 |  +------------------------------------------------+  |
 |  | This mod can read your tasks and messages, and |  |
 |  | it can send data to api.example.com.           |  |
@@ -565,7 +568,7 @@ A modal, 480 px wide. It opens from: the toast of a new mod, a switch or `Turn o
 
 - The focus starts on `Keep it off`. `Esc` and a click on the backdrop do the same as `Keep it off`.
 - A mod with no source URL shows "A local mod, in ~/.config/agent-tower/mods/<id>" in place of the "from" line.
-- After an update with more capabilities, the title is "Turn on "<mod>" again?", the second line is "Version 1.0.0 → 1.1.0", and the list has two parts: "New in this version:" (the new lines) and "As before:" (the other lines, in `--dim`).
+- After an update with more capabilities, the title is "Turn on "<mod>" again?", the second line is "Version 1.0.0 → 1.1.0" (from `approved_version` to the manifest version, AGREED WITH VIKTOR, point 12), and the list has two parts: "New in this version:" (the new lines) and "As before:" (the other lines, in `--dim`).
 - After a change of the files with the same capabilities (a mod from a URL, checkbox off): the title is "Turn on "<mod>" again?", and the line "Its files changed. The permissions are the same." is above the list.
 - A built-in panel needs no review.
 
@@ -603,7 +606,7 @@ The detail of a theme:
 - The name, the file path, `Open file`.
 - A sample of 480 × 120 px that the app draws from the tokens of the theme: the swatches of the 11 base colours and the 6 status colours (each 32 × 32 px, with its token name under it in 10 px `--mono`), one line of text in each of the 3 fonts, one button and one field.
 - Warnings (7.4), if there are some.
-- Buttons: `Preview`, `Apply`, `Remove` (not for a built-in theme), and from M4 `Edit` (7.7). `Remove` has the "Sure?" step. Then the app command `theme_delete(name)` deletes the theme file. If the theme was active, the app uses `night` (AGREED WITH VIKTOR, point 11; `.swarm/worktrees/T-18/docs/ipc-mods.md:594`).
+- Buttons: `Preview`, `Apply`, `Remove` (not for a built-in theme), (no `Edit` in V1.0: 7.7). `Remove` has the "Sure?" step. Then the app command `theme_delete(name)` deletes the theme file. If the theme was active, the app uses `night` (AGREED WITH VIKTOR, point 11; `.swarm/worktrees/T-18/docs/ipc-mods.md:594`).
 
 Under the list: "Add a theme: tell an agent", with the URL field and `Copy the prompt`, as for a mod. And one line for `user.css`: "user.css: on" or "user.css: no file", with `Open folder`.
 
@@ -661,11 +664,13 @@ A theme with `user.css`, or a layout, can make the app hard to use. Safe mode is
 ```
 
 - The bar has a bottom border of 2 px in `--st-question`. The style of the bar itself uses fixed colours, not tokens, so it is readable in each case.
-- In safe mode the Mods window works: the operator can remove a mod, a layout or a theme, or choose another one. A slot of a third-party panel shows the card S7 with the body "Mods are off in safe mode." and no button.
+- Safe mode itself deletes nothing and changes no record (`.swarm/worktrees/T-18/docs/ipc-mods.md:147`, `:668`). The Mods window still works: `Remove` of a mod, a layout or a theme works as usual, and the operator can choose another layout or theme. A slot of a third-party panel shows the card S7 with the body "Mods are off in safe mode." and no button.
 - `Leave safe mode` loads the layout, the theme and the mods of the settings again.
 - The key is in Settings, section "Interface" (`SettingsPanel.svelte:290`), as one line of text: "Safe mode: Ctrl+Shift+0".
 
-### 7.7 The token editor (M4, later)
+### 7.7 The token editor (later, not designed for V1.0)
+
+Not in V1.0 (T-18 spec 11.13, gate 1 T-24 finding 11). The contract makes no theme file (`.swarm/worktrees/T-18/docs/ipc-mods.md:52-53`), and the theme name pattern (`.swarm/worktrees/T-18/docs/ipc-mods.md:526`) refuses a name such as "My theme". This section is a sketch for a later version. It is not a milestone and has no acceptance test.
 
 A drawer at the right, 320 px wide, not a modal. The real app is the preview.
 
@@ -752,7 +757,7 @@ The toasts use the stack of today (`ui/src/lib/components/Toasts.svelte`). The s
 - `Move it…` starts the edit mode.
 - T4 is silent for a local mod, because its author saves many times in a minute. The panel reloads, and that is the signal.
 - More than 3 toasts of T1, T8 or T9 in 10 s become one: "<n> new items. Open Mods to see them." with `Mods`.
-- A package can hold a layout, mods and a theme (T-2 section 6, "shared layout"). Then the app shows T8 for the layout only. Its body is "With <n> mods and 1 theme." The mods wait for their review in the Mods window, and the slots show S8.
+- The contract has no package: an agent copies a layout, its mods and a theme part by part (`.swarm/worktrees/T-18/docs/ipc-mods.md:640`, step 4), and the watcher sends one item for each part (`.swarm/worktrees/T-18/docs/ipc-mods.md:622`). So each part gives its own toast (T1, T8, T9). The grouping rule above joins more than 3 of them. The slots of mods that wait for a review show S8.
 
 ### 8.3 Failure cases
 
@@ -773,7 +778,7 @@ The same flow, with these points:
 
 - A mod with no `source` has the badge `local`.
 - A mod cannot use an inline `<script>` or a script from a CDN: the CSP blocks them (T-18, `.swarm/worktrees/T-18/docs/ipc-mods.md:114`, `:654`). The panel then shows S3 or a blank panel, so the error must be easy to find. `agent-tower check` warns about an inline script. When such a panel fails to load, the card S3 shows that warning above the error text. `AGENTS.md` tells the agent this rule before it writes a file (item E12).
-- A change of a file reloads only the panels of that mod (P3, T-7 check (c)). The other panels and the terminal keep their state.
+- A change of a file reloads only the panels of that mod (P3: the tests `c_only_the_changed_mod_is_named` and `c_a_read_gives_no_event`, `.swarm/worktrees/T-7/probes/p3-watch/tests/watch.rs:166`, `:186`). The other panels and the terminal keep their state.
 - An error shows as the card S3 or S4, with `Copy error`. So the loop is: the agent writes, the panel reloads, the operator copies the error, the agent repairs.
 
 ## 9. Keys
@@ -835,13 +840,13 @@ Save, switch and reset:
 5. Change the accent colour in the file and save. The app shows the new colour in less than 1 s.
 6. Set the question colour near the panel colour. The warning "A question can be hard to see." shows.
 7. Write a line with an error in the file. The toast names the theme, and the other lines apply.
-8. Put a `user.css` that hides the layout host. Press `Ctrl+Shift+0`. The app is usable, and the bar says "SAFE MODE". The session of step 1 of the day still runs.
+8. Put a `user.css` that hides the layout host. Start a session of an agent before this step. Press `Ctrl+Shift+0`. The app is usable, and the bar says "SAFE MODE". The session still runs.
 9. `Leave safe mode` after the removal of `user.css`. The theme "paper" is back.
 
 ### M3: third-party mods, read-only
 
-1. In the Mods window, paste a URL and click `Copy the prompt`. Paste it in the terminal of an agent.
-2. When the agent ends, the toast "New mod: <name> <version>. It is off." shows with no restart. `Mods` in the app bar has a dot.
+1. The fixture mod is the folder `examples/mods/team-pulse/` of this repository (a build item of M3): manifest id `team-pulse`, name "Team pulse", version `1.0.0`, capability `floor:read`, one panel `main` with the title "Team pulse". In the Mods window, paste the URL of that folder in the repository (or, with no network, its local path) and click `Copy the prompt`. Paste it in the terminal of an agent.
+2. When the agent ends, the toast "New mod: Team pulse 1.0.0" with the body "It is off." shows with no restart. `Mods` in the app bar has a dot.
 3. `Review` opens the dialog. It lists "Read the floor…". The focus is on `Keep it off`. If P1b passed: the line has the sign `o`, and the dialog says "This mod cannot use the network." If P1b failed: the line has the sign `!!` and ends with "and send it out of this computer", and the warning box shows. (6.3)
 4. `Turn on`, then `Add "<panel>" to the layout`. The panel shows and flashes. It shows the live data of the floor.
 5. Change a file of the mod from a URL. The mod goes off, and the toast says "It is off until you review it."
@@ -859,8 +864,7 @@ Save, switch and reset:
 1. Install a mod that asks for `floor:read`, `tasks:write`, `sessions:control` and `net:api.example.com`. The dialog shows the two `!!` lines first ("Make and change tasks. Your employees act on tasks." and the `net:` line), then the `!` line, then the line of `floor:read` (its sign depends on P1b, 6.3), and the warning box. No line names employees: `employees:write` is not in V1.0.
 2. Turn it on. Use its panel to make a task. The task shows in the task board.
 3. An update of the mod adds `floor:control`. The mod goes off. The dialog shows "New in this version:" with that one line.
-4. Install a package with a layout, 2 mods and a theme from one URL. One toast shows: "New layout: <name>. With 2 mods and 1 theme." `Preview` shows the layout with 2 slots that wait for a review.
-5. Open the token editor on "Night". Change the accent colour. The app changes at once, and a file "My theme" exists in `themes/`.
+4. Copy a layout file that names 2 mods that are not installed. The toast "New layout: <name>" says "It needs 2 mods that are not installed." `Preview` shows the layout with 2 cards S6. Then ask an agent to add the 2 mods. Each one gives the toast "New mod: …", and the 2 slots show S8 until the review.
 
 ## 11. States that each new screen has
 
@@ -872,7 +876,6 @@ Save, switch and reset:
 | Panel slot | The panel decides (6.1). | S1, S2 | S3, S4, S5, S9 | The panel decides. The app bar always shows it. | The panel decides. |
 | Mods window | "No mod yet. Tell an agent to add one." | A spinner in the list while `Reload` runs. | The badge `error` and the error box. | The window is a modal; the app bar under the backdrop is amber, and the toast waits (`Toasts.svelte:14-15`). | no effect |
 | Review dialog | "This mod asks for no access to your floor." | none | The dialog closes if the files change (8.3). | As the Mods window. | no effect |
-| Token editor | none | none | A value that is not a colour: a border of 1 px `--danger` on the field, and the last good value stays active. | no effect | no effect |
 
 ## 12. Open work items (not done in this task)
 
@@ -924,7 +927,7 @@ Elise owns the final wording. The texts in this note are the working texts.
 
 ## 13. Points sent to Viktor (T-18)
 
-I sent 10 points to Viktor at the start of this task. He answered all 10 (T-18). Point 11 came from his answer to point 6; he answered it too. No point is open.
+I sent 10 points to Viktor at the start of this task. He answered all 10 (T-18). Point 11 came from his answer to point 6; he answered it too. Points 12 and 13 come from gate 1 (T-24); Viktor agreed on 2026-11-24. No point is open.
 
 | # | Point | State | Result in this note |
 |---|-------|-------|---------------------|
@@ -934,11 +937,13 @@ I sent 10 points to Viktor at the start of this task. He answered all 10 (T-18).
 | 4 | P1 fact 2: a frame can navigate itself. | AGREED (fact of Viktor) | No control is proven. Probe P1b must pass before M3. Two sets of text, one for each result of P1b. (6.3, "Blocked text") |
 | 5 | The installer name in a toast. | AGREED | Not shown. (6.2, 8.2) |
 | 6 | `Update` and `Remove` in the Mods window. | AGREED (fact of Viktor) | `Remove` is the app command `mod_remove(id)`: it deletes the folder, the approval record and the storage after "Sure?". `Update` copies a prompt; the app never downloads. My design choice, sent to Viktor: after `Remove` the host removes the leaves of the mod from the active layout and from each changed copy. Source files keep the leaf (S6). (6.2, 8.2 T13) |
-| 7 | The content of the event `mods-changed`. | AGREED | Payload of Viktor: `items: [{ kind: mod\|layout\|theme, id, change: added\|changed\|removed, capabilities_changed?: bool, by_app: bool, valid: bool, error?: text }]`. `by_app` selects T13 or T7 and T11 (`.swarm/worktrees/T-18/docs/ipc-mods.md:612`). (8.2) |
+| 7 | The content of the event `mods-changed`. | AGREED | Payload of Viktor: `items: [{ kind: mod\|layout\|theme\|user_css, id, change: added\|changed\|removed, capabilities_changed?: bool, by_app: bool, valid: bool, error?: text }]`. `by_app` selects T13 or T7 and T11 (`.swarm/worktrees/T-18/docs/ipc-mods.md:612`). (8.2) |
 | 8 | The overlay layer: a hidden tab stays alive; the cover layer in a drag. | AGREED | A hidden leaf gets `visibility: hidden` and keeps its last box (`.swarm/worktrees/T-8/ui/src/lib/probe/HandTree.svelte:69-73`). The cover layer is on during each drag. Any move of a frame node in the DOM reloads it; a mod must accept a reload at any time. (5.1, 6.1) |
 | 9 | Safe mode: the key and the start option. | AGREED | `Ctrl+Shift+0` and `agent-tower --safe`. (7.6) |
 | 10 | The app bar and Day 1. | CLOSED | The operator removed Day 1. The app bar and the new default layout come with M1. |
 | 11 | `Remove` of an installed layout or theme in the Mods window. Viktor's rule of point 2 says that the app never writes in `layouts/` except for "Save as". | AGREED (fact of Viktor) | App commands `layout_delete(name)` and `theme_delete(name)`, after "Sure?". Both refuse a built-in item. A deleted active item gives `default` or `night`. The folder rule is now: the app never changes a file of `mods/`, `layouts/`, `themes/`; it makes a new layout file for "Save as"; it deletes only for "Remove" in the app (`.swarm/worktrees/T-18/docs/ipc-mods.md:52-54`). (6.2, 7.2, 8.2) |
+| 12 | Gate 1 (T-24): three contract items that the note needs. | AGREED (Viktor writes them in the contract) | (a) `tasks:write` level 3 in the contract row (`ipc-mods.md:161`), as in the note (finding 10). (b) `approved_version` in the mod record and in `mods_list`, for the badge `update` and "Version 1.0.0 → 1.1.0". (c) `source_changed` in `layouts_list`, for "changed on disk" after a restart. Also: "Save as" takes a title; the app makes the name, with a number suffix on a clash; the layout carries `title`. (6.2, 6.3, 6.4, 4.6) |
+| 13 | Gate 1 (T-24) finding 13: the `place` hint. | AGREED (Viktor writes it in the contract) | One form: `left`, `right`, `bottom`, `center`, `tab:<full panel id>` (`builtin/...` is valid). Default `right`. A hint that is not possible gives `right`. The contract text (`ipc-mods.md:101`) must say the same. (5.7) |
 
 ## 14. NOT TRACED
 
