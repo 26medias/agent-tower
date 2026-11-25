@@ -5,7 +5,7 @@ Source of each text: `docs/design/v1-layout-mods-theme.md` ("the note"), section
 
 Rules for the code:
 - `<NAME>` is the product name of `docs/spec.md` 11.1 ("Agent Tower" today). Take it from one constant, so that a rename changes one place.
-- `<USER>` is the real absolute path of the user folder (`~/.config/agent-tower/`, or `$XDG_CONFIG_HOME/agent-tower/`). Show the real path, not the placeholder.
+- `<USER>` is the real absolute path of the user folder (`~/.config/agent-tower/`, always). Show the real path, not the placeholder.
 - `<BIN>` is the program name, `agent-tower`.
 - Other words in `<...>` are values: `<mod>` is the mod name, `<mod-id>` the mod id, `<panel>` the panel title, `<version>` a version, `<n>` a number.
 - Plural: when `<n>` is 1, use the singular form that each text gives in brackets.
@@ -14,7 +14,7 @@ Rules for the code:
 
 ---
 
-## E1. The install, update and remove sentences (note 5.7, 6.1 S6, 6.2, 7.2)
+## E1. The install and update sentences (note 5.7, 6.1 S6, 6.2, 7.2)
 
 The install sentences are FROZEN at V1-M3 (`docs/spec.md` 11.1, 11.11). Do not change a character.
 
@@ -25,7 +25,6 @@ The install sentences are FROZEN at V1-M3 (`docs/spec.md` 11.1, 11.11). Do not c
 | E1.3 | `Copy the prompt` in the tab Themes | `Read ~/.config/agent-tower/AGENTS.md, then add this theme: <url>` |
 | E1.4 | `Copy the install prompt` in card S6, when the layout gives no URL | `Read ~/.config/agent-tower/AGENTS.md, then add the mod <mod-id>. Ask me for its URL.` |
 | E1.5 | `Copy the update prompt` (Mods window, a mod with a `source`) | `Read ~/.config/agent-tower/AGENTS.md, then update the mod <mod-id> from <url>` |
-| E1.6 | The remove sentence (see the open question in the report: no button copies it yet) | `Read ~/.config/agent-tower/AGENTS.md, then remove the mod <mod-id>.` |
 
 `<url>` in E1.1 to E1.3 is the text of the URL field. In card S6 it is the source URL of the layout package. In E1.5 it is the `source` of the manifest.
 

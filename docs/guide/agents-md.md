@@ -2,6 +2,11 @@
 The text of AGENTS.md. The app writes it to <USER>/AGENTS.md at each start (docs/ipc-mods.md, sections 1 and 10).
 The app replaces <NAME>, <BIN>, <USER> and <STATE> with the values of docs/spec.md 11.1 before it writes the file.
 Everything below the line "BEGIN AGENTS.md" is the file. This comment and that line are not in the file.
+Section 7.3, the table of capabilities. The build writes ONE of the two `floor:read` rows: "set A" when probe P1b
+passed, "set B" when it did not. The P1b result is a constant of the build; the same constant selects set A or B of
+E2 in docs/guide/v1-texts.md. The build writes `floor:read` with no "(set A)" or "(set B)" label.
+A build with no M4 does not write the rows marked "only in a build with M4". So the table of an M3 build has
+`floor:read` only.
 BEGIN AGENTS.md
 -->
 
@@ -159,14 +164,15 @@ A mod with no capability can draw its panel, show a notice, set the title and th
 
 | Capability | From | What it gives | The words for the person |
 |---|---|---|---|
-| `floor:read` | M3 | Read the open floor: its name and path, the employees, the sessions and their status, the tasks, the message previews, the activity lines, the questions and the requests. Read the names and paths of the other floors. | "It can read your floor: employees, sessions, tasks, messages and activity, and the names and folders of your other floors. It can send this out of this computer." |
-| `tasks:write` | M4 | Make, assign and change tasks. | "It can make, assign and change tasks. So it can give work to your employees, and they can run commands." |
-| `sessions:control` | M4 | Start, resume and stop the session of an employee, with no message. | "It can start, resume and stop the sessions of your employees." |
-| `attention:write` | M4 | Mark a request for the person as done. | "It can mark a request that an employee made to you as done." |
-| `floor:control` | M4 | Open another floor. | "It can open another of your floors." |
-| `net:<host>` | M4 | Use the network to `<host>` only. | "It can send data to <host> and get data from <host>." |
+| `floor:read` (set A) | M3 | Read the open floor: its name and path, the employees, the sessions and their status, the tasks, the message previews, the activity lines, the questions and the requests. Read the names and paths of the other floors. | "It can read your floor: employees, sessions, tasks, messages and activity, and the names and folders of your other floors." |
+| `floor:read` (set B) | M3 | Read the open floor: its name and path, the employees, the sessions and their status, the tasks, the message previews, the activity lines, the questions and the requests. Read the names and paths of the other floors. | "It can read your floor: employees, sessions, tasks, messages and activity, and the names and folders of your other floors. It can send this out of this computer." |
+| `tasks:write` | M4, only in a build with M4 | Make, assign and change tasks. | "It can make, assign and change tasks. So it can give work to your employees, and they can run commands." |
+| `sessions:control` | M4, only in a build with M4 | Start, resume and stop the session of an employee, with no message. | "It can start, resume and stop the sessions of your employees." |
+| `attention:write` | M4, only in a build with M4 | Mark a request for the person as done. | "It can mark a request that an employee made to you as done." |
+| `floor:control` | M4, only in a build with M4 | Open another floor. | "It can open another of your floors." |
+| `net:<host>` | M4, only in a build with M4 | Use the network to `<host>` only. | "It can send data to <host> and get data from <host>." |
 
-"M3" and "M4" are the milestones of the app that add the capability. Until the app has M4, ask for `floor:read` only. A manifest with a capability that is not in this table is not valid. A mod never gets the terminal, a file, a program, a message to an employee, the permission rules of a floor or the settings.
+"M3" and "M4" are the milestones of the app that add the capability. This table lists the capabilities of this build of the app. A manifest with a capability that is not in this table is not valid. For a capability of M4 in a build with no M4, `<BIN> check` gives the error "needs <NAME> with M4". A mod never gets the terminal, a file, a program, a message to an employee, the permission rules of a floor or the settings.
 
 ### 7.4 The SDK
 
