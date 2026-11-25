@@ -2,7 +2,7 @@
 
 Author: Ines (Product Designer). Date: 2026-11-24. Task T-32. Parent: T-25 (the issue list of the operator, word for word). This note goes to the same gate as Viktor's spec T-31 (the operator keeps "specs only").
 
-The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `a12a0c9` of its branch (written "T-31" below). Two later changes of Viktor (the state `closed`, the file of the active project) were not committed when I wrote this; section 6 names them. This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
+The data is Viktor's: `docs/spec-projects-delivery.md` of task T-31, at commit `b54753b` of its branch (written "T-31" below). This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
 
 Labels: **DECISION (default, operator can change at the gate)** for a choice that the operator did not make. **NOT TRACED** for a fact that I did not verify.
 
@@ -330,9 +330,9 @@ The app makes the project `main` with the name of the floor. The only tab of the
 
 The 3 points of the first version of this note are closed (T-31, message of Viktor on 2026-11-24):
 
-1. `Close it`: the texts of 1.2 are in T-31 C.3. The state after it is `closed` (Viktor added it to C.3 after `a12a0c9`).
+1. `Close it`: the texts of 1.2 are in T-31 C.3. The state after it is `closed` (T-31 C.3, line 266).
 2. The staff card: the field `staff = true` (T-31 C.5).
-3. The active project of each floor: in the config file of the app (`programs.toml` in `~/.config/dev.agenttower.app/`), one key for each floor path (T-31 B.4, line 147; Viktor wrote the file name after `a12a0c9`).
+3. The active project of each floor: in the config file of the app (`programs.toml` in `~/.config/dev.agenttower.app/`), one key for each floor path (T-31 B.4, line 147).
 
 ## 7. Texts
 
