@@ -662,7 +662,7 @@ Rules for the written file (task T-51):
 - The app replaces each placeholder that the text uses: `<NAME>`, `<BIN>`, `<USER>`, `<STATE>` (and `<SCHEME>` if the text uses it), with the values of spec 11.1. `<USER>` and `<STATE>` become absolute paths, with no `~`, so an agent needs no shell to expand them. No placeholder is left in the file (test S-15).
 - The file is one text for each build, made from the source `docs/guide/agents-md.md`. Two parts of it depend on the build:
     - the capability table (section 7.3 of the text) lists only the names that the build knows (section 2): an M3 build lists `floor:read` only;
-    - the words for `floor:read` are the set that the P1b result selects (spec 11.6): set A when P1b passed for this build, else set B. The P1b result is a constant of the build, set when V1-M3 ships, and the review dialog uses the same constant.
+    - the words for `floor:read` are the set that the P1b result selects (spec 11.6): set A only when P1b passed for this build AND the start check of control N5 passed in this run (spec 11.6), else set B. The P1b result is a constant of the build, set when V1-M3 ships; the N5 check is made at each start. The review dialog uses the same choice.
 - The app writes the file at each start (section 1), so a new build gives a new text.
 
 The prompt that a person gives an agent (spec 11.1 holds the text):
