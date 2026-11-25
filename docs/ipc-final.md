@@ -82,13 +82,14 @@ change, not for each check.
 
 The app sends `floor-changed` first and then the notice.
 
-### The notice `exchange_stopped` (2026-11-21)
+### The notice `exchange_stopped` (2026-11-21, changed by T-28)
 
-The app refused a plain message (`send`, or `employee_start` with a message) because two employees
-sent each other 8 messages in 5 minutes, in both directions together (`docs/spec.md` 4.5,
-"Answers and exchanges"). The `notice` payload has one new optional field: `slug`, the slug of the
-employee that the app refused. Only this kind has it. The payload of every other notice is the same
-as before.
+No limit refuses or holds a message (T-28, rule of the tech lead). Each message goes out at once,
+and the tool answer is not an error. A limit is a signal to the operator: when a message goes over
+a limit, the app sends this notice (`signal_limits` in `crates/core/src/app/bus.rs`). The kind stays
+`exchange_stopped`, so the UI is the same. The `notice` payload has one optional field: `slug`, the
+slug of the employee that sent the message over the limit. Only this kind has it. The payload of
+every other notice is the same as before.
 
 ```ts
 interface NoticePayload { path: string; kind: string; text: string; slug?: string }
@@ -96,11 +97,18 @@ interface NoticePayload { path: string; kind: string; text: string; slug?: strin
 
 | Kind | When | Text | UI |
 |---|---|---|---|
-| `exchange_stopped` | The FIRST refusal of a window for a pair of employees. ONE for each pair (the order of the two does not matter) and window, not one for each refused call. A later refusal in the same window sends none. After the window, a new refusal sends a new notice. | `The app stopped an exchange between <Name of the refused employee> and <Name of the other employee>: 8 messages in 5 minutes.` | Error toast that stays until the operator closes it, with the button "Open" for the tab of `slug`. One row in "Team activity" (kind `exchange`) with the same text. A click on the row goes to the same tab. |
+| `exchange_stopped` | The FIRST message over a limit, for a pair of employees, a kind of limit and a window. ONE notice for each pair, kind and window, not one for each message. A later message over the same limit in the same window sends none. After the window, a new message over the limit sends a new notice. The message itself is delivered in each case. | See the three texts below. `<Sender>` is the name of the employee of `slug`. | Error toast that stays until the operator closes it, with the button "Open" for the tab of `slug`. One row in "Team activity" (kind `exchange`) with the same text. A click on the row goes to the same tab. |
 
-The messages of the operator and the task messages (`task_assign`, `task_status`) do not count and
-are never refused. The window is 5 minutes (`EXCHANGE_WINDOW`) and the limit is 8
-(`EXCHANGE_LIMIT`), both in `crates/core/src/app/bus.rs`.
+The three texts (`limit_notice_text` in `crates/core/src/app/bus.rs`):
+
+| Limit | Text |
+|---|---|
+| `EXCHANGE_LIMIT`: plain messages between two employees, both directions together, in `EXCHANGE_WINDOW` | `<Sender> and <Other> sent each other more than 8 messages in 5 minutes. The app delivered all of them. Open their tabs and check that this exchange is useful work.` |
+| `LOOP_LIMIT`: plain messages of one employee to one other, in a rolling hour | `Possible loop: <Sender> sent more than 30 messages to <Other> in one hour. The app delivered all of them. Check the two sessions.` |
+| `TASK_MESSAGE_LIMIT` (`crates/core/src/store.rs`): task messages of one employee to one other, in a rolling hour | `Possible loop: <Sender> sent more than 60 task messages to <Other> in one hour. The app delivered all of them. Check the task board.` |
+
+The messages of the operator are never counted. The window of `EXCHANGE_LIMIT` is 5 minutes
+(`EXCHANGE_WINDOW`) and the limit is 8.
 
 ## Rules for commands with no question (changed 2026-11-21)
 

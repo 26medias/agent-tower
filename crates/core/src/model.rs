@@ -15,6 +15,42 @@ pub enum CliKind {
     Opencode,
 }
 
+impl CliKind {
+    /// The name in the files and in the database: `claude`, `codex` or `opencode`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CliKind::Claude => "claude",
+            CliKind::Codex => "codex",
+            CliKind::Opencode => "opencode",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<CliKind> {
+        match name {
+            "claude" => Some(CliKind::Claude),
+            "codex" => Some(CliKind::Codex),
+            "opencode" => Some(CliKind::Opencode),
+            _ => None,
+        }
+    }
+
+    /// The CLI that made a CLI session ID, from the form of the ID. For the rows that the builds
+    /// before T-29 wrote with no CLI. The app makes each Claude ID with `Uuid::new_v4`
+    /// (`adapter/claude.rs`). Codex gives UUIDs of version 7 (PROBED: each ID in
+    /// `probes/logs/codex-hooks.jsonl`). OpenCode gives `ses_...` (`adapter/opencode.rs`).
+    /// `None`: an ID of another form.
+    pub fn of_cli_session_id(id: &str) -> Option<CliKind> {
+        if id.starts_with("ses_") {
+            return Some(CliKind::Opencode);
+        }
+        match uuid::Uuid::parse_str(id).ok()?.get_version_num() {
+            4 => Some(CliKind::Claude),
+            7 => Some(CliKind::Codex),
+            _ => None,
+        }
+    }
+}
+
 /// What an employee may do without asking (spec 4.7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -664,11 +700,66 @@ pub struct SessionRecord {
     pub started_at: i64,
     pub ended_at: Option<i64>,
     pub last_status: String,
+    /// The CLI of the session. `None` in the rows that the builds before T-29 wrote.
+    pub cli: Option<CliKind>,
+}
+
+impl SessionRecord {
+    /// The CLI that made `cli_session_id`: the stored CLI, or for an old row the CLI that the form
+    /// of the ID gives (`CliKind::of_cli_session_id`).
+    pub fn session_cli(&self) -> Option<CliKind> {
+        self.cli.or_else(|| {
+            self.cli_session_id
+                .as_deref()
+                .and_then(CliKind::of_cli_session_id)
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_form_of_a_cli_session_id_gives_its_cli() {
+        // The forms that the app stores: a Claude ID of `Uuid::new_v4`, the Codex IDs of the probe
+        // logs, an OpenCode ID.
+        let claude = uuid::Uuid::new_v4().to_string();
+        assert_eq!(CliKind::of_cli_session_id(&claude), Some(CliKind::Claude));
+        assert_eq!(
+            CliKind::of_cli_session_id("01a1f6be-4fed-7ff3-886d-c2b1282b4b4c"),
+            Some(CliKind::Codex)
+        );
+        assert_eq!(
+            CliKind::of_cli_session_id("ses_0123456789abcDEF"),
+            Some(CliKind::Opencode)
+        );
+        for other in ["", "claude-1234", "00000000-0000-1000-8000-000000000000"] {
+            assert_eq!(CliKind::of_cli_session_id(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn the_stored_cli_wins_over_the_form_of_the_id() {
+        let mut record = SessionRecord {
+            app_session_id: "a".into(),
+            employee_slug: "eng".into(),
+            cli_session_id: Some("01a1f6be-4fed-7ff3-886d-c2b1282b4b4c".into()),
+            started_at: 1,
+            ended_at: None,
+            last_status: "stopped".into(),
+            cli: None,
+        };
+        assert_eq!(record.session_cli(), Some(CliKind::Codex));
+        record.cli = Some(CliKind::Claude);
+        assert_eq!(record.session_cli(), Some(CliKind::Claude));
+        record.cli_session_id = None;
+        record.cli = None;
+        assert_eq!(record.session_cli(), None);
+        for kind in [CliKind::Claude, CliKind::Codex, CliKind::Opencode] {
+            assert_eq!(CliKind::parse(kind.as_str()), Some(kind));
+        }
+    }
 
     #[test]
     fn good_rules_pass() {

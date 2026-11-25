@@ -360,6 +360,9 @@ const MIGRATIONS: &[&str] = &[
         slug      TEXT PRIMARY KEY,
         marked_at INTEGER NOT NULL
     );",
+    // 4 -> 5: the CLI of each session (`claude`, `codex` or `opencode`), so that a change of CLI
+    // never resumes a session of the other CLI (T-29). NULL in the old rows.
+    "ALTER TABLE sessions ADD COLUMN cli TEXT;",
 ];
 
 /// Schema version that this build writes and reads.
@@ -373,7 +376,7 @@ pub struct Database {
 }
 
 const SESSION_COLUMNS: &str =
-    "app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status";
+    "app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status, cli";
 
 fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
     Ok(SessionRecord {
@@ -383,6 +386,10 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         started_at: row.get(3)?,
         ended_at: row.get(4)?,
         last_status: row.get(5)?,
+        cli: row
+            .get::<_, Option<String>>(6)?
+            .as_deref()
+            .and_then(CliKind::parse),
     })
 }
 
@@ -417,14 +424,30 @@ impl Database {
         })?;
         conn.execute_batch("PRAGMA foreign_keys = ON")?;
         let mut database = Database { conn };
-        database.migrate()?;
+        database.migrate(path)?;
         Ok(database)
     }
 
-    fn migrate(&mut self) -> Result<(), StoreError> {
+    /// The copy of the file that `migrate` writes before it moves the file to `version`.
+    pub fn backup_path(path: &Path, version: i64) -> PathBuf {
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(".before-v{version}"));
+        path.with_file_name(name)
+    }
+
+    /// Move the file to `SCHEMA_VERSION`, one step at a time. Before the first step of a file
+    /// that an older build wrote (version 1 or more), it writes one copy of the file as it is
+    /// (`backup_path(path, version + 1)`, with `VACUUM INTO`), so the operator can go back to that
+    /// build. A new file (version 0) has no data and gets no copy. A copy that is there already is
+    /// kept: there is one copy for each version. If the copy cannot be written, no step runs and
+    /// `open` fails: no file moves to a new version without a copy.
+    fn migrate(&mut self, path: &Path) -> Result<(), StoreError> {
         let mut version: i64 = self
             .conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if (1..SCHEMA_VERSION).contains(&version) {
+            self.backup_before(path, version + 1)?;
+        }
         while version < SCHEMA_VERSION {
             let step = MIGRATIONS[version as usize];
             let tx = self.conn.transaction()?;
@@ -432,6 +455,26 @@ impl Database {
             tx.execute_batch(&format!("PRAGMA user_version = {}", version + 1))?;
             tx.commit()?;
             version += 1;
+        }
+        Ok(())
+    }
+
+    /// Write the copy of the file as it is, before the step to `version` (see `migrate`).
+    fn backup_before(&self, path: &Path, version: i64) -> Result<(), StoreError> {
+        let backup = Self::backup_path(path, version);
+        if backup.exists() {
+            return Ok(());
+        }
+        let target = backup.to_str().ok_or_else(|| StoreError::Invalid {
+            path: backup.clone(),
+            message: "the path of the backup copy is not valid UTF-8".to_owned(),
+        })?;
+        if let Err(error) = self.conn.execute("VACUUM INTO ?1", params![target]) {
+            // Another connection can write the same copy at the same time. Its copy is as good.
+            if backup.exists() {
+                return Ok(());
+            }
+            return Err(error.into());
         }
         Ok(())
     }
@@ -446,15 +489,16 @@ impl Database {
     /// Insert a session row.
     pub fn create_session(&self, record: &SessionRecord) -> Result<(), StoreError> {
         self.conn.execute(
-            "INSERT INTO sessions (app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO sessions (app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status, cli)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 record.app_session_id,
                 record.employee_slug,
                 record.cli_session_id,
                 record.started_at,
                 record.ended_at,
-                record.last_status
+                record.last_status,
+                record.cli.map(CliKind::as_str)
             ],
         )?;
         Ok(())
@@ -1669,6 +1713,7 @@ mod tests {
             started_at,
             ended_at: None,
             last_status: "starting".to_owned(),
+            cli: None,
         }
     }
 
@@ -2196,8 +2241,12 @@ mod tests {
         let path = dir.path().join("floor.db");
         version_2_database(&path);
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 4);
-        assert_eq!(SCHEMA_VERSION, 4);
+        // One copy: the file as the older build left it (version 2), and no copy of the steps.
+        assert!(Database::backup_path(&path, 3).exists());
+        assert!(!Database::backup_path(&path, 4).exists());
+        assert!(!Database::backup_path(&path, 5).exists());
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(SCHEMA_VERSION, 5);
         let old = db.all_messages().unwrap();
         assert_eq!(old.len(), 2);
         assert_eq!(
@@ -2215,7 +2264,7 @@ mod tests {
         // A second open changes nothing.
         drop(db);
         let again = Database::open(&path).unwrap();
-        assert_eq!(again.schema_version().unwrap(), 4);
+        assert_eq!(again.schema_version().unwrap(), SCHEMA_VERSION);
         assert_eq!(again.list_tasks(None, None).unwrap().len(), 1);
     }
 
@@ -2252,7 +2301,7 @@ mod tests {
         let path = dir.path().join("floor.db");
         version_3_database(&path);
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 4);
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         // The old task has no git fields. Nothing else changed.
         let old = db.get_task(1).unwrap().unwrap();
         assert_eq!(
@@ -2306,11 +2355,95 @@ mod tests {
         // A second open changes nothing, also for the version 3 file that was migrated.
         drop(db);
         let again = Database::open(&path).unwrap();
-        assert_eq!(again.schema_version().unwrap(), 4);
+        assert_eq!(again.schema_version().unwrap(), SCHEMA_VERSION);
         assert_eq!(
             again.get_task(1).unwrap().unwrap().branch.as_deref(),
             Some("task/T-1-old-task")
         );
+    }
+
+    /// T-29: a version 4 file keeps its sessions. An old row has no CLI, a new row has one.
+    #[test]
+    fn a_version_4_database_migrates_to_version_5_and_its_sessions_get_a_cli_column() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("floor.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            for step in &MIGRATIONS[..4] {
+                conn.execute_batch(step).unwrap();
+            }
+            conn.execute_batch("PRAGMA user_version = 4").unwrap();
+            conn.execute(
+                "INSERT INTO sessions (app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status)
+                 VALUES ('old', 'eng', '01a1f6be-4fed-7ff3-886d-c2b1282b4b4c', 5, 6, 'stopped')",
+                [],
+            )
+            .unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 5);
+        // The copy before the step: version 4, with the old row, and no `cli` column.
+        let backup = Database::backup_path(&path, 5);
+        assert_eq!(backup.file_name().unwrap(), "floor.db.before-v5");
+        {
+            let copy = Connection::open(&backup).unwrap();
+            let version: i64 = copy
+                .query_row("PRAGMA user_version", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, 4);
+            let rows: i64 = copy
+                .query_row("SELECT count(*) FROM sessions", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(rows, 1);
+            assert!(
+                copy.prepare("SELECT cli FROM sessions").is_err(),
+                "the copy has the old schema"
+            );
+        }
+        let old = db.last_session("eng").unwrap().unwrap();
+        assert_eq!(old.cli, None);
+        assert_eq!(old.session_cli(), Some(CliKind::Codex));
+        let mut new = session("new", "eng", 10);
+        new.cli = Some(CliKind::Opencode);
+        db.create_session(&new).unwrap();
+        let last = db.last_session("eng").unwrap().unwrap();
+        assert_eq!(
+            (last.app_session_id.as_str(), last.cli),
+            ("new", Some(CliKind::Opencode))
+        );
+        assert_eq!(db.list_sessions("eng").unwrap().len(), 2);
+        // A second open migrates nothing and keeps the copy as it was.
+        let written = fs::read(&backup).unwrap();
+        drop(db);
+        Database::open(&path).unwrap();
+        assert_eq!(fs::read(&backup).unwrap(), written);
+    }
+
+    /// A new file has no data, so it gets no copy. A copy that is there already is kept.
+    #[test]
+    fn a_new_database_gets_no_backup_and_an_existing_backup_is_kept() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("floor.db");
+        Database::open(&path).unwrap();
+        let files: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.contains("before"))
+            .collect();
+        assert!(files.is_empty(), "{files:?}");
+
+        let old = dir.path().join("old.db");
+        {
+            let conn = Connection::open(&old).unwrap();
+            for step in &MIGRATIONS[..4] {
+                conn.execute_batch(step).unwrap();
+            }
+            conn.execute_batch("PRAGMA user_version = 4").unwrap();
+        }
+        let backup = Database::backup_path(&old, 5);
+        fs::write(&backup, b"an older copy").unwrap();
+        Database::open(&old).unwrap();
+        assert_eq!(fs::read(&backup).unwrap(), b"an older copy");
     }
 
     #[test]

@@ -5,9 +5,11 @@
 mod app_support;
 
 use app_support::{Rig, Shared, wait_for};
+use serde_json::json;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tower_core::app::Tower;
+use tower_core::model::{CliKind, Employee};
 
 /// Close the first `Tower` of the rig with `ceo`, `pm` and `eng` live, and open a second one on the
 /// same config and the same floor, with the pause of the resume set to `pause`. The second `Tower`
@@ -263,4 +265,172 @@ fn a_session_that_ends_by_itself_leaves_the_list_and_the_setup_session_never_ent
     assert_eq!(rig.db().resume_marks().unwrap(), ["ceo"]);
     rig.stop_and_wait(&setup);
     assert_eq!(rig.db().resume_marks().unwrap(), ["ceo"]);
+}
+
+// ---- T-29: a change of CLI, and a fresh start on purpose --------------------------------------
+
+/// The last call of the adapter for `slug`.
+fn last_call(calls: &[app_support::Call], slug: &str) -> app_support::Call {
+    calls
+        .iter()
+        .rev()
+        .find(|c| c.slug == slug)
+        .cloned()
+        .unwrap_or_else(|| panic!("no call for {slug}"))
+}
+
+/// Give `slug` the CLI `cli` through `tower`.
+fn set_cli(tower: &Tower, rig: &Rig, slug: &str, cli: CliKind) {
+    let mut employee: Employee = tower
+        .floor_open(&rig.cwd)
+        .unwrap()
+        .employees
+        .into_iter()
+        .find(|e| e.slug == slug)
+        .expect("employee");
+    employee.cli = cli;
+    tower.employee_save(&rig.cwd, employee).unwrap();
+}
+
+/// The words of the operator: a change of CLI, then a new run of the app. The team resume, and a
+/// start by another agent, must start the employee fresh with the new CLI. Before T-29 they gave
+/// the CLI session ID of the old CLI to the new CLI (`resume: Some(..)`), and the new CLI failed.
+#[test]
+fn after_a_change_of_cli_the_team_resume_starts_a_new_session_of_the_new_cli() {
+    let rig = closed_rig();
+    let shared = Arc::new(Shared::default());
+    let second = restart(&rig, Duration::from_millis(1), &shared);
+    set_cli(&second, &rig, "eng", CliKind::Codex);
+
+    let view = second.floor_open(&rig.cwd).unwrap();
+    // `eng` is still in the list: the resume starts it fresh.
+    assert_eq!(view.resumable, ["ceo", "pm", "eng"]);
+    let eng = view.sessions.iter().find(|s| s.slug == "eng").unwrap();
+    assert!(!eng.can_resume, "a session of the old CLI cannot resume");
+    let pm = view.sessions.iter().find(|s| s.slug == "pm").unwrap();
+    assert!(pm.can_resume, "no change of CLI for pm");
+
+    second.team_resume(&rig.cwd).unwrap();
+    wait_for("the resume ends", || {
+        second
+            .floor_open(&rig.cwd)
+            .unwrap()
+            .resume_progress
+            .is_none()
+    });
+    let calls = shared.calls.lock().unwrap().clone();
+    let slugs: Vec<&str> = calls.iter().map(|c| c.slug.as_str()).collect();
+    assert_eq!(slugs, ["ceo", "pm", "eng"]);
+    let eng_call = last_call(&calls, "eng");
+    assert_eq!(eng_call.resume, None, "a new session, not a resume");
+    assert!(
+        eng_call.args.windows(2).any(|w| w == ["--kind", "codex"]),
+        "the new CLI: {:?}",
+        eng_call.args
+    );
+    assert!(
+        eng_call.first_message.is_some(),
+        "a new session gets the first message"
+    );
+    // The two others resume as before.
+    assert!(last_call(&calls, "ceo").resume.is_some());
+    assert!(last_call(&calls, "pm").resume.is_some());
+    // The new session stores its CLI: the next resume of `eng` is a resume of the Codex session.
+    let last = rig.db().last_session("eng").unwrap().unwrap();
+    assert_eq!(last.cli, Some(CliKind::Codex));
+}
+
+/// A change of CLI, then a resume by the operator (`session_resume`) or a start by another agent
+/// (`employee_start`): a new session of the new CLI, and no error.
+#[test]
+fn after_a_change_of_cli_a_resume_or_a_start_by_an_agent_is_a_new_session() {
+    let rig = Rig::new();
+    rig.create_floor();
+    rig.add_employee("eng", Some("ceo"));
+    rig.start("ceo");
+    rig.live_idle("ceo");
+    rig.start("eng");
+    let eng = rig.live_idle("eng");
+    rig.stop_and_wait(&eng);
+    rig.make_codex("eng");
+
+    // The operator presses "resume" (an old view) or the team resume: a fresh Codex session.
+    let view = rig
+        .tower
+        .session_resume(&rig.cwd, "eng", None, 24, 80)
+        .expect("a fresh start, not an error");
+    let call = last_call(&rig.calls(), "eng");
+    assert_eq!(call.resume, None);
+    rig.wait_first_turn(&view.session_id);
+    rig.stop_and_wait(&view.session_id);
+
+    // Back to Claude: the last session is of Codex now, so `employee_start` starts fresh too.
+    set_cli(&rig.tower, &rig, "eng", CliKind::Claude);
+    let result = rig.tool(
+        "ceo",
+        "employee_start",
+        json!({"employee": "eng", "message": "work"}),
+    );
+    assert!(!result.is_error, "{result:?}");
+    assert!(
+        result.text.contains("started a new session"),
+        "{}",
+        result.text
+    );
+    assert_eq!(last_call(&rig.calls(), "eng").resume, None);
+}
+
+/// `employee_start` with `fresh: true` starts a new session where the default resumes.
+#[test]
+fn employee_start_with_fresh_starts_a_new_session_and_the_default_still_resumes() {
+    let rig = Rig::new();
+    rig.create_floor();
+    rig.add_employee("eng", Some("ceo"));
+    rig.start("ceo");
+    rig.live_idle("ceo");
+    rig.start("eng");
+    let first = rig.live_idle("eng");
+    let first_cli_id = last_call(&rig.calls(), "eng").plan_cli_session_id;
+    rig.stop_and_wait(&first);
+
+    let result = rig.tool(
+        "ceo",
+        "employee_start",
+        json!({"employee": "eng", "message": "new work", "fresh": true}),
+    );
+    assert!(!result.is_error, "{result:?}");
+    assert!(
+        result.text.contains("started a new session"),
+        "{}",
+        result.text
+    );
+    let call = last_call(&rig.calls(), "eng");
+    assert_eq!(call.resume, None);
+    assert_ne!(call.plan_cli_session_id, first_cli_id, "a new CLI session");
+    let second = rig.live_idle("eng");
+    rig.stop_and_wait(&second);
+
+    // With no `fresh`, the default is a resume of the last session.
+    let result = rig.tool(
+        "ceo",
+        "employee_start",
+        json!({"employee": "eng", "message": "more work"}),
+    );
+    assert!(!result.is_error, "{result:?}");
+    assert!(result.text.contains("resumed"), "{}", result.text);
+    assert_eq!(
+        last_call(&rig.calls(), "eng").resume,
+        call.plan_cli_session_id
+    );
+
+    // A `fresh` that is not true or false is refused, and nothing is stored.
+    let pending = rig.db().count_pending_messages("eng").unwrap();
+    let result = rig.tool(
+        "ceo",
+        "employee_start",
+        json!({"employee": "eng", "message": "x", "fresh": "yes"}),
+    );
+    assert!(result.is_error);
+    assert!(result.text.contains("\"fresh\""), "{}", result.text);
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), pending);
 }

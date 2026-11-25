@@ -68,19 +68,23 @@ fn depth(employee: &Employee, employees: &[Employee]) -> usize {
 
 /// The marked employees that can be resumed now, managers first (the order of the resume). An
 /// employee is in the list when it is in the team, it has no live session, and its last session
-/// can resume (`SessionView::can_resume`).
+/// can resume (`SessionView::can_resume`) or is of another CLI (`other_cli`). The resume starts
+/// an employee of `other_cli` fresh with its new CLI (`launch_with`).
 pub(super) fn resumable_slugs(
     marks: &[String],
     employees: &[Employee],
     sessions: &[SessionView],
+    other_cli: &[String],
 ) -> Vec<String> {
     let mut chosen: Vec<&Employee> = employees
         .iter()
         .filter(|e| e.slug != SETUP_SLUG && marks.contains(&e.slug))
         .filter(|e| {
-            sessions
-                .iter()
-                .any(|s| s.slug == e.slug && s.status == Status::Stopped && s.can_resume)
+            sessions.iter().any(|s| {
+                s.slug == e.slug
+                    && s.status == Status::Stopped
+                    && (s.can_resume || other_cli.contains(&e.slug))
+            })
         })
         .collect();
     chosen.sort_by_key(|e| depth(e, employees));

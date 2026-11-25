@@ -23,7 +23,7 @@ interface ResumeProgress { done: number; total: number }  // done counts the sta
 
 interface FloorView {                // docs/ipc-m1.md, with two new fields
     // ... the fields of M1 and of the settings contract ...
-    resumable: string[];             // slugs that were live at the last close, have no live session now, and can resume. Managers first
+    resumable: string[];             // slugs that were live at the last close, have no live session now, and can resume, or whose last session is of another CLI (the resume starts those fresh with the CLI of now, T-29). Managers first
     resumeProgress: ResumeProgress | null;  // the background resume of the last team. null when none runs
 }
 
@@ -301,13 +301,16 @@ exits) leaves the list, unless the app is closing. The setup session never has a
 with no live session at the close keeps its old list. Nothing resumes by itself at the start of the
 app.
 
-## Limits on task messages
+## Limits on task messages (changed by T-28)
 
-At most 60 task messages (`task_assign` and the status messages) for one ordered pair of employees
-(sender, receiver) in a rolling hour (`TASK_MESSAGE_LIMIT` in `crates/core/src/store.rs`). Over the
-limit, `task_assign` and `task_update` are errors that say `Task message limit: ... Stop now. ...
-Wait for the operator.`, and nothing is changed. The messages of the operator do not count. They do
-not count for the limit of 30 plain messages of `send`, either.
+`TASK_MESSAGE_LIMIT` in `crates/core/src/store.rs` is 60 task messages (`task_assign` and the
+status messages) for one ordered pair of employees (sender, receiver) in a rolling hour. It is a
+signal, not a refusal (T-28): `task_assign` and `task_update` always change the task and store
+the message, and they are not errors. Over the limit, the operator gets ONE notice
+`exchange_stopped` for the pair and the hour, with the text `Possible loop: <Sender> sent more
+than 60 task messages to <Other> in one hour. The app delivered all of them. Check the task
+board.` (`docs/ipc-final.md`, "The notice `exchange_stopped`"). The messages of the operator do not
+count. Task messages do not count for the limit of 30 plain messages of `send`, either.
 
 ## The version of the build
 
