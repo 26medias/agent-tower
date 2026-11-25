@@ -109,12 +109,12 @@ Note: at V1-M2 the main window has no CSP (`src-tauri/tauri.conf.json:21`). The 
 
 ## 6. V1-M3: mods that read
 
-Starts only when the work model (section 8) is merged on `main` (section 1a, step 5), P1b (0.2) has a result, and P7 (0.7) has a result. If P1b fails, M3 ships with the fallback texts of spec 11.6 (operator decision, 2026-11-24). Acceptance: note 10, M3, steps 1 to 13. Proofs: K-1 to K-4, S-1 to S-17.
+Starts only when the work model (section 8) is merged on `main` (section 1a, step 5), P1b (0.2) has a result, and P7 (0.7) has a result. If P1b fails, M3 ships with the fallback texts of spec 11.6 (operator decision, 2026-11-24). Acceptance: note 10, M3, steps 1 to 13. Proofs: K-1 to K-4, S-1 to S-21 (S-18 and S-19 also have parts in M1 and M2; see the report of T-70).
 
 | Step | Work | Owner | Depends on | Proof |
 |---|---|---|---|---|
 | M3.1 | IPC: `mods_list`, `mod_set_enabled`, `mod_remove`, `mod_storage_*`, `mods-changed` kind `mod`; the `check` argument; on the mock page, a dev-server route that serves mod files in the form of the scheme handler (`/mods/<id>/`, `/@tower/v1/`), for the mock e2e proofs | Tomas | M2 merged, P1b result, the work model (section 8) merged on `main` | IPC test |
-| M3.2 | Core and shell: the scheme `tower-mod://`. The scheme handler logic (403 rules, the folder hash check, the mod CSP with path sources from the approved capabilities, `Access-Control-Allow-Origin`) is in a core module; `src-tauri` only registers the scheme. The CSP of the main window (from P1b), rule K6 (the key never in a response), rule K8; control N2 (the navigation handler with one allow list for the webview) and control N5 (the WebKit feature `LinkPreconnect` off at start through the C API of WebKitGTK, and the start check that selects text set B when the feature is missing; spec 11.6, T-62) | Tomas | M3.1, P1b, 0.7 | S-2, S-17 (S-4 in M3.6) |
+| M3.2 | Core and shell: the scheme `tower-mod://`. The scheme handler logic (403 rules, the folder hash check, the mod CSP with path sources from the approved capabilities, `Access-Control-Allow-Origin`) is in a core module; `src-tauri` only registers the scheme. The CSP of the main window (from P1b), rule K6 (the key never in a response), rule K8; control N2 (the navigation handler with one allow list for the webview) and control N5 (the WebKit feature `LinkPreconnect` off at start through the C API of WebKitGTK, and the start check that selects text set B when the feature is missing; spec 11.6, T-62); control I1, the isolation pattern of Tauri (the feature `isolation` in the text of `src-tauri/Cargo.toml` for `tauri` and `tauri-build`, `app.security.pattern`, the isolation folder; spec 11.6, T-70; decision of Maya, 2026-11-25: in M3, not only before M4) | Tomas | M3.1, P1b, 0.7 | S-2, S-17, S-21 (S-4 in M3.6) |
 | M3.3 | Core: the manifest validation (contract section 2), the approval record and its state table (contract section 3), the folder hash, the mod storage, the watcher for `mods/`, `check` with exit status 0, 1, 2 and the capability names of this build; the app files `AGENTS.md` (from the text of 0.5) and `tower.d.ts` in the user folder at each start | Lena | M3.1 | S-1, S-3, S-11 (Rust part), S-13 (mods), S-15, S-16 |
 | M3.4 | UI: the broker module (rules K1 to K8: only plain JSON with `plain()` that refuses; the source check of each message; the mod id set by the broker; the fixed error texts; no event of another floor), the facade of `store.svelte.ts` (contract 5.3), the SDK `/@tower/v1/sdk.js`, `tower.css`, the generated `tower.d.ts` | Mila | M3.1, 0.7 **(order: the result of P7 can move the frames into a separate webview, and then the broker changes)** | K-2, K-3, K-4, S-7, S-10, S-11, S-12, S-14 |
 | M3.5 | UI: the frame slot and the cards S2 to S10, the reload of one mod's frames, in the Mods window of M1.6b: the third-party mods, the review dialog, Remove of a mod; the toasts T1 to T12 and the grouped toast | Mila | M3.4, M3.2, 0.7 **(order: a frame loads from the scheme of M3.2)** | S-5, S-6, S-8, S-9, note M3 steps 2 to 13 |
@@ -127,11 +127,11 @@ Starts only when the work model (section 8) is merged on `main` (section 1a, ste
 
 ## 7. V1-M4: mods that act
 
-Starts only when probe P7 (0.7) passes. Without a pass, M4 does not ship rights that act and goes back to its own gate (operator decision, 2026-11-24). Acceptance: note 10, M4, steps 1 to 4 (step 5 was removed at gate 1). Proofs: W-1 to W-5.
+Starts only when probe P7 (0.7) passes (it passed: T-48, control I1, built in M3.2). Without a pass, M4 does not ship rights that act and goes back to its own gate (operator decision, 2026-11-24). Acceptance: note 10, M4, steps 1 to 4 (step 5 was removed at gate 1). Proofs: W-1 to W-5.
 
 | Step | Work | Owner | Depends on | Proof |
 |---|---|---|---|---|
-| M4.1 | IPC and shell: the second control of P7; `connect-src` from the approved `net:` capabilities | Tomas | M3 merged, 0.7 pass **(order: P7 moved to 0.7)** | W-2, W-5 |
+| M4.1 | IPC and shell: a check that control I1 (built in M3.2) is on in the build (S-21 passes); `connect-src` from the approved `net:` capabilities | Tomas | M3 merged, 0.7 pass **(order: P7 moved to 0.7)** | W-2, W-5 |
 | M4.2 | Core: an update that adds `sessions:control` or `floor:control` turns the mod off; one that removes a capability keeps it on | Lena | M3 merged **(order: the approval rule does not need the second control)** | W-3 |
 | M4.3 | UI: the write methods of the SDK (`tasks:write` level 3, `sessions:control`), each to exactly its command; `floors.open` only for a listed path | Mila | M4.1 | W-1, W-4 |
 | M4.6 | Test scripts: the `ui/e2e/` script of the mock e2e proof W-4 | Oskar | M4.3 | W-4 |
