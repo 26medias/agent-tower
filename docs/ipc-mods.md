@@ -12,7 +12,7 @@ Placeholders. `docs/spec.md` section 11.1 is the only place that gives their val
 |---|---|
 | `<NAME>` | Agent Tower |
 | `<BIN>` | `agent-tower` |
-| `<USER>` | `~/.config/agent-tower/` (`$XDG_CONFIG_HOME/agent-tower/` when the variable is set) |
+| `<USER>` | `~/.config/agent-tower/`, always (spec 11.1; it does not follow `$XDG_CONFIG_HOME`) |
 | `<STATE>` | the app config folder of Tauri, `~/.config/dev.agenttower.app/` on Linux (`src-tauri/src/lib.rs:164`, `src-tauri/tauri.conf.json:5`) |
 | `<SCHEME>` | `tower-mod` |
 
@@ -99,7 +99,7 @@ FROZEN at M1: `<USER>`, `layouts/`, `builtin/`, `errors/`. FROZEN at M2: `themes
 | `panels[].min` | `{w, h}` | no | Pixels. Default `{ "w": 120, "h": 120 }`. |
 | `panels[].single` | boolean | no | Default `false`. `true`: a layout holds this panel one time at most. |
 | `panels[].place` | string | no | A hint for "Add to layout": `left`, `right`, `bottom`, `center`, or `tab:<full panel id>` (for example `tab:builtin/task-board` or `tab:weather/main`; a `builtin/...` id is a valid target). Default `right`. Meaning: `left`, `right`, `bottom` = a new stack at that edge of the window; `center` = a new stack above the terminal, with half of its slot; `tab:X` = a tab in the stack that holds X. A hint that is not possible (X is not in the layout) gives `right`. The hint is a default only; the layout file decides (design note 5.7). |
-| `capabilities` | array of string | no | Names of section 4. Default: empty. An unknown name makes the manifest not valid. |
+| `capabilities` | array of string | no | Names of section 4. Default: empty. A name that THIS build does not know makes the manifest not valid. A build knows the names of the milestones that it has: an M3 build knows `floor:read` only. So `tasks:write` is not valid in an M3 build (`check`: "needs <NAME> with M4"), and valid in an M4 build. Reason: an M3 build cannot approve an M4 capability, and a mod that cannot be turned on must say so at `check`. |
 
 - The app ignores a field that it does not know. A later minor version can add fields.
 - A manifest larger than 64 KB is not valid. A mod folder larger than 20 MB or with more than 2000 files is not valid. (DECISION (operator, 2026-11-24), at gate 1. The numbers do not freeze.)
@@ -657,6 +657,13 @@ The app writes `<USER>/AGENTS.md` at each start. The final wording is for the te
 7. **Write a mod.** The manifest (section 2). What a mod file can contain (2.1). The SDK (`tower.d.ts`). The tokens (`tokens.css`). One full small example (a manifest, an `index.html`, a `main.js` that lists the tasks). ES modules only. Note: `min` is `{ "w", "h" }` in a manifest, and one number (pixels on the axis of the parent) in a layout. Hot reload: save a file and the panel reloads. A broken mod: read `errors/mod-<id>.error`.
 8. **Write a layout.** The format (section 7), the built-in panel ids, `builtin/layouts/default.json` as the example.
 9. **Write a theme.** The format (8.1), the token list.
+
+Rules for the written file (task T-51):
+- The app replaces each placeholder that the text uses: `<NAME>`, `<BIN>`, `<USER>`, `<STATE>` (and `<SCHEME>` if the text uses it), with the values of spec 11.1. `<USER>` and `<STATE>` become absolute paths, with no `~`, so an agent needs no shell to expand them. No placeholder is left in the file (test S-15).
+- The file is one text for each build, made from the source `docs/guide/agents-md.md`. Two parts of it depend on the build:
+    - the capability table (section 7.3 of the text) lists only the names that the build knows (section 2): an M3 build lists `floor:read` only;
+    - the words for `floor:read` are the set that the P1b result selects (spec 11.6): set A when P1b passed for this build, else set B. The P1b result is a constant of the build, set when V1-M3 ships, and the review dialog uses the same constant.
+- The app writes the file at each start (section 1), so a new build gives a new text.
 
 The prompt that a person gives an agent (spec 11.1 holds the text):
 

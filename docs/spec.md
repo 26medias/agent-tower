@@ -661,7 +661,7 @@ DECISION V1 (operator, 2026-11-24). A rename of the product changes this table, 
 |---|---|
 | Product name on the screen | Agent Tower |
 | Program name | `agent-tower` (`src-tauri/Cargo.toml:2`) |
-| User folder (for a person and an agent) | `~/.config/agent-tower/` (`$XDG_CONFIG_HOME/agent-tower/` when the variable is set) |
+| User folder (for a person and an agent) | `~/.config/agent-tower/`, always, also when `$XDG_CONFIG_HOME` is set (DECISION default, 2026-11-25, task T-51). Reason: the install prompt names this path, and people copy the prompt into READMEs, where the app cannot change it. A folder that follows `$XDG_CONFIG_HOME` would make the shared prompt name a wrong path. The state folder below still follows the rule of Tauri |
 | State folder (for the app only) | `~/.config/dev.agenttower.app/`: the app config folder of Tauri (`src-tauri/src/lib.rs:164`, `src-tauri/tauri.conf.json:5`). It exists today |
 | Install prompt | `Read ~/.config/agent-tower/AGENTS.md, then add this mod: <url>` (also "this layout", "this theme") |
 | URI scheme of a mod frame | `tower-mod` |
@@ -884,6 +884,8 @@ Test levels: "unit" = `vitest` in `ui/` or `cargo test`; "mock e2e" = the mock p
 | S-12 | unit | An event of another floor or another floor's session never reaches a subscription | A topic that forwards `session-changed` of each known floor |
 | S-13 | unit (Rust) | `layout_delete` and `theme_delete` refuse a built-in name, a name with `..` or `/`, and delete only in the user folder; `mod_remove` likewise | A delete that accepts `default` or `../x` |
 | S-14 | unit | `plain()` refuses each value of K-2; a refused value gives the frame `failed` with the fixed text | A `plain()` that converts |
+| S-15 | unit (Rust) | The written `AGENTS.md` has no placeholder left (no `<NAME>`, `<BIN>`, `<USER>`, `<STATE>`, `<SCHEME>`); `<USER>` and `<STATE>` are absolute paths; its capability table has the names of this build only; its `floor:read` words are the set that the P1b result of this build selects | A file with a placeholder left; an M3 build that lists `tasks:write`; the set A words in a build with no P1b pass |
+| S-16 | unit (Rust) | `check` of a manifest with `tasks:write` in an M3 build gives `error` and exit status 1, with the text "needs <NAME> with M4" | A check that accepts a capability that the build cannot approve |
 
 **V1-M4, mods that act.** Acceptance: design note 10, M4, steps 1 to 5.
 
