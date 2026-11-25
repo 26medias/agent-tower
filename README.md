@@ -132,8 +132,14 @@ work on it at the same time without doing the hand-offs themselves.
 - **Codex sandbox.** When `bwrap` works on your machine, Codex employees run inside a sandbox that
   enforces their policy (setting *Automatic*, the default). Settings shows what is in effect now.
 - **Resume the team.** After a restart, the button "Resume the last team" brings back the employees
-  that were live, with their CLI conversations. Nothing starts by itself, because each start costs
-  tokens.
+  that were live, with their CLI conversations.
+- **Open work does not wait.** An employee with open work (a waiting message, or a task in *To do*
+  or *In progress*) and no live session starts by itself, also after a restart of the app, and a
+  toast tells you. Each start is a real session on your plan, often a resume of a long
+  conversation, so it costs tokens. The app tries an employee at most once in 10 minutes, and it
+  stops after 2 starts in a row that fail. An employee that you stopped stays off until you start
+  it again. To turn these starts off for a floor, put `auto_start = false` at the top of
+  `.swarm/floor.toml`.
 
 ## How it works
 
