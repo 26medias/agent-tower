@@ -1136,6 +1136,8 @@ pub(super) fn db_error(error: impl std::fmt::Display) -> String {
 /// Who pays a start of a session that a message causes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Slot {
+    /// The caller counted the start already (before it stored the message).
+    Taken,
     /// `send_stored` counts the start. At the limit the message waits.
     Take,
     /// The start is not counted (the operator starts it).
@@ -1334,14 +1336,18 @@ impl TowerCore {
             .iter()
             .find(|e| e.slug == who.slug)
             .map_or(who.slug.clone(), |e| e.name.clone());
-        let sent = Sent {
+        let mut sent = Sent {
             by_slug: &who.slug,
             by_name: &by_name,
             subject: "Your message",
             answer_tail: true,
             fresh,
-            slot: Slot::Take,
+            slot: Slot::Taken,
         };
+
+        // T-28: `give` does not count the start before the store any more. `send_stored` counts
+        // it, and over `START_LIMIT` the message waits (nothing is lost).
+        sent.slot = Slot::Take;
         let mut reply = if !may && self.live_of(&floor.path, to).is_none() {
             self.signal_limits(&floor, &team, message_id);
             self.bus.notify();
