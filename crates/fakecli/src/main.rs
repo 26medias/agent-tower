@@ -30,6 +30,8 @@
 //! - `startup-dialog`: at start NO hook, a dialog with a dangerous default. `\r` writes the
 //!   `--marker` file. `1` goes on with no marker. `2` or Esc ends the process with code 1.
 //!   Then it acts as `echo`.
+//! - `exit-at-once`: no hook and no turn; the process ends at once with code 0 (a CLI that cannot
+//!   work: an expired login, a plan at its limit).
 //! - `queued-turn`: on a prompt: `UserPromptSubmit`, then it WAITS for a second prompt (10 s
 //!   at most), `UserPromptSubmit` for it, works, `Stop`, then a second turn with no event at
 //!   its start, works, `Stop`. This is the Claude queued-turn order.
@@ -66,6 +68,7 @@ enum Script {
     Echo,
     PermDialog,
     StartupDialog,
+    ExitAtOnce,
     QueuedTurn,
     AbsorbedPrompt,
 }
@@ -110,6 +113,7 @@ fn parse_args() -> Result<Opts, String> {
                     "echo" => Script::Echo,
                     "perm-dialog" => Script::PermDialog,
                     "startup-dialog" => Script::StartupDialog,
+                    "exit-at-once" => Script::ExitAtOnce,
                     "queued-turn" => Script::QueuedTurn,
                     "absorbed-prompt" => Script::AbsorbedPrompt,
                     other => return Err(format!("unknown script {other:?}")),
@@ -157,6 +161,9 @@ fn main() -> ExitCode {
 }
 
 fn run(opts: Opts) -> u8 {
+    if opts.script == Script::ExitAtOnce {
+        return 0;
+    }
     let record = match &opts.record {
         Some(path) => match File::create(path) {
             Ok(file) => Some(file),
@@ -266,6 +273,8 @@ impl App {
             let finished = match self.opts.script {
                 Script::Echo | Script::StartupDialog => self.echo_turn(&text),
                 Script::PermDialog => self.perm_turn(&text),
+                // `run` returns before the loop for this script.
+                Script::ExitAtOnce => false,
                 Script::QueuedTurn => self.queued_turn(&text),
                 Script::AbsorbedPrompt => self.absorbed_turn(&text),
             };
