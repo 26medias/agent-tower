@@ -22,9 +22,23 @@ Word for word: "G0: Not accepted, it delays messages. You know if they are askin
 | G4 | The operator picks the CLI of the Floor Manager. It is saved as the default of the floor, and it can be changed. **DECISION (operator, 2026-11-24).** | C.2 |
 | G5 | The trigger numbers of the Efficiency Officer. **DECISION (operator, 2026-11-24)**, as recommended. | C.5 |
 | G6 | A CLI permission prompt is an item of the question queue that only opens its terminal and never answers. **DECISION (operator, 2026-11-24)**, as recommended (Ines Q2). | C.3 |
-| L | No limit holds or refuses a message. A loop only makes an event for the Efficiency Officer and a signal for the operator. **DECISION (default, operator can change at the gate)**: the proposal of the CEO for the question "Why put a limit at all". | A.8 |
+| L | No limit holds or refuses a message. A loop only makes an event for the Efficiency Officer and a signal for the operator. **DECISION (operator, 2026-11-25, G9)**: the proposal of the CEO for the question "Why put a limit at all". | A.8 |
 
 The questions Q1, Q3 and Q4 of Ines are decided as recommended; they are in her note (`docs/design/operator-dialog-projects.md`, task T-32).
+
+**The operator decisions of 2026-11-25.** Word for word: "accept all" (Ada's comment on T-25). It accepts Ada's 6 recommendations:
+
+| # | Decision | Where |
+|---|---|---|
+| G7 | The paste during a turn is on for a CLI only after P8 passes for it: on for Codex, off for Claude (D5 below). **DECISION (operator, 2026-11-25).** | A.4, A.5, A.7 |
+| G8 | A draft of the operator keeps the message out of the terminal. **DECISION (operator, 2026-11-25).** | A.6 |
+| G9 | No limit holds or refuses a message (this also closes L). **DECISION (operator, 2026-11-25).** | A.8 |
+| G10, D1 | Tasks work in the project worktree by default; `own` is an option. The agents choose the value, and the task card shows it. **DECISION (operator, 2026-11-25).** | B.7 |
+| G11, D2 | `project_merge` by the PM, the CEO or the operator, and `project_update`; no change under `.swarm/` by a commit or a merge. The operator runs "Merge into <base>" and "Update from <base>" only from the right-click menu of the project tab. **DECISION (operator, 2026-11-25).** | B.6, B.8 |
+| G12 | The team and the permission policies change only through the Floor Manager or the operator. **DECISION (operator, 2026-11-25).** | B.6 |
+| D4 | The app starts each employee that has open work and no live session (T-34, T-74, on `main`); the floor setting `auto_start` is on by default. **DECISION (operator, 2026-11-25).** | spec 4.2 |
+| D5 | A working Claude gets a message at its next tool call (the hook path); Codex gets the paste at once. **DECISION (operator, 2026-11-25).** | A.4, A.7 |
+| G13 | The online tools of the account (the ChatGPT plugins and apps, the claude.ai connectors) are OFF by default for each employee; a setting turns them on for one employee (option B, not the recommended option A). **DECISION (operator, 2026-11-25).** | C.6 |
 
 ---
 
@@ -59,7 +73,7 @@ So the operator is right: the CLIs take the text during a turn. Two dangers stay
 - `stopped`: no process;
 - a draft of the operator in that terminal (A.6).
 
-**Claude in `working` is the exception (probe P8, T-60; DECISION default, task T-71; operator question with G7).** Claude draws its permission dialog before the `PermissionRequest` hook gets the event, so the gate of A.5 cannot protect a paste (P8: a paste approved 25 of 50 dialogs with the gate ON). So the app never pastes into a working Claude. Each message for a working Claude goes into the turn at its NEXT tool call through the hook path of A.7 (P5 passed in the TUI), and at the end of the turn through the `Stop` block. In `idle` and `done` the paste for Claude follows the rules of spec 4.5, as today, with one exception (gate check T-72, finding 2; option (a), decision of Maya): an `idle` that came from the quiet watch after a `Stop` with the queued-turn mark (spec 4.3, the T-21 rule; not a `Stop`, a `SessionStart` or the Esc and Ctrl-C rule) does not permit a paste. A real queued turn can be quiet for 2 s, show `idle`, and then call a tool, and P8 showed that a Claude paste with Enter 3 to 17 ms after `PreToolUse` approves the command. So such a message goes by the hook path at the next tool call, or by the `Stop` block. Its cost: when that Claude really ended its work (a prompt taken into the turn, the T-21 case), the message waits for its next turn; the tab shows it, and a click of the operator on the mark pastes it (operator input, spec 4.5 rule 5). Test G-9. Codex passed P8, so the rule above applies to Codex in full.
+**Claude in `working` is the exception (probe P8, T-60; task T-71; DECISION (operator, 2026-11-25, G7 and D5)).** Claude draws its permission dialog before the `PermissionRequest` hook gets the event, so the gate of A.5 cannot protect a paste (P8: a paste approved 25 of 50 dialogs with the gate ON). So the app never pastes into a working Claude. Each message for a working Claude goes into the turn at its NEXT tool call through the hook path of A.7 (P5 passed in the TUI), and at the end of the turn through the `Stop` block. In `idle` and `done` the paste for Claude follows the rules of spec 4.5, as today, with one exception (gate check T-72, finding 2; option (a), decision of Maya): an `idle` that came from the quiet watch after a `Stop` with the queued-turn mark (spec 4.3, the T-21 rule; not a `Stop`, a `SessionStart` or the Esc and Ctrl-C rule) does not permit a paste. A real queued turn can be quiet for 2 s, show `idle`, and then call a tool, and P8 showed that a Claude paste with Enter 3 to 17 ms after `PreToolUse` approves the command. So such a message goes by the hook path at the next tool call, or by the `Stop` block. Its cost: when that Claude really ended its work (a prompt taken into the turn, the T-21 case), the message waits for its next turn; the tab shows it, and a click of the operator on the mark pastes it (operator input, spec 4.5 rule 5). Test G-9. Codex passed P8, so the rule above applies to Codex in full.
 
 The first-turn guard of today (no paste before the first turn of a session ends, `bus.rs:1615-1622`) changes: no paste before the first turn STARTS (the first `working`). After that the first message cannot mix with a paste.
 
@@ -69,7 +83,7 @@ The rules 1, 3 and 4 of spec 4.5 change to this rule. Rules 2 (one write lock fo
 
 The app cannot see the screen. It sees the hook events. The design uses one fact for each CLI, which probe P8 proved or refuted (`.swarm/reports/T-60.md`): the CLI runs its `PermissionRequest` hook, and WAITS for it, before it draws the permission dialog. **Codex 0.171.0: PROBED, it waits** (a hook of 2 s: the dialog showed 2160 ms after the event, 159 ms after the answer). **Claude 2.1.332 (the version of the P8 runs; it updated itself after P5): PROBED, it does not wait**: it draws the dialog before the hook gets the event; it waits for `PreToolUse` instead. So the gate below is for Codex; Claude in `working` gets no paste (A.4).
 
-**DECISION A2 (default, operator can change at the gate).** The prompt gate:
+**DECISION A2 (operator, 2026-11-25, G7).** The prompt gate:
 1. The hook program asks the app for an answer on `PermissionRequest` (today only on `Stop`). It also asks on `PreToolUse` of a tool that shows a question (Claude `AskUserQuestion` and `ExitPlanMode`; the question tool of OpenCode). The list is a constant of each adapter. **The command text of the hooks of the app does not change for this** (gate check T-72, finding 3): `tower-hook` decides inside whether it asks for a reply. Reason (P8, T-60): Codex stores the trust of a hook by its definition, so a hook that starts to answer causes no new review if its command text stays the same, and a changed text gives each Codex employee "Hooks need review" again, a startup dialog. Test G-10.
 2. The app takes the write lock of that session (the lock of spec 4.5 rule 2), sets the status `question`, and notes the time.
 3. If a paste was written less than `SETTLE` ago (for Codex 128 ms, measured in P8 step 3: the largest time 42.7 ms, times 3), the app waits until `SETTLE` has passed since that write. Then it answers with no decision (an empty answer). The CLI then draws its dialog as usual.
@@ -95,7 +109,7 @@ Other dialogs:
 
 ### A.6 A draft of the operator
 
-**DECISION A3 (default, operator can change at the gate).** While the draft flag of a terminal is set, the app does not paste into it. Reason: the app cannot read or move the text of the operator; a paste makes one prompt of the two (PROBED).
+**DECISION A3 (operator, 2026-11-25, G8).** While the draft flag of a terminal is set, the app does not paste into it. Reason: the app cannot read or move the text of the operator; a paste makes one prompt of the two (PROBED).
 - In `working`, the message goes into the turn through the hook path of A.7 (Claude), with no write into the input box. The text of the operator stays as it is.
 - Otherwise the message waits until the draft ends (`UserPromptSubmit`, or the click of the operator on the mark), as today. The tab and the toast show "Waits: you have unsent text here." (one text, agreed with Ines).
 - The flag must be correct. A false "draft" (T-25 item 5) now delays messages, so its repair (task T-30) is a condition of this part.
@@ -108,7 +122,7 @@ Other dialogs:
 | Codex 0.171.0 | Steered into the turn (PROBED) | **P8 PASSES** (T-60): with the gate ON a paste approved 0 of 50 short and 0 of 50 dialogs of 20,000 characters (37 pastes stopped in the middle); gate OFF: 7 of 20 approved (the instrument check). The hook time-out of Codex is more than 90 s. A hook that starts to answer on `PermissionRequest` causes no new trust review if its command text stays the same | **P5 fails for "acts on it"** (T-35 section 1): the text reached the model 4 of 4, as a developer message, but Codex acted on it 1 of 4; at the last tool call of its plan it said "done" and ignored the message. The `Stop` block acted 1 of 1 (and 3 of 3 in N14) |
 | OpenCode 1.19.6 | NOT TRACED | NOT TRACED: whether the plugin can hold the permission question before OpenCode shows it | `promptAsync` from the plugin during the turn: NOT TRACED (T-35 section 5: ready, runs after the Z.AI usage limit resets) |
 
-**DECISION A4 (default, operator can change at the gate).**
+**DECISION A4 (operator, 2026-11-25, G7 and D5).**
 - The paste during a turn (A.4) is on for **Codex** (P8 passed). It is off for **Claude** (P8 failed). A CLI that has not passed P8 keeps the delivery at the end of the turn of today (G3), and its message shows "waits for the end of the turn".
 - **The hook path is the delivery of a working Claude** (P5 passed; T-35 and T-71). Each message for a working Claude goes in at its next `PostToolUse`, with a draft or not. Its rules: the hook program asks for an answer on `PostToolUse` only for Claude; at most 300 ms of wait; at most 8,000 characters at one time, and a cut never splits a message; the header line of the Stop hook; marked delivered only after the answer was written; a message read and not acted on is accepted as a risk (risk 3). A turn with no tool call gives the message at its end, through the `Stop` block. While the message waits, the tab shows "Waits for its next tool call.", and the `msg` mark goes when the hook delivered it (the text of the W note, agreed with Ines).
 - **Not chosen for Claude: a gate on `PreToolUse`** (P8 option (i): 0 of 70 dialogs approved, `Bash` only). It would hold every tool call of every Claude agent, hold each paste during the whole run of each tool, and need to cover each tool that can ask; a rule that releases it is NOT TRACED. Its delay to the message is the same as the hook path (the next tool boundary).
@@ -155,7 +169,7 @@ Pass for a CLI: steps 1, 2 and 4 (gate ON) pass.
 
 **Today (VERIFIED).** At the 9th plain message of a pair in 5 minutes, `send` is refused before the message is stored (`bus.rs:1261-1265`, `:1286-1291`; `EXCHANGE_LIMIT` 8 and `EXCHANGE_WINDOW` 5 minutes, `bus.rs:94-98`). At 30 messages from one employee to one other in one hour, `send` is refused (`LOOP_LIMIT`, `bus.rs:86`, `:1280-1285`). A `send` that would start a session over `START_LIMIT` (12 starts in 10 minutes for a floor, `bus.rs:137`) is refused with "Nothing was sent" (`bus.rs:1374-1377`). The text of a refused message exists only in the tool answer.
 
-**DECISION A5 (default, operator can change at the gate; proposal of the CEO for L).** No limit holds or refuses a message.
+**DECISION A5 (operator, 2026-11-25, G9; proposal of the CEO for L).** No limit holds or refuses a message.
 - Each `send` stores the message and delivers it by the normal paths, at once.
 - A loop is a signal, not a block. When a pair passes 8 plain messages in 5 minutes (both directions), or 30 in one hour (one direction), the app:
   - sends the operator one notice `loop_suspected` for that pair and hour (a toast that stays, and one row in "Team activity"), and
@@ -239,7 +253,7 @@ Pass for a CLI: steps 1, 2 and 4 (gate ON) pass.
 - **No change under `.swarm/` goes in by a commit or a merge (gate check T-53, finding 2).** The project worktree holds a copy of the tracked `.swarm/` files of the branch, the employee files too (in this repository 14 tracked files, `git ls-files .swarm`). A commit of a changed employee file, merged by `project_merge`, would change a permission policy or a role text with no operator. So:
     - `commit` refuses when a changed file is under `.swarm/`, and lists the files. It also uses the file filter of the review commit of today (a secret, build output, a big file, a nested repository: `crates/core/src/app/merge.rs:20-21`), because `git add -A` takes each file.
     - `project_merge`, and `task_merge` of an `own` task, refuse a branch that changes a file under `.swarm/` (against its base), and list the files.
-    - The team changes only through the Floor Manager tools or the operator, in the main checkout. This keeps spec D6 for the agents themselves.
+    - The team changes only through the Floor Manager tools or the operator, in the main checkout. This keeps spec D6 for the agents themselves. **DECISION (operator, 2026-11-25, G12).**
 - Nobody else writes into the main checkout. It changes only by a merge of the app (B.8).
 - The paths that the instructions give are absolute paths of the main checkout (the reports folder of the project). The `.swarm/` folder inside the project worktree is a copy of the tracked files of the branch; the app never reads it.
 - NOT TRACED: Claude, Codex and OpenCode show no trust dialog for a start folder `.swarm/projects/<slug>/worktree/` (today PROBED only for `.swarm/worktrees/`, spec 4.9). Probe P9 checks it.
@@ -257,7 +271,7 @@ Pass: no dialog for any CLI, or a dialog that the app already handles (spec 4.2)
 
 The decision C1 of the earlier version (`own`, `parent`, `none`) changes, because the project worktree is now the shared work place.
 
-**DECISION B3 (default, operator can change at the gate).** `task_create` gets the argument `worktree`, set by the creator:
+**DECISION B3 (operator, 2026-11-25, G10 and D1).** `task_create` gets the argument `worktree`. The agent that makes the task chooses the value:
 
 | Value | Meaning | Default |
 |---|---|---|
@@ -265,10 +279,13 @@ The decision C1 of the earlier version (`own`, `parent`, `none`) changes, becaus
 | `own` | A task worktree `.swarm/projects/<slug>/worktrees/T-<id>/` on a branch `task/<project-slug>/T-<id>-<title-slug>`, from the project branch. The rules of spec 4.8 apply, with the project branch in place of the main branch: the app commits at `review`, and `task_merge` merges into the project branch, in the project worktree. For a risky change, or two engineers on the same files. | No |
 
 - The column `tasks.worktree_mode` (`project`, `own`). The `worktree` column keeps the path of an `own` worktree.
+- The task card shows the value (`project` or `own`). `task_get`, `task_list` and the task events of the UI carry `worktree_mode` (D1).
 - The values `parent` and `none` of the earlier version are gone: a sub-task and a task that edits no file both use `project`.
 - A task of `project` with nothing to commit closes with `done` and no merge. This also removes the case of T-27 F4 (a task with a branch that only a merge can close).
 
 ### B.8 The merge into the main branch
+
+**DECISION (operator, 2026-11-25, G11 and D2).** The rules below. The operator runs "Merge into <base>" and "Update from <base>" only from the right-click menu of the project tab (the W note); no other button shows them.
 
 - New command and MCP tool `project_merge()`: for `pm`, `ceo` and the operator (the same roles as `task_merge`, spec 4.4). Steps, in the pattern of spec 4.8:
   (a) the project worktree has no uncommitted change, else `blocked` with the list of files (an agent commits with `commit`);
@@ -402,7 +419,7 @@ Other rules (as before):
 
 **The record of P6c (T-77, 2026-11-25).** Codex 0.171.0: PASS with `-c features.plugins=false -c features.apps=false`.
 
-**Tests.** R-3: the token of scope "floor" is refused by `task_*`, `send`, `inbox`, `org_chart`, `commit`; red on a build that does not check the scope. R-4: `employee_remove` with a live session is refused; red on a removal that leaves a live session. R-6: a policy raise is stored as a proposal and not applied; red on a direct apply. R-7 (Rust): the start command of the Floor Manager has the `bwrap` view with a `tmpfs` for each known floor, for `~/.config/dev.agenttower.app/` and for `~/.config/agent-tower/`; the only writable binds are the start folder and the private CLI home; each hidden folder is followed by `--remount-ro`; a missing folder is skipped; for Codex, `-c features.plugins=false -c features.apps=false`; `--tools=""` and `--strict-mcp-config` for Claude; red on a start command with no view, with `--bind $HOME $HOME`, with a hidden folder that is not read-only, or a Codex start with one of the two `features` flags missing. R-8 (app, real CLI, cheapest model): P6b as a test; red on a view that leaves the floor folder readable.
+**Tests.** R-3: the token of scope "floor" is refused by `task_*`, `send`, `inbox`, `org_chart`, `commit`; red on a build that does not check the scope. R-4: `employee_remove` with a live session is refused; red on a removal that leaves a live session. R-6: a policy raise is stored as a proposal and not applied; red on a direct apply. R-7 (Rust): the start command of the Floor Manager has the `bwrap` view with a `tmpfs` for each known floor, for `~/.config/dev.agenttower.app/` and for `~/.config/agent-tower/`; the only writable binds are the start folder and the private CLI home; each hidden folder is followed by `--remount-ro`; a missing folder is skipped; for Codex, `-c features.plugins=false -c features.apps=false`; `--tools=""` and `--strict-mcp-config` for Claude; red on a start command with no view, with `--bind $HOME $HOME`, with a hidden folder that is not read-only, a Codex start with one of the two `features` flags missing, or a Claude start with `--tools=""` or `--strict-mcp-config` missing. R-8 (app, real CLI, cheapest model): P6b as a test; red on a view that leaves the floor folder readable. After each Codex or Claude update, R-8 also reads `/mcp` of the Floor Manager: only the server of the app (and `codex_tui` for Codex); red on another server.
 
 ### C.3 The operator question queue (T-25)
 
@@ -442,6 +459,31 @@ Other rules (as before):
 
 **Tests.** E-1: each trigger makes one check task for each cause and task, and at most 6 a day for each project; red on a check task at each sweep.
 
+### C.6 The online tools of the account in an employee session (G13)
+
+**Today (VERIFIED).** The Claude start gives `--mcp-config` with the server of the app and no `--strict-mcp-config` (`crates/core/src/adapter/claude.rs:217-222`). So a Claude employee loads the claude.ai connectors of the account (this `tech-lead` session has the `claude_ai_*` tools), the MCP servers of the operator and the `.mcp.json` of the project. The Codex start has no `features` flag (`crates/core/src/adapter/codex.rs`: no match for `features`). So a Codex employee gets the plugins and the apps of the ChatGPT account (230 tools in P6c, T-77).
+
+**DECISION C6 (operator, 2026-11-25, G13, option B).** The online tools of the account are OFF by default for each employee.
+- A new field of the employee file: `account_tools` (`true` or `false`; default `false`). Only the Floor Manager or the operator changes it (G12). The UI shows it in the settings of the employee (the W note).
+- **Codex**, with `account_tools = false`: the start has `-c features.plugins=false -c features.apps=false` (P6c). With `true`: neither flag.
+- **Claude**, with `account_tools = false`. Two ways, and the choice:
+    - (a) The variable `ENABLE_CLAUDEAI_MCP_SERVERS=false` in the environment of the session. The name is in the Claude 2.1.332 program (PROBED: a search of its text). Its effect is NOT TRACED. It would turn off only the claude.ai connectors, and keep the MCP servers of the operator and the `.mcp.json` of the project, as today.
+    - (b) `--strict-mcp-config`, as for the Floor Manager. PROBED: it removes the claude.ai connectors (Dario, 2026-11-25). It also removes the MCP servers of the operator and the `.mcp.json` of the project for each employee. That is more than the operator decided.
+    - **DECISION (default, operator can change):** (a) if probe P6d passes. Else (b); then `account_tools = true` turns on the connectors and the other MCP servers together, and the setting text says it.
+- With `account_tools = true`, the start is as today.
+- The variable of (a) is not in the list of names that stay out of the session environment (spec 4.2), so the app sets it after it builds the environment.
+
+**Probe P6d (for `cli-engineer`, cheapest model; no work is asked of the model).**
+1. Claude: start an employee with the start command of the app plus `ENABLE_CLAUDEAI_MCP_SERVERS=false`. `/mcp` must list the server of the app and the MCP servers of the operator, and no claude.ai connector.
+2. Codex: start an employee with the two `features` flags in the real Codex home of the operator. `/mcp` must list the server of the app and the `mcp_servers` of the operator's `config.toml`, and no `codex_apps`.
+3. P6d runs again after each Claude or Codex update, with P6c and P8.
+
+**Tests.** O-1 (Rust, the adapter snapshot): with `account_tools = false`, the Codex start has both `features` flags and the Claude start has the way that P6d chose; with `true`, it has none of them; red on an employee start with the connectors on and the setting off. O-2 (app, real CLI): P6d as a test.
+
+### C.7 The routing of status messages (plan W1.7, `.swarm/reports/T-65.md` section 2)
+
+A status message of a task that `ceo` gave goes also to `pm`. A status message of a child task goes also to the assignee of its parent. It never goes to the actor, to the operator, or twice to one person.
+
 ---
 
 ## 7. Effect on the mods spec, for after the gates
@@ -468,9 +510,11 @@ These changes go into `docs/ipc-mods.md` when this spec has passed its gate. The
 6. **The Floor Manager on Codex or OpenCode has a shell** (C.2). It can read the files of the home folder that the view does not hide, read-only. A Codex Floor Manager starts with the plugins and apps of the ChatGPT account off (P6c); a Codex update can change these settings, so P6c runs again after each update. The view of control 2 is the control; it rests on `bwrap` and on probe P6b. Where `bwrap` fails, the picker says that it can change the files of this computer.
 7. **A commit or a merge could change the team** (B.6). The rule "no change under `.swarm/` by a commit or a merge" and test J-12 are the control.
 8. **A large paste and a dialog** (A.5). The gate mark and the paste in parts are the control (test G-8, P8 step 4 with 20,000 characters). A paste that stops leaves text in the input box, as a draft.
-9. **Probes that gate the build:** P8 (the paste during a turn, Part A), P5 (done, T-35: the hook path is for Claude only), P6b (the Floor Manager view, C.2), P9 (the start folder of a project worktree, B.6). Each gates the steps of its part in `docs/plan-v1.md` section 8.
+9. **Probes that gate the build:** P8 (done for Claude and Codex, T-60), P5 (done, T-35: the hook path is for Claude only), P6b and P6c (done for Claude and Codex, T-61, T-77), P9 (done for Claude and Codex, T-61), P6d (the account tools of employees, C.6, not run). OpenCode: P5, P6b, P8 and P9 are not run. Each gates the steps of its part in `docs/plan-v1.md` section 8.
 
 ## 10. Questions for the gate
+
+All answered on 2026-11-25: "accept all", and G13 with option B (section 0). The questions stay here as the record.
 
 - G7: The paste during a turn is on for Codex (P8 passed). Claude cannot take a terminal paste safely while it works: in P8 it approved 25 of 50 permission prompts. So a message for a working Claude goes in at its next tool call (usually seconds), not at once; Codex gets it at once. Recommendation: accept.
 - G8: A3: a draft of the operator keeps the message from the terminal (Claude: the hook path). Accepted?
