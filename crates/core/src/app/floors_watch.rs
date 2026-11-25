@@ -2,6 +2,9 @@
 //! watcher checks each open floor every few seconds (`TowerConfig::floor_watch`), and tells the
 //! observer one time when a floor becomes gone, and one time when it is back.
 //!
+//! After each check, the same thread starts the employees that have open work and no live
+//! session (`TowerCore::start_open_work` in `bus.rs`, T-34).
+//!
 //! The rule for "gone" is `store::floor_is_gone`. Live sessions of a gone floor keep running:
 //! the app does not kill their processes here.
 
@@ -33,7 +36,11 @@ pub(super) fn spawn(core: Weak<TowerCore>, pause: Duration) -> io::Result<thread
                     }
                 }
                 match core.upgrade() {
-                    Some(core) if !core.closed.load(Ordering::SeqCst) => core.check_floors(),
+                    Some(core) if !core.closed.load(Ordering::SeqCst) => {
+                        core.check_floors();
+                        // T-34: an employee with open work and no live session gets a start.
+                        core.start_open_work();
+                    }
                     _ => return,
                 }
             }

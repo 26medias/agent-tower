@@ -36,6 +36,16 @@
 //!   `FIRST_MESSAGE_MAX_BYTES` of messages go out this way; the others are pasted after the
 //!   first turn.
 //!
+//! A message or an open task for an employee with no live session does not wait for a hand
+//! start (T-34). The floor watcher calls `start_open_work` at each check: each employee with
+//! a ready message, or with a task in `todo` or `in_progress`, and with no live session, gets a
+//! start by the usual path (`start_for_message`), unless the operator stopped its session by hand
+//! (`stop_marks` in the store: set at a stop by hand, removed at each start). Each start takes a
+//! slot of `START_LIMIT`, and the app tries an employee at most one time in `AUTO_START_RETRY`.
+//! A task with no waiting message gets a status message first (`tasks::open_task_message`), so
+//! that the new session reads the task. The UI shows the start as each start by an employee
+//! (`employee_started`, by "The app"); a failed start is a notice `resume_failed`.
+//!
 //! `Bus::delivery` is one lock that orders "read the waiting messages, then paste, then mark
 //! them" against `inbox()` and against another paste. Without it, two threads could send the
 //! same message twice (the paste and the mark are two steps, and a second thread can read the
@@ -72,7 +82,9 @@ use crate::model::Employee;
 use crate::model::PermissionPolicy;
 use crate::session::PasteRefused;
 use crate::status::Status;
-use crate::store::{KIND_TASK_ASSIGN, KIND_TASK_STATUS, MessageRecord, StoreError, TaskRecord};
+use crate::store::{
+    KIND_TASK_ASSIGN, KIND_TASK_STATUS, MessageRecord, StoreError, TaskRecord, TaskStatus,
+};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -178,6 +190,25 @@ pub const STOP_HOOK_HEADER: &str = "This is not an error. Messages from your tea
 /// program stops after 2 s, so an answer that is later has no reader and must not mark anything.
 pub(super) const STOP_REPLY_LIMIT: Duration = Duration::from_millis(1800);
 
+/// The time before the app tries again to start an employee for its open work
+/// (`start_open_work`): the window of `START_LIMIT`. A start that fails, or a session that ends
+/// at once, cannot start again and again.
+pub const AUTO_START_RETRY: Duration = START_WINDOW;
+
+/// The starts in a row that fail or end before a turn, after which `start_open_work` stops
+/// starting the employee until new work comes or a person starts it (T-64 finding 3).
+pub const AUTO_START_FAILURES: u32 = 2;
+
+/// An exit of the CLI this long after the operator typed `/exit` (or Ctrl+D, or Ctrl+C two times)
+/// is a stop by hand.
+pub const EXIT_GRACE: Duration = Duration::from_secs(5);
+
+/// Two Ctrl+C within this time end Claude Code.
+const CTRL_C_PAIR: Duration = Duration::from_secs(2);
+
+/// The name of the app in the event `employee_started` of a start for open work.
+const APP_NAME: &str = "The app";
+
 /// The longest block of `wait` (spec 4.4: Claude drops an HTTP tool call after about 60 s).
 pub const WAIT_MAX_SECONDS: f64 = 50.0;
 
@@ -267,6 +298,8 @@ pub struct TestHooks {
     /// Runs in the status thread of each session that starts after it was set, before the thread
     /// handles a status change, with no lock held. A test uses it to make the status thread late.
     pub before_status: Mutex<Option<StatusPause>>,
+    /// The retry wait of `start_open_work` in place of `AUTO_START_RETRY` (a short one).
+    pub auto_start_retry: Mutex<Option<Duration>>,
 }
 
 /// See `TestHooks::before_status`.
@@ -337,6 +370,52 @@ pub(crate) struct Bus {
     /// When the notice `exchange_stopped` went out for a pair of employees of a floor and a kind of
     /// limit (the kind and the first slug, the second slug). A leaf lock.
     exchange_notices: Mutex<HashMap<(PathBuf, String, String), Instant>>,
+    /// The starts of `start_open_work`, for each employee of a floor. A leaf lock.
+    auto_starts: Mutex<HashMap<(PathBuf, String), AutoStart>>,
+    /// The keys of the operator in each live session that end the CLI (`note_operator_keys`). A
+    /// leaf lock.
+    exit_keys: Mutex<HashMap<String, ExitKeys>>,
+}
+
+/// The last start of `start_open_work` for one employee.
+struct AutoStart {
+    at: Instant,
+    /// The newest session of the employee before this start (to see a start by a person).
+    prior: Option<String>,
+    /// The app session of that start. `None` while it starts, or when the start failed.
+    session: Option<String>,
+    /// The result of that start was counted in `failures`.
+    counted: bool,
+    /// The starts in a row that failed or ended before a turn.
+    failures: u32,
+    /// After `AUTO_START_FAILURES` such starts: the work at that time. The app starts the
+    /// employee again only for new work, or after a start by a person.
+    blocked_on: Option<WorkKey>,
+}
+
+/// The open work of an employee, to see that new work came.
+#[derive(Clone)]
+struct WorkKey {
+    newest_message: Option<i64>,
+    tasks: Vec<i64>,
+}
+
+impl WorkKey {
+    /// A message newer than all of `old`, or a task that `old` did not have.
+    fn has_new(&self, old: &WorkKey) -> bool {
+        self.newest_message > old.newest_message
+            || self.tasks.iter().any(|id| !old.tasks.contains(id))
+    }
+}
+
+/// What the operator typed in one session (`note_operator_keys`).
+#[derive(Default)]
+struct ExitKeys {
+    /// The text of the current line.
+    line: String,
+    /// When the operator asked the CLI to end.
+    asked_at: Option<Instant>,
+    last_ctrl_c: Option<Instant>,
 }
 
 impl Bus {
@@ -1886,6 +1965,12 @@ impl TowerCore {
 
     /// What the status thread of a session runs after each status change (`Live::on_status`).
     pub(super) fn status_hook(&self, path: &Path, slug: &str, token: &str) -> StatusHook {
+        // The session of `slug` started: a stop by hand of the operator is over (T-34).
+        if let Ok(floor) = self.floor_handle(path)
+            && let Err(error) = locked(&floor.store).db().clear_stop_mark(slug)
+        {
+            super::live::warn(&format!("cannot clear the stop mark of {slug}: {error}"));
+        }
         let me = self.me.clone();
         let path = path.to_path_buf();
         let slug = slug.to_owned();
@@ -1898,6 +1983,7 @@ impl TowerCore {
                 // The token goes out of the map when the session ends. A first message that did
                 // not start a turn is waiting again.
                 Status::Stopped => {
+                    core.note_operator_stop(live);
                     forget_token(&core.tokens, &token);
                     core.settle_first_message(live, false);
                     core.forget_mark_after_exit(live);
@@ -1910,6 +1996,303 @@ impl TowerCore {
                 _ => {}
             }
         })
+    }
+
+    /// The operator stopped this session by hand: with the stop button (`session_stop`), or with
+    /// `/exit`, `/quit`, Ctrl+D or Ctrl+C two times in its terminal shortly before the end
+    /// (`note_operator_keys`, T-64 finding 3). Keep it in the store, so that `start_open_work`
+    /// does not start the employee again (T-34). The kill at the close of the app is not a stop
+    /// by hand.
+    fn note_operator_stop(&self, live: &Live) {
+        let by_hand = self.stopped_by_hand(&live.id);
+        locked(&self.bus.exit_keys).remove(&live.id);
+        if self.closed.load(Ordering::SeqCst) || !by_hand {
+            return;
+        }
+        let Ok(floor) = self.floor_handle(&live.path) else {
+            return;
+        };
+        if let Err(error) = locked(&floor.store)
+            .db()
+            .add_stop_mark(&live.slug, now_ms())
+        {
+            super::live::warn(&format!("cannot keep the stop of {}: {error}", live.slug));
+        }
+    }
+
+    /// The stop button, or an exit that the operator typed less than `EXIT_GRACE` ago, ended (or
+    /// ends) this session.
+    fn stopped_by_hand(&self, session_id: &str) -> bool {
+        locked(&self.registry).manual_stops.contains(session_id)
+            || locked(&self.bus.exit_keys)
+                .get(session_id)
+                .and_then(|keys| keys.asked_at)
+                .is_some_and(|at| at.elapsed() < EXIT_GRACE)
+    }
+
+    /// The operator typed `bytes` in the terminal of `session_id` (`pty_write`). Look for the keys
+    /// that end the CLI: a line `/exit` or `/quit` with Enter, Ctrl+D on an empty line, or Ctrl+C
+    /// two times within `CTRL_C_PAIR`.
+    pub(super) fn note_operator_keys(&self, session_id: &str, bytes: &[u8]) {
+        let mut all = locked(&self.bus.exit_keys);
+        let keys = all.entry(session_id.to_owned()).or_default();
+        for &byte in bytes {
+            match byte {
+                b'\r' | b'\n' => {
+                    let line = keys.line.trim();
+                    if line == "/exit" || line == "/quit" {
+                        keys.asked_at = Some(Instant::now());
+                    }
+                    keys.line.clear();
+                }
+                0x04 if keys.line.is_empty() => keys.asked_at = Some(Instant::now()),
+                0x03 => {
+                    let now = Instant::now();
+                    if keys
+                        .last_ctrl_c
+                        .is_some_and(|at| now.duration_since(at) < CTRL_C_PAIR)
+                    {
+                        keys.asked_at = Some(now);
+                    }
+                    keys.last_ctrl_c = Some(now);
+                    keys.line.clear();
+                }
+                0x7f | 0x08 => {
+                    keys.line.pop();
+                }
+                0x20..=0x7e if keys.line.len() < 64 => keys.line.push(char::from(byte)),
+                // An escape sequence or another control key: the line is not a plain command.
+                _ => keys.line.clear(),
+            }
+        }
+    }
+
+    /// The retry wait of `start_open_work`: `AUTO_START_RETRY`, or the value of a test.
+    fn auto_start_retry(&self) -> Duration {
+        locked(&self.test_hooks.auto_start_retry).unwrap_or(AUTO_START_RETRY)
+    }
+
+    /// Start each employee that has open work and no live session (see the module text). The
+    /// floor watcher calls this after each check. A test that turned the watcher off can call it
+    /// by hand.
+    pub fn start_open_work(&self) {
+        let floors: Vec<Arc<FloorHandle>> = locked(&self.floors).values().cloned().collect();
+        for floor in floors {
+            if self.closed.load(Ordering::SeqCst) {
+                return;
+            }
+            // The database handle of a gone floor is not safe to use until it is opened again.
+            if floor.stale.load(Ordering::SeqCst) {
+                continue;
+            }
+            // `auto_start = false` in `floor.toml` turns it off (the operator stops the cost).
+            if !locked(&floor.store).auto_start() {
+                continue;
+            }
+            let Ok(team) = self.team_of(&floor) else {
+                continue;
+            };
+            for employee in &team {
+                if self.closed.load(Ordering::SeqCst) {
+                    return;
+                }
+                self.start_for_open_work(&floor, &team, employee);
+            }
+        }
+    }
+
+    /// One employee of `start_open_work`.
+    fn start_for_open_work(
+        &self,
+        floor: &Arc<FloorHandle>,
+        team: &[Employee],
+        employee: &Employee,
+    ) {
+        let slug = employee.slug.as_str();
+        if self.status_text(&floor.path, slug) != "stopped" {
+            return;
+        }
+        // The work: the ready messages, else the open tasks of the employee. `waiting_messages`
+        // takes the store lock itself, so it runs before the block that holds it.
+        let waiting: Vec<i64> = self
+            .waiting_messages(floor, slug)
+            .map(|messages| messages.iter().map(|m| m.id).collect())
+            .unwrap_or_default();
+        let (marked, last, mut open, last_had_turn) = {
+            let store = locked(&floor.store);
+            let db = store.db();
+            let marked = db.has_stop_mark(slug).unwrap_or(true);
+            let last = db
+                .last_session(slug)
+                .ok()
+                .flatten()
+                .map(|record| record.app_session_id);
+            let all = db.list_tasks(None, None).unwrap_or_default();
+            // A task with an open sub-task is not open work for its assignee: the sub-tasks are
+            // (T-64 finding 5; for example the parent task of a feature).
+            let has_open_child = |id: i64| {
+                all.iter()
+                    .any(|t| t.parent == Some(id) && t.status != TaskStatus::Done)
+            };
+            let open: Vec<TaskRecord> = all
+                .iter()
+                .filter(|t| {
+                    t.assignee.as_deref() == Some(slug)
+                        && matches!(t.status, TaskStatus::Todo | TaskStatus::InProgress)
+                        && !has_open_child(t.id)
+                })
+                .cloned()
+                .collect();
+            let last_had_turn = last.as_deref().is_some_and(|id| {
+                db.status_events(id)
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|(status, _)| status == Status::Working.as_str())
+            });
+            (marked, last, open, last_had_turn)
+        };
+        // A stop by hand in this run is known at once (`session_stop` notes it before the kill);
+        // the mark in the store follows when the session has ended, and it covers a restart.
+        let stopped = marked || last.as_deref().is_some_and(|id| self.stopped_by_hand(id));
+        if stopped || (waiting.is_empty() && open.is_empty()) {
+            return;
+        }
+        let work = WorkKey {
+            newest_message: waiting.iter().copied().max(),
+            tasks: open.iter().map(|t| t.id).collect(),
+        };
+        let key = (floor.path.clone(), slug.to_owned());
+        {
+            let mut starts = locked(&self.bus.auto_starts);
+            if let Some(state) = starts.get_mut(&key) {
+                if last != state.session && last != state.prior {
+                    // A person (or another path) started the employee since: a new count.
+                    state.failures = 0;
+                    state.blocked_on = None;
+                    state.counted = true;
+                } else if !state.counted {
+                    // The result of the last start of the app, counted one time: a turn, or not.
+                    state.counted = true;
+                    if state.session.is_some() && last_had_turn {
+                        state.failures = 0;
+                    } else {
+                        state.failures += 1;
+                    }
+                }
+                if let Some(blocked) = &state.blocked_on {
+                    if !work.has_new(blocked) {
+                        return;
+                    }
+                    // New work came: try again.
+                    state.blocked_on = None;
+                    state.failures = 0;
+                } else if state.failures >= AUTO_START_FAILURES {
+                    state.blocked_on = Some(work.clone());
+                    drop(starts);
+                    let name = one_line(&employee.name);
+                    self.notifier.notice(
+                        &floor.path,
+                        "resume_failed",
+                        &format!(
+                            "The app stopped the automatic starts of {name}: its last {AUTO_START_FAILURES} starts failed or ended before the first turn. A possible cause is an expired login or a usage limit of the CLI. Start {name} yourself, or the app tries again when new work comes for {name}."
+                        ),
+                    );
+                    return;
+                } else if state.at.elapsed() < self.auto_start_retry() {
+                    return;
+                }
+            }
+            let failures = starts.get(&key).map_or(0, |state| state.failures);
+            starts.insert(
+                key.clone(),
+                AutoStart {
+                    at: Instant::now(),
+                    prior: last.clone(),
+                    session: None,
+                    counted: false,
+                    failures,
+                    blocked_on: None,
+                },
+            );
+        }
+        // A start costs money and tokens: it takes a slot of `START_LIMIT`. The starts of the
+        // operator do not count, so the operator can still start the employee.
+        if let Err(count) = self.bus.take_start_slot(&floor.path) {
+            // No start was tried: it is not a failed start.
+            if let Some(state) = locked(&self.bus.auto_starts).get_mut(&key) {
+                state.counted = true;
+            }
+            let name = one_line(&employee.name);
+            self.notifier.notice(
+                &floor.path,
+                "resume_failed",
+                &format!(
+                    "The app did not start {name} for its open work: employees started {count} sessions on this floor in the last {} minutes, and the limit is {START_LIMIT}. You can start {name} yourself.",
+                    START_WINDOW.as_secs() / 60
+                ),
+            );
+            return;
+        }
+        let first_id = match waiting.first() {
+            Some(id) => *id,
+            None => {
+                // No message waits: the new session reads the open tasks in its first message.
+                let mut first = None;
+                open.sort_by_key(|task| task.id);
+                for task in &open {
+                    let message = super::tasks::open_task_message(task, slug);
+                    let stored =
+                        locked(&floor.store)
+                            .db()
+                            .insert_task_message(task.id, &message, now_ms());
+                    match stored {
+                        Ok(id) => {
+                            first.get_or_insert(id);
+                        }
+                        Err(error) => super::live::warn(&format!(
+                            "cannot store the open task T-{} for {slug}: {error}",
+                            task.id
+                        )),
+                    }
+                }
+                let Some(id) = first else {
+                    return;
+                };
+                id
+            }
+        };
+        let sent = Sent {
+            by_slug: OPERATOR,
+            by_name: APP_NAME,
+            subject: "The open work",
+            answer_tail: false,
+            // A start for open work resumes the last session when it can (T-29 rule).
+            fresh: false,
+            // `start_for_open_work` took the slot itself (`take_start_slot`).
+            slot: Slot::Taken,
+        };
+        let text = self.start_for_message(floor, team, slug, first_id, &sent);
+        // The session of this start, so that the next pass can see how it ended.
+        let started = locked(&floor.store)
+            .db()
+            .last_session(slug)
+            .ok()
+            .flatten()
+            .map(|record| record.app_session_id)
+            .filter(|id| Some(id) != last.as_ref());
+        if let Some(state) = locked(&self.bus.auto_starts).get_mut(&key) {
+            state.session.clone_from(&started);
+        }
+        if started.is_none() {
+            self.notifier.notice(
+                &floor.path,
+                "resume_failed",
+                &format!(
+                    "The app could not start {} for its open work: {text}",
+                    one_line(&employee.name)
+                ),
+            );
+        }
     }
 }
 

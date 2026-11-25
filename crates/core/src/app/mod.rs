@@ -1998,6 +1998,8 @@ impl TowerCore {
     /// Operator input. It goes through in every status. After the process ended it is an error.
     pub fn pty_write(&self, session_id: &str, bytes: &[u8]) -> Result<()> {
         let live = self.live(session_id)?;
+        // T-34: `/exit` and the other keys that end the CLI count as a stop by hand.
+        self.note_operator_keys(&live.id, bytes);
         let result = live.session.operator_input(bytes);
         live.refresh();
         result.map_err(|error| match error.kind() {

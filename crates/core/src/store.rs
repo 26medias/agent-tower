@@ -363,6 +363,13 @@ const MIGRATIONS: &[&str] = &[
     // 4 -> 5: the CLI of each session (`claude`, `codex` or `opencode`), so that a change of CLI
     // never resumes a session of the other CLI (T-29). NULL in the old rows.
     "ALTER TABLE sessions ADD COLUMN cli TEXT;",
+    // 5 -> 6 (T-34): the employees whose session the operator stopped by hand. The app does not
+    // start such an employee by itself for its open work. A start of the employee removes the
+    // row.
+    "CREATE TABLE stop_marks (
+        slug       TEXT PRIMARY KEY,
+        stopped_at INTEGER NOT NULL
+    );",
 ];
 
 /// Schema version that this build writes and reads.
@@ -1288,6 +1295,31 @@ impl Database {
         Ok(())
     }
 
+    /// The operator stopped the session of `slug` by hand (T-34). A second call keeps one row.
+    pub fn add_stop_mark(&self, slug: &str, at: i64) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO stop_marks (slug, stopped_at) VALUES (?1, ?2)",
+            params![slug, at],
+        )?;
+        Ok(())
+    }
+
+    /// The employee started again: the stop of the operator is over.
+    pub fn clear_stop_mark(&self, slug: &str) -> Result<(), StoreError> {
+        self.conn
+            .execute("DELETE FROM stop_marks WHERE slug = ?1", params![slug])?;
+        Ok(())
+    }
+
+    /// Did the operator stop the session of `slug` by hand, with no start since?
+    pub fn has_stop_mark(&self, slug: &str) -> Result<bool, StoreError> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM stop_marks WHERE slug = ?1)",
+            params![slug],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Put one employee in the list (its session started). A second call for the same slug
     /// keeps one row.
     pub fn add_resume_mark(&self, slug: &str, at: i64) -> Result<(), StoreError> {
@@ -1417,6 +1449,18 @@ impl FloorStore {
 
     pub fn floor(&self) -> &Floor {
         &self.floor
+    }
+
+    /// The key `auto_start` of `floor.toml` (T-34), read from the file now, so that an edit
+    /// works while the app runs. `false` turns off the starts that the app makes by itself for
+    /// open work. The default, and the value for a file that the app cannot read, is `true`.
+    pub fn auto_start(&self) -> bool {
+        let path = self.swarm_dir().join(FLOOR_FILE);
+        fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| toml::from_str::<toml::Table>(&text).ok())
+            .and_then(|table| table.get("auto_start").and_then(toml::Value::as_bool))
+            .unwrap_or(true)
     }
 
     pub fn db(&self) -> &Database {
@@ -2186,6 +2230,44 @@ mod tests {
     }
 
     #[test]
+    fn a_version_4_database_migrates_to_version_6_and_keeps_its_rows_and_has_no_stop_mark() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("floor.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            for step in &MIGRATIONS[..4] {
+                conn.execute_batch(step).unwrap();
+            }
+            conn.execute_batch(
+                "PRAGMA user_version = 4;
+                 INSERT INTO resume_marks (slug, marked_at) VALUES ('eng', 5);
+                 INSERT INTO messages (from_slug, to_slug, text, created_at, delivered_at)
+                     VALUES ('pm', 'eng', 'waits', 10, NULL);",
+            )
+            .unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 6);
+        assert_eq!(db.resume_marks().unwrap(), ["eng"]);
+        assert_eq!(db.count_pending_messages("eng").unwrap(), 1);
+        assert!(!db.has_stop_mark("eng").unwrap());
+        // The new table works: one row for each slug, and a start removes it.
+        db.add_stop_mark("eng", 20).unwrap();
+        db.add_stop_mark("eng", 30).unwrap();
+        assert!(db.has_stop_mark("eng").unwrap());
+        assert!(!db.has_stop_mark("pm").unwrap());
+        drop(db);
+        let again = Database::open(&path).unwrap();
+        assert_eq!(again.schema_version().unwrap(), 6);
+        assert!(
+            again.has_stop_mark("eng").unwrap(),
+            "the mark survives a restart"
+        );
+        again.clear_stop_mark("eng").unwrap();
+        assert!(!again.has_stop_mark("eng").unwrap());
+    }
+
+    #[test]
     fn database_reopens_with_no_change() {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("floor.db");
@@ -2198,8 +2280,8 @@ mod tests {
         let tables: Vec<_> = schema.iter().filter(|s| s.starts_with("table:")).collect();
         assert_eq!(
             tables.len(),
-            7,
-            "sessions, status_events, messages, tasks, task_events, resume_marks, sqlite_sequence: {tables:?}"
+            8,
+            "sessions, status_events, messages, tasks, task_events, resume_marks, stop_marks, sqlite_sequence: {tables:?}"
         );
         drop(first);
 
@@ -2243,7 +2325,7 @@ mod tests {
         assert!(!Database::backup_path(&path, 4).exists());
         assert!(!Database::backup_path(&path, 5).exists());
         assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
-        assert_eq!(SCHEMA_VERSION, 5);
+        assert_eq!(SCHEMA_VERSION, 6);
         let old = db.all_messages().unwrap();
         assert_eq!(old.len(), 2);
         assert_eq!(
@@ -2378,7 +2460,7 @@ mod tests {
             .unwrap();
         }
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 5);
+        assert_eq!(db.schema_version().unwrap(), 6);
         // The copy before the step: version 4, with the old row, and no `cli` column.
         let backup = Database::backup_path(&path, 5);
         assert_eq!(backup.file_name().unwrap(), "floor.db.before-v5");

@@ -18,8 +18,10 @@
 //! lists the marked employees that have no live session now and that can resume
 //! (`resumable_slugs`). The command `team_resume` resumes them one by one in a background
 //! thread, with a pause between two starts. A failure of one start does not stop the others: it
-//! goes to the operator as a notice (`resume_failed`). Nothing resumes by itself at the start of
-//! the app, because each start costs tokens.
+//! goes to the operator as a notice (`resume_failed`). The list itself resumes nothing at the
+//! start of the app, because each start costs tokens. But an employee with open work (a waiting
+//! message, or a task in `todo` or `in_progress`) gets a start by the floor watcher, unless the
+//! operator stopped it by hand (T-34, `bus.rs` `start_open_work`).
 
 use super::{
     FloorHandle, Live, Result, SETUP_SLUG, SessionView, TowerCore, TowerError, locked, now_ms,

@@ -261,6 +261,26 @@ pub(super) fn status_body(task: &TaskRecord, note: Option<&str>) -> String {
     lines.join("\n")
 }
 
+/// The message that the app stores for an open task (`todo` or `in_progress`) when it starts the
+/// session of the assignee by itself (T-34, `bus.rs` `start_open_work`). The new session reads
+/// the task in its first message. Its sender is the person who gave the task (the assigner, else
+/// the creator), as for the other status messages of a task; the orders say that the app wrote it.
+pub(super) fn open_task_message(task: &TaskRecord, assignee: &str) -> NewTaskMessage {
+    NewTaskMessage {
+        from_slug: task
+            .assigner
+            .clone()
+            .unwrap_or_else(|| task.creator.clone()),
+        to_slug: assignee.to_owned(),
+        text: status_body(task, None),
+        kind: KIND_TASK_STATUS,
+        orders: Some(format!(
+            "This is a status message of the app. The app started your session again, because task T-{id} is open and is assigned to you. Use the tool task_get(task=\"T-{id}\") to read the task, its notes and its worktree. If the status is todo, set it to in_progress, then do the work. If the status is in_progress, continue the work. When the work is complete, set the status to review. Do not send a message back for this status message.",
+            id = task.id
+        )),
+    }
+}
+
 /// The text of an assignment message: the title and the description.
 fn assign_body(task: &TaskRecord) -> String {
     if task.description.trim().is_empty() {
