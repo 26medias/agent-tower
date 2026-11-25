@@ -360,6 +360,9 @@ const MIGRATIONS: &[&str] = &[
         slug      TEXT PRIMARY KEY,
         marked_at INTEGER NOT NULL
     );",
+    // 4 -> 5: the CLI of each session (`claude`, `codex` or `opencode`), so that a change of CLI
+    // never resumes a session of the other CLI (T-29). NULL in the old rows.
+    "ALTER TABLE sessions ADD COLUMN cli TEXT;",
 ];
 
 /// Schema version that this build writes and reads.
@@ -373,7 +376,7 @@ pub struct Database {
 }
 
 const SESSION_COLUMNS: &str =
-    "app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status";
+    "app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status, cli";
 
 fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
     Ok(SessionRecord {
@@ -383,6 +386,10 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
         started_at: row.get(3)?,
         ended_at: row.get(4)?,
         last_status: row.get(5)?,
+        cli: row
+            .get::<_, Option<String>>(6)?
+            .as_deref()
+            .and_then(CliKind::parse),
     })
 }
 
@@ -446,15 +453,16 @@ impl Database {
     /// Insert a session row.
     pub fn create_session(&self, record: &SessionRecord) -> Result<(), StoreError> {
         self.conn.execute(
-            "INSERT INTO sessions (app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO sessions (app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status, cli)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 record.app_session_id,
                 record.employee_slug,
                 record.cli_session_id,
                 record.started_at,
                 record.ended_at,
-                record.last_status
+                record.last_status,
+                record.cli.map(CliKind::as_str)
             ],
         )?;
         Ok(())
@@ -1669,6 +1677,7 @@ mod tests {
             started_at,
             ended_at: None,
             last_status: "starting".to_owned(),
+            cli: None,
         }
     }
 
@@ -2196,8 +2205,8 @@ mod tests {
         let path = dir.path().join("floor.db");
         version_2_database(&path);
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 4);
-        assert_eq!(SCHEMA_VERSION, 4);
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+        assert_eq!(SCHEMA_VERSION, 5);
         let old = db.all_messages().unwrap();
         assert_eq!(old.len(), 2);
         assert_eq!(
@@ -2215,7 +2224,7 @@ mod tests {
         // A second open changes nothing.
         drop(db);
         let again = Database::open(&path).unwrap();
-        assert_eq!(again.schema_version().unwrap(), 4);
+        assert_eq!(again.schema_version().unwrap(), SCHEMA_VERSION);
         assert_eq!(again.list_tasks(None, None).unwrap().len(), 1);
     }
 
@@ -2252,7 +2261,7 @@ mod tests {
         let path = dir.path().join("floor.db");
         version_3_database(&path);
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 4);
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         // The old task has no git fields. Nothing else changed.
         let old = db.get_task(1).unwrap().unwrap();
         assert_eq!(
@@ -2306,11 +2315,45 @@ mod tests {
         // A second open changes nothing, also for the version 3 file that was migrated.
         drop(db);
         let again = Database::open(&path).unwrap();
-        assert_eq!(again.schema_version().unwrap(), 4);
+        assert_eq!(again.schema_version().unwrap(), SCHEMA_VERSION);
         assert_eq!(
             again.get_task(1).unwrap().unwrap().branch.as_deref(),
             Some("task/T-1-old-task")
         );
+    }
+
+    /// T-29: a version 4 file keeps its sessions. An old row has no CLI, a new row has one.
+    #[test]
+    fn a_version_4_database_migrates_to_version_5_and_its_sessions_get_a_cli_column() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("floor.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            for step in &MIGRATIONS[..4] {
+                conn.execute_batch(step).unwrap();
+            }
+            conn.execute_batch("PRAGMA user_version = 4").unwrap();
+            conn.execute(
+                "INSERT INTO sessions (app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status)
+                 VALUES ('old', 'eng', '01a1f6be-4fed-7ff3-886d-c2b1282b4b4c', 5, 6, 'stopped')",
+                [],
+            )
+            .unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 5);
+        let old = db.last_session("eng").unwrap().unwrap();
+        assert_eq!(old.cli, None);
+        assert_eq!(old.session_cli(), Some(CliKind::Codex));
+        let mut new = session("new", "eng", 10);
+        new.cli = Some(CliKind::Opencode);
+        db.create_session(&new).unwrap();
+        let last = db.last_session("eng").unwrap().unwrap();
+        assert_eq!(
+            (last.app_session_id.as_str(), last.cli),
+            ("new", Some(CliKind::Opencode))
+        );
+        assert_eq!(db.list_sessions("eng").unwrap().len(), 2);
     }
 
     #[test]

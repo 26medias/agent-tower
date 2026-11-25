@@ -23,7 +23,7 @@ interface ResumeProgress { done: number; total: number }  // done counts the sta
 
 interface FloorView {                // docs/ipc-m1.md, with two new fields
     // ... the fields of M1 and of the settings contract ...
-    resumable: string[];             // slugs that were live at the last close, have no live session now, and can resume. Managers first
+    resumable: string[];             // slugs that were live at the last close, have no live session now, and can resume, or whose last session is of another CLI (the resume starts those fresh with the CLI of now, T-29). Managers first
     resumeProgress: ResumeProgress | null;  // the background resume of the last team. null when none runs
 }
 
