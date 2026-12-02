@@ -188,3 +188,10 @@ input[type="checkbox"]:focus-visible {
     --tk-review: #ffc56b;
     --tk-done: #6fd08c;
 }
+
+/* A drag of the layout runs (docs/spec.md 11.4 rule 12; `ui/src/lib/drag.ts`): no text of the page is selected. */
+html.tower-dragging,
+html.tower-dragging * {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+}

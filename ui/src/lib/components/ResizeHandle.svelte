@@ -6,7 +6,7 @@
     // `value` is the size in px. `onchange` gets the wanted size. The owner clamps it.
     // `reverse` is for a pane on the right (or at the bottom) of the handle: a drag to the left
     // makes the pane wider.
-    import { setDragging } from "$lib/drag";
+    import { outsideWindow, setDragging } from "$lib/drag";
     import { KEY_STEP } from "$lib/sizes";
 
     let {
@@ -19,6 +19,8 @@
         reverse = false,
         onchange,
         onreset,
+        onstart,
+        oncancel,
     }: {
         orientation: "vertical" | "horizontal";
         value: number;
@@ -30,6 +32,10 @@
         reverse?: boolean;
         onchange: (px: number) => void;
         onreset: () => void;
+        /** The start of a pointer drag. */
+        onstart?: () => void;
+        /** A cancelled drag (rule 12). Without it the handle sends its size of the start to `onchange`. */
+        oncancel?: () => void;
     } = $props();
 
     let dragging = $state(false);
@@ -50,21 +56,29 @@
         setDragging(true);
         startPos = pos(e);
         startValue = value;
+        onstart?.();
     }
 
     function move(e: PointerEvent): void {
         if (!dragging) return;
-        // The button was released where we could not see it.
+        // The button was released where we could not see it: outside the window (rule 12).
         if (e.buttons === 0) {
-            end();
+            end(true);
             return;
         }
         const delta = pos(e) - startPos;
         onchange(startValue + (reverse ? -delta : delta));
     }
 
-    function end(): void {
+    /**
+     * The end of a drag. A release outside the window, a `pointercancel` or a lost capture is a cancel: the line goes
+     * back to its size at the start (docs/spec.md 11.4 rule 12). The lost capture after a normal release does nothing.
+     */
+    function end(cancelled: boolean): void {
+        if (!dragging) return;
         dragging = false;
+        if (cancelled && oncancel) oncancel();
+        else if (cancelled && value !== startValue) onchange(startValue);
         setDragging(false);
     }
 
@@ -95,9 +109,9 @@
     style={place}
     onpointerdown={down}
     onpointermove={move}
-    onpointerup={end}
-    onpointercancel={end}
-    onlostpointercapture={end}
+    onpointerup={(e) => end(outsideWindow(e))}
+    onpointercancel={() => end(true)}
+    onlostpointercapture={() => end(true)}
     ondblclick={onreset}
     onkeydown={key}
 ></div>

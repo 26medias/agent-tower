@@ -797,7 +797,8 @@ export async function repairChecks({ page, check, url, shots }) {
         const h = await page.locator('[data-testid="layout-host"] > [role="separator"][aria-orientation="vertical"] >> nth=1').boundingBox();
         await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
         await page.mouse.down();
-        await page.mouse.move(h.x + 900, h.y + h.height / 2, { steps: 6 });
+        // Changed on purpose (T-118): the release stays inside the window (a release outside cancels, spec 11.4 rule 12).
+        await page.mouse.move(1275, h.y + h.height / 2, { steps: 6 });
         await page.mouse.up();
         await page.waitForTimeout(200);
     }
