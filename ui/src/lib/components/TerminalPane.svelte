@@ -4,9 +4,10 @@
     // centre while the terminal has no output, and as a small strip at the top right from the first
     // output byte on (the CLI can show a trust dialog during the start, and the overlay must not
     // hide it). The overlay takes no pointer events, so the terminal stays usable.
-    import { untrack } from "svelte";
+    import { onDestroy, untrack } from "svelte";
+    import { editMode } from "$lib/edit-mode.svelte";
     import { mayFocusTerminal } from "$lib/focus";
-    import { modalOpen } from "$lib/modal";
+    import { modalOpen, onModalChange } from "$lib/modal";
     import { store } from "$lib/store.svelte";
     import {
         SLOW_HINT_TEXT,
@@ -88,6 +89,59 @@
         controller?.setLive(isLive);
     });
 
+    // ---- The "no focus" sign (design note 5.1; docs/spec.md 11.4 rule 10) ----
+    // It shows 300 ms after the focus leaves the terminal, when typed keys would go to no field: the window has the
+    // focus, the tab is active and live (not starting, not stopped), the edit mode is off, no modal is open, and the
+    // focus is not in the terminal but the terminal may take it. It goes at once when the terminal gets the focus.
+    const SIGN_MS = 300;
+    let noFocus = $state(false);
+    let signTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function wantSign(): boolean {
+        if (!isActive || !isLive || isStarting || editMode.on || modalOpen() || !host) return false;
+        if (typeof document === "undefined" || !document.hasFocus()) return false;
+        const active = document.activeElement;
+        if (active && host.contains(active)) return false;
+        return mayFocusTerminal(active, false);
+    }
+
+    function checkSign(): void {
+        if (!wantSign()) {
+            clearTimeout(signTimer);
+            signTimer = undefined;
+            noFocus = false;
+            return;
+        }
+        if (noFocus || signTimer) return;
+        signTimer = setTimeout(() => {
+            signTimer = undefined;
+            noFocus = wantSign();
+        }, SIGN_MS);
+    }
+
+    $effect(() => {
+        // The state that the sign reads: a change of it checks again.
+        void [isActive, isLive, isStarting, editMode.on];
+        checkSign();
+    });
+
+    const later = (): void => void setTimeout(checkSign, 0);
+    $effect(() => {
+        document.addEventListener("focusin", checkSign);
+        document.addEventListener("focusout", later);
+        window.addEventListener("focus", checkSign);
+        window.addEventListener("blur", checkSign);
+        const offModal = onModalChange(later);
+        return () => {
+            document.removeEventListener("focusin", checkSign);
+            document.removeEventListener("focusout", later);
+            window.removeEventListener("focus", checkSign);
+            window.removeEventListener("blur", checkSign);
+            offModal();
+        };
+    });
+    onDestroy(() => clearTimeout(signTimer));
+
     $effect(() => {
         const c = controller;
         if (isActive && c) {
@@ -100,6 +154,20 @@
 </script>
 
 <div class="pane" class:hidden={!isActive} bind:this={host} data-session={id}></div>
+
+{#if noFocus && isActive}
+    <!-- Keys do not go to the agent now. An outline, not a border: the box keeps its size. -->
+    <div class="no-focus" data-testid="no-focus" aria-hidden="true"></div>
+    <button
+        type="button"
+        class="no-focus-chip"
+        data-testid="no-focus-chip"
+        title="Keys do not go to {name} now. Click to type to {name}."
+        onclick={() => controller?.focus()}
+    >
+        Click here to type
+    </button>
+{/if}
 
 {#if status === "stopped"}
     <!-- The CLI prints its own "resume with" line. This line says what to do in the app. -->
@@ -144,6 +212,34 @@
 
     .pane.hidden {
         visibility: hidden;
+    }
+
+    .no-focus {
+        position: absolute;
+        inset: 0;
+        z-index: 4;
+        outline: 1px dashed var(--dim);
+        outline-offset: -1px;
+        pointer-events: none;
+    }
+
+    .no-focus-chip {
+        position: absolute;
+        z-index: 5;
+        top: 8px;
+        right: 18px;
+        padding: 3px 9px;
+        background: rgba(16, 24, 38, 0.92);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        color: var(--dim);
+        font-size: 12px;
+        text-transform: none;
+        letter-spacing: normal;
+    }
+
+    .no-focus-chip:hover {
+        color: var(--text);
     }
 
     .stopped-note {

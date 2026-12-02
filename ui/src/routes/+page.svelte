@@ -2,6 +2,11 @@
     import { onDestroy, onMount } from "svelte";
     import EmployeeForm from "$lib/components/EmployeeForm.svelte";
     import LayoutHost from "$lib/components/LayoutHost.svelte";
+    import PanelCatalog from "$lib/components/PanelCatalog.svelte";
+    import { editMode } from "$lib/edit-mode.svelte";
+    import { isTextField } from "$lib/focus";
+    import { modalOpen } from "$lib/modal";
+    import { panelDrag } from "$lib/panel-drag.svelte";
     import SettingsPanel from "$lib/components/SettingsPanel.svelte";
     import QuestionDialog from "$lib/components/QuestionDialog.svelte";
     import FloorManagerPicker from "$lib/components/FloorManagerPicker.svelte";
@@ -40,11 +45,40 @@
             e.stopPropagation();
             store.openQuestionDialog();
         }
+        // Ctrl+Shift+L starts or ends the edit mode of the layout (design note 9; the end is `Done`).
+        if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "l") {
+            e.preventDefault();
+            e.stopPropagation();
+            if (editMode.on) editMode.done();
+            else if (!modalOpen()) editMode.enter();
+            return;
+        }
+        if (editMode.on && !modalOpen()) editKey(e);
         // Ctrl+Shift+M opens the tab of the Floor Manager, or starts it (W note 3).
         if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "m") {
             e.preventDefault();
             e.stopPropagation();
             if (store.floorView && store.floorView.description) void store.openFloorManager();
+        }
+    }
+
+    // The keys of the edit mode (design note 9). In the mode the terminal is inert, so no key goes to the CLI. A key in
+    // a text field (the search of the catalog) stays there. `Esc` with a panel picked up is for the layout host.
+    function editKey(e: KeyboardEvent): void {
+        const inField = document.activeElement instanceof Element && isTextField(document.activeElement);
+        const ctrl = e.ctrlKey && !e.altKey && !e.metaKey;
+        if (e.key === "Escape") {
+            if (editMode.picked) return;
+            e.preventDefault();
+            e.stopPropagation();
+            // A drag that runs is cancelled first; the next Esc cancels the mode.
+            if (panelDrag.current) panelDrag.cancel();
+            else editMode.cancel();
+        } else if (ctrl && !inField && e.key.toLowerCase() === "z") {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.shiftKey) editMode.redo();
+            else editMode.undo();
         }
     }
 </script>
@@ -58,6 +92,10 @@
 <TopStrip />
 <!-- The layout host draws the active layout under the app bar (docs/spec.md 11.4). -->
 <LayoutHost onedit={(emp) => (form = emp)} onadd={() => (form = null)} />
+
+{#if editMode.on && editMode.catalogOpen}
+    <PanelCatalog />
+{/if}
 
 <Toasts />
 

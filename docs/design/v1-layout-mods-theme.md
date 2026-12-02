@@ -394,6 +394,8 @@ For a target stack of width W and height H:
 | Centre | the remaining area, and the header | A new tab in the target stack, at the end, or at the place of the pointer in the header. It becomes the active tab. |
 | Window edge | a strip of 24 px along each edge of the layout host | A new full-height column (left, right) or full-width row (top, bottom). Its size is the `min` of the panel, and 240 px at the least. |
 
+- The top edge (T-118): in the edit mode each stack at the top has its header in the top 24 px, and a drop on a header makes a tab. So the top edge zone is only the first 8 px of the host. Below them the header wins. The left, right and bottom strips come before the headers. `Shift` + `↑` docks to the top edge with the keyboard.
+
 - The preview is a rectangle at the exact place and size that the panel gets: border 2 px `--accent`, fill `--accent` at 20 % opacity. It moves with no animation.
 - An edge zone is not available when the new stack and the target cannot both keep their minimum. Then only the centre zone shows for that target.
 - A drop outside each zone, or `Esc`, puts the panel back.

@@ -18,12 +18,14 @@
 //      E2E_ONLY=toast runs the page checks and the toast checks only. E2E_ONLY=sandbox runs the page checks and the Codex sandbox checks only.
 //      E2E_ONLY=appbar runs the page checks and the app bar checks only (E2E_APPBAR_SHOTS; default /tmp/agent-tower-review/appbar).
 //      E2E_ONLY=layout runs the page checks and the layout host checks only (E2E_LAYOUT_SHOTS; default /tmp/agent-tower-review/layout).
+//      E2E_ONLY=edit runs the page checks and the edit mode checks only (E2E_EDIT_SHOTS; default /tmp/agent-tower-review/edit).
 //      E2E_ONLY=exchange runs the page checks and the exchange checks only. E2E_ONLY=attention runs the page checks and the attention checks only.
 //      E2E_ATTENTION_SHOTS (folder for the screenshots of e2e/attention-checks.mjs; default /tmp/agent-tower-review/attention).
 import { showPanel } from "./panels.mjs";
 import { chromium } from "playwright-core";
 import { appbarChecks } from "./appbar-checks.mjs";
 import { layoutChecks } from "./layout-checks.mjs";
+import { editChecks } from "./edit-checks.mjs";
 import { attentionChecks } from "./attention-checks.mjs";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -63,6 +65,8 @@ const appbarShots = process.env.E2E_APPBAR_SHOTS ?? "/tmp/agent-tower-review/app
 mkdirSync(appbarShots, { recursive: true });
 const layoutShots = process.env.E2E_LAYOUT_SHOTS ?? "/tmp/agent-tower-review/layout";
 mkdirSync(layoutShots, { recursive: true });
+const editShots = process.env.E2E_EDIT_SHOTS ?? "/tmp/agent-tower-review/edit";
+mkdirSync(editShots, { recursive: true });
 
 // The screenshots of the exchange checks (e2e/exchange-checks.mjs).
 const exchangeShots = process.env.E2E_EXCHANGE_SHOTS ?? "/tmp/agent-tower-review/exchange";
@@ -1191,7 +1195,9 @@ try {
     await drag(H_COL, 100, 0);
     check("a drag to the right makes the column 100 px wider", (await colW()) === 420, String(await colW()));
     check("the centre column moves with it", (await leafBox("terminal")).x === 420, JSON.stringify(await leafBox("terminal")));
-    await drag(H_COL, -900, 0);
+    // Changed on purpose (T-118): a release outside the window cancels the drag (spec 11.4 rule 12). The drag ends at
+    // x 20, inside the window, far past the minimum.
+    await drag(H_COL, -400, 0);
     check("a drag far to the left stops at the minimum of the column (240 px)", (await colW()) === 240, String(await colW()));
     await H_COL.focus();
     await page.keyboard.press("ArrowRight");
@@ -1644,7 +1650,8 @@ try {
         check("the terminal area shrinks by the same amount", (await workW()) === 640, String(await workW()));
         await drag(H_BOARD, -900, 0);
         check("a drag far to the left stops where the terminal keeps 480 px", (await boardW()) === 480 && (await workW()) === 480, `${await boardW()} ${await workW()}`);
-        await drag(H_BOARD, 900, 0);
+        // Changed on purpose (T-118): the release stays inside the window (a release outside cancels, spec 11.4 rule 12).
+        await drag(H_BOARD, 1270 - (await page.locator(H_BOARD).boundingBox()).x, 0);
         const centreMax = Number(await page.locator(H_BOARD).getAttribute("aria-valuemax"));
         check("a drag far to the right stops at the minimum of the board", (await boardW()) === 1280 - 320 - centreMax && (await boardW()) >= 120, `${await boardW()} (max of the centre ${centreMax})`);
         await drag(H_BOARD, -(240 - (await boardW())), 0);
@@ -1950,6 +1957,7 @@ try {
 
     // 30. The layout host of V1-M1 (T-124): the proofs L-5, L-6, L-8, L-9 and L-12.
     if (only === "" || only === "layout") await layoutChecks({ page, check, url, shots: layoutShots });
+    if (only === "" || only === "edit") await editChecks({ page, check, url, shots: editShots });
 
     await page.screenshot({ path: shot });
     console.log("screenshot:", shot);

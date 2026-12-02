@@ -4,7 +4,10 @@
 // (rule 1, V15). The first paint uses the built-in `default`, so the window does not flash
 // while `ui_state_get` and `layout_get` answer.
 // The menu `Layout ▾` (M1.6) and the edit mode (M1.5) use `switchTo` and `apply`.
+import { mayFocusTerminal } from "./focus";
 import * as ipc from "./ipc";
+import { modalOpen } from "./modal";
+import { focusTerminal } from "./terminal";
 import defaultLayout from "./layouts/default.json";
 import {
     type Drop,
@@ -25,6 +28,28 @@ import type { LayoutFile, LayoutNode, LayoutPanel, LayoutSplit } from "./types";
 
 /** The time between the last change and the save of the changed copy. A drag gives one save. */
 const SAVE_MS = 400;
+
+/** The terminal of the active tab: its pane in the terminal leaf. */
+function activePane(): HTMLElement | null {
+    if (typeof document === "undefined") return null;
+    return document.querySelector<HTMLElement>('[data-leaf="terminal"] .pane:not(.hidden)');
+}
+
+/** True when the keyboard focus is in the terminal of the active tab. */
+export function terminalHasFocus(): boolean {
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    const xterm = activePane()?.querySelector(".xterm");
+    return !!active && !!xterm && xterm.contains(active);
+}
+
+// The focus at the last pointer-down (spec 11.4 rule 10). A click on a tab, a strip or a handle moves the focus to
+// that control BEFORE the operation runs. So the host notes the focus at the pointer-down (capture phase), and the
+// operation of that gesture reads it. The note ends after the click of the gesture.
+let pointerHadFocus = false;
+if (typeof window !== "undefined") {
+    window.addEventListener("pointerdown", () => (pointerHadFocus = terminalHasFocus()), true);
+    window.addEventListener("pointerup", () => setTimeout(() => (pointerHadFocus = false), 0), true);
+}
 
 class LayoutHost {
     name = $state("default");
@@ -54,11 +79,33 @@ class LayoutHost {
         this.file = file;
     }
 
+    /**
+     * Spec 11.4 rule 10. True when the terminal of the active tab had the focus before a change: now, or at the
+     * pointer-down of the gesture that makes the change.
+     */
+    focusBefore(): boolean {
+        return terminalHasFocus() || pointerHadFocus;
+    }
+
+    /**
+     * Give the focus back to the terminal of the active tab after a change, when it had it before and the rule
+     * `mayFocusTerminal` permits it (a modal or a text field keeps the focus). It waits for the new boxes.
+     */
+    giveFocusBack(): void {
+        requestAnimationFrame(() => {
+            if (terminalHasFocus() || !mayFocusTerminal(document.activeElement, modalOpen())) return;
+            const id = activePane()?.dataset.session;
+            if (id) focusTerminal(id);
+        });
+    }
+
     /** Make `name` the active layout. The sessions stay: the terminal leaf is in each layout. */
     async switchTo(name: string): Promise<boolean> {
+        const had = this.focusBefore();
         try {
             await ipc.uiStateSet({ layout: name });
             await this.load(name);
+            if (had) this.giveFocusBack();
             return true;
         } catch (e) {
             this.error = ipc.errorText(e);
@@ -69,8 +116,10 @@ class LayoutHost {
     /** Use the result of an operation. A refused operation changes nothing. */
     apply(result: OpResult): boolean {
         if (!result.ok) return false;
+        const had = this.focusBefore();
         this.file = { ...this.file, root: result.root };
         this.scheduleSave();
+        if (had) this.giveFocusBack();
         return true;
     }
 

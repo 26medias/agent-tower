@@ -16,8 +16,13 @@
     import { store } from "$lib/store.svelte";
     import { onDestroy } from "svelte";
     import { queueButtonText } from "$lib/question-queue";
+    import { editMode } from "$lib/edit-mode.svelte";
+    import { layoutHost } from "$lib/layout-host.svelte";
     import ConfirmButton from "./ConfirmButton.svelte";
     import FloorMenu from "./FloorMenu.svelte";
+
+    /** The title of the active layout for the edit bar: its `title`, else its name with a capital letter. */
+    const layoutTitle = $derived(layoutHost.file.title ?? layoutHost.name.charAt(0).toUpperCase() + layoutHost.name.slice(1));
 
     const view = $derived(store.floorView);
     const queue = $derived(store.queue);
@@ -51,7 +56,25 @@
 
 </script>
 
-<header class="strip" data-testid="top-strip" data-mode={mode}>
+<header class="strip" class:editing={editMode.on} data-testid="top-strip" data-mode={mode}>
+    {#if editMode.on}
+        <!-- The edit bar (design note 5.3; docs/guide/v1-texts.md E8). The attention block stays. -->
+        <span class="edit-label" data-testid="edit-bar">Edit layout</span>
+        <span class="edit-name" data-testid="edit-layout-name">{layoutTitle}</span>
+        <button type="button" class="ghost" data-testid="edit-add" aria-pressed={editMode.catalogOpen} onclick={() => (editMode.catalogOpen = !editMode.catalogOpen)}>
+            + Add panel
+        </button>
+        <button type="button" class="ghost" data-testid="edit-undo" disabled={!editMode.canUndo} title="Take back the last step (Ctrl+Z)" onclick={() => editMode.undo()}>
+            Undo
+        </button>
+        <ConfirmButton
+            class="ghost"
+            label="Reset"
+            confirmLabel="Reset? Click again"
+            title="Put back the layout as it was installed. Undo can take it back."
+            onconfirm={() => void editMode.reset()}
+        />
+    {:else}
     <h1 class="logo">Agent Tower{#if store.version}<span class="version" title="The version of this build (commit)">v{store.version}</span>{/if}</h1>
     {#if store.backend === "mock"}
         <span class="mock" title="No Tauri found: the page uses the in-memory mock backend">mock</span>
@@ -62,8 +85,9 @@
     {#if view && !isGone}
         <span class="path" title={view.path}>{view.path}</span>
     {/if}
+    {/if}
 
-    {#if view && isGone}
+    {#if view && isGone && !editMode.on}
         <div class="gone" role="alert" data-testid="gone-banner" data-path={view.path}>
             <span class="mark" aria-hidden="true">!</span>
             <!-- Three parts. When the strip is narrow, the last sentence goes first, then the path. The title has it all. -->
@@ -106,6 +130,12 @@
         {/if}
     </div>
 
+    {#if editMode.on}
+        <button type="button" class="ghost" data-testid="edit-cancel" title="Put back the layout of the start of the edit mode (Esc)" onclick={() => editMode.cancel()}>
+            Cancel
+        </button>
+        <button type="button" class="primary" data-testid="edit-done" title="Keep the changes (Ctrl+Shift+L)" onclick={() => editMode.done()}>Done</button>
+    {:else}
     <button type="button" class="ghost settings" title="Settings" aria-label="Settings" onclick={() => (store.settingsOpen = true)}>
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path
@@ -119,9 +149,29 @@
         </svg>
         <span class="label">Settings</span>
     </button>
+    {/if}
 </header>
 
 <style>
+    .strip.editing {
+        border-bottom: 2px solid var(--accent);
+    }
+
+    .edit-label {
+        flex: none;
+        color: var(--accent);
+        font: 700 13px var(--display);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+    }
+
+    .edit-name {
+        flex: none;
+        color: var(--text);
+        font-size: 13px;
+        margin-right: 6px;
+    }
+
     .strip {
         display: flex;
         align-items: center;
