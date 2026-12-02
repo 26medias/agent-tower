@@ -20,7 +20,7 @@
             <TerminalPane
                 sessionId={s.sessionId}
                 live={s.status !== "stopped"}
-                active={s.sessionId === store.activeId && s.path === store.openPath}
+                active={s.sessionId === store.activeId && store.isOpen(s.path)}
                 status={s.status}
                 cli={who.cli}
                 name={who.name}

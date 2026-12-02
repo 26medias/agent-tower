@@ -48,12 +48,12 @@
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
             <g
                 class="storey"
-                class:on={floor.path === store.openPath}
+                class:on={store.isOpen(floor.path)}
                 class:missing={floor.missing}
                 role="button"
                 tabindex={floor.missing ? -1 : 0}
                 aria-label="Floor {i + 1}, {nameOf(floor)}{floor.missing ? ', folder missing' : ''}"
-                aria-pressed={floor.path === store.openPath}
+                aria-pressed={store.isOpen(floor.path)}
                 aria-disabled={floor.missing}
                 data-path={floor.path}
                 data-index={i}

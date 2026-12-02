@@ -24,7 +24,7 @@
 
     // Scroll the first top employee to the middle of the view, when the chart opens and when another floor opens.
     $effect(() => {
-        void store.openPath;
+        void store.openKey;
         const el = chartEl;
         if (!el) return;
         const frame = requestAnimationFrame(() => {

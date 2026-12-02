@@ -6,7 +6,7 @@
     // The stack never reaches into the last 8 rows of the terminal on view (the input of the CLI and its status lines). With no
     // terminal rows to measure, it stays above the bottom of the area less 130 px. `max-height` comes from that limit, and the
     // stack scrolls inside when it is taller.
-    // It covers no control: not the top strip, not the office, not the tabs, and not the task board (the board is the
+    // It covers no control: not the app bar, not the office, not the tabs, and not the task board (the board is the
     // column at the right, and the stack stops at its edge). It never changes the layout and it never takes the focus.
     // The stack shows the newest toasts that fit WHOLE when they are folded, from 1 to 4 (see toast-fit.ts). The count comes from
     // the measured height of the stack and the measured folded height of each toast. The line "N older messages wait" counts the

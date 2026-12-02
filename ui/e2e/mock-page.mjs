@@ -16,9 +16,11 @@
 //      E2E_TOAST_SHOTS (folder for the screenshots of e2e/toast-checks.mjs; default
 //      /tmp/agent-tower-review/toast),
 //      E2E_ONLY=toast runs the page checks and the toast checks only. E2E_ONLY=sandbox runs the page checks and the Codex sandbox checks only.
+//      E2E_ONLY=appbar runs the page checks and the app bar checks only (E2E_APPBAR_SHOTS; default /tmp/agent-tower-review/appbar).
 //      E2E_ONLY=exchange runs the page checks and the exchange checks only. E2E_ONLY=attention runs the page checks and the attention checks only.
 //      E2E_ATTENTION_SHOTS (folder for the screenshots of e2e/attention-checks.mjs; default /tmp/agent-tower-review/attention).
 import { chromium } from "playwright-core";
+import { appbarChecks } from "./appbar-checks.mjs";
 import { attentionChecks } from "./attention-checks.mjs";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -54,6 +56,8 @@ mkdirSync(toastShots, { recursive: true });
 // The screenshots of the attention checks (e2e/attention-checks.mjs).
 const attentionShots = process.env.E2E_ATTENTION_SHOTS ?? "/tmp/agent-tower-review/attention";
 mkdirSync(attentionShots, { recursive: true });
+const appbarShots = process.env.E2E_APPBAR_SHOTS ?? "/tmp/agent-tower-review/appbar";
+mkdirSync(appbarShots, { recursive: true });
 
 // The screenshots of the exchange checks (e2e/exchange-checks.mjs).
 const exchangeShots = process.env.E2E_EXCHANGE_SHOTS ?? "/tmp/agent-tower-review/exchange";
@@ -204,7 +208,7 @@ try {
     );
     check(
         "the top strip shows the name and the path, and the office header the description",
-        (await page.locator(".strip .name").innerText()) === "Demo Tower" &&
+        (await page.locator("[data-testid=\"floor-menu\"] .name").innerText()) === "Demo Tower" &&
             (await page.locator(".strip .path").innerText()) === "/home/demo/tower" &&
             (await page.locator(".office .description").innerText()).includes("demo project"),
     );
@@ -285,7 +289,7 @@ try {
     await page.waitForSelector('.storey.on[data-path="/home/demo/second"]');
     check(
         "a click on a storey opens that floor",
-        (await page.locator(".strip .name").innerText()) === "Second Floor" && (await page.locator(".emp").count()) === 1,
+        (await page.locator("[data-testid=\"floor-menu\"] .name").innerText()) === "Second Floor" && (await page.locator(".emp").count()) === 1,
     );
     const goneOpens = async () => (await calls("floor_open")).filter((c) => c.args.path === "/home/demo/gone").length;
     const goneBefore = await goneOpens();
@@ -2184,26 +2188,29 @@ try {
     if (only === "") await repairChecks({ page, check, url, shots: repairShots });
 
     // 22. The last repairs of the review "final-b2" (N1 to N3, the one row of buttons, the Team activity list).
-    if (only !== "toast" && only !== "sandbox" && only !== "exchange" && only !== "attention") await lastChecks({ page, check, url, shots: lastShots });
+    if (only !== "toast" && only !== "sandbox" && only !== "exchange" && only !== "attention" && only !== "appbar") await lastChecks({ page, check, url, shots: lastShots });
 
     // 23. The four items of 2026-11-21: Browse..., the notification switch, test and reset of the programs.
-    if (only !== "toast" && only !== "sandbox" && only !== "exchange" && only !== "attention") await fourChecks({ page, check, url, shots: fourShots });
+    if (only !== "toast" && only !== "sandbox" && only !== "exchange" && only !== "attention" && only !== "appbar") await fourChecks({ page, check, url, shots: fourShots });
 
     // 24. The last repairs of the review "final-b4": the toast stack, the bar and the roster, the messages in Team activity.
-    if (only !== "toast" && only !== "sandbox" && only !== "exchange" && only !== "attention") await last3Checks({ page, check, url, shots: last3Shots });
+    if (only !== "toast" && only !== "sandbox" && only !== "exchange" && only !== "attention" && only !== "appbar") await last3Checks({ page, check, url, shots: last3Shots });
 
     // 25. The toast place (top right of the terminal area), the toasts under a modal, the errors of refused actions inside the
     // modals, the fold of the status rows, "resume" in the bar, and the main button of the header at 200 px.
-    if (only !== "sandbox" && only !== "exchange" && only !== "attention") await toastChecks({ page, check, url, shots: toastShots });
+    if (only !== "sandbox" && only !== "exchange" && only !== "attention" && only !== "appbar") await toastChecks({ page, check, url, shots: toastShots });
 
     // 26. The section "Codex sandbox" of Settings (decision O7, option A): the probe states, "Test again", the switch.
-    if (only !== "exchange" && only !== "attention") await sandboxChecks({ page, check, url, shots: sandboxShots });
+    if (only !== "exchange" && only !== "attention" && only !== "appbar") await sandboxChecks({ page, check, url, shots: sandboxShots });
 
     // 27. The notice `exchange_stopped`: the toast that stays with the button "Open", and the row in Team activity.
-    if (only !== "toast" && only !== "sandbox" && only !== "attention") await exchangeChecks({ page, check, url, shots: exchangeShots });
+    if (only !== "toast" && only !== "sandbox" && only !== "attention" && only !== "appbar") await exchangeChecks({ page, check, url, shots: exchangeShots });
 
     // 28. The focus of a selected tab, the tabs Floor and Hierarchy, and the requests for the operator (docs/ipc-final.md).
     if (only === "" || only === "attention") await attentionChecks({ page, check, url, shots: attentionShots });
+
+    // 29. The app bar of V1-M1 (T-117): its place, the floor menu, the place of the project tabs, and L-8 on the default screen.
+    if (only === "" || only === "appbar") await appbarChecks({ page, check, url, shots: appbarShots });
 
     await page.screenshot({ path: shot });
     console.log("screenshot:", shot);

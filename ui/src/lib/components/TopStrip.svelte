@@ -1,7 +1,10 @@
 <script lang="ts">
-    // The top strip of the work area. It is ONE row of a fixed height (`--strip-h`) that is always
-    // there, so that nothing below it moves when a question or a gone folder shows:
-    //   - nothing needs attention: the name and the path of the open floor,
+    // The app bar (design note `docs/design/v1-layout-mods-theme.md` 3, from V1-M1). It is ONE row of a fixed
+    // height (`--strip-h`) over the full width of the window, above the layout. No layout can hide it (spec
+    // 11.4 rule 9). From the left: the logo, the floor menu, the place of the project tabs (empty until Part B,
+    // rule R2 of `docs/plan-v1.md` 1a), the path, the attention block, and "Settings". The attention block
+    // keeps the states of the old top strip, and the whole bar takes its colour:
+    //   - nothing needs attention: the path of the open floor,
     //   - one or more items of the question queue (W note 1.1): the stored questions of the agents
     //     (`ask_operator`) and the CLI prompts of ANY known floor. The strip turns amber and has ONE button,
     //     "1 question: Ada (CEO)" or "3 questions". It pulses for 3 s when an item comes. A click opens the
@@ -14,6 +17,7 @@
     import { onDestroy } from "svelte";
     import { queueButtonText } from "$lib/question-queue";
     import ConfirmButton from "./ConfirmButton.svelte";
+    import FloorMenu from "./FloorMenu.svelte";
 
     const view = $derived(store.floorView);
     const queue = $derived(store.queue);
@@ -47,12 +51,16 @@
 
 </script>
 
-<div class="strip" data-testid="top-strip" data-mode={mode}>
+<header class="strip" data-testid="top-strip" data-mode={mode}>
+    <h1 class="logo">Agent Tower{#if store.version}<span class="version" title="The version of this build (commit)">v{store.version}</span>{/if}</h1>
+    {#if store.backend === "mock"}
+        <span class="mock" title="No Tauri found: the page uses the in-memory mock backend">mock</span>
+    {/if}
+    <FloorMenu />
+    <!-- The place of the project tabs (rule R2). Part B fills it. -->
+    <div class="project-tabs" data-testid="project-tabs"></div>
     {#if view && !isGone}
-        <h2 class="name" title={view.name}>{view.name}</h2>
         <span class="path" title={view.path}>{view.path}</span>
-    {:else if !view}
-        <span class="none">No floor is open</span>
     {/if}
 
     {#if view && isGone}
@@ -97,7 +105,21 @@
             </div>
         {/if}
     </div>
-</div>
+
+    <button type="button" class="ghost settings" title="Settings" aria-label="Settings" onclick={() => (store.settingsOpen = true)}>
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linejoin="round"
+                d="M10.3 2.5h3.4l.5 2.6 1.9.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.9 2.6.5v3.4l-2.6.5-.8 1.9 1.5 2.2-2.4 2.4-2.2-1.5-1.9.8-.5 2.6h-3.4l-.5-2.6-1.9-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.9-2.6-.5v-3.4l2.6-.5.8-1.9-1.5-2.2 2.4-2.4 2.2 1.5 1.9-.8z"
+            />
+            <circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2" />
+        </svg>
+        <span class="label">Settings</span>
+    </button>
+</header>
 
 <style>
     .strip {
@@ -114,21 +136,66 @@
         font-size: 13px;
     }
 
-    .name {
+    .logo {
+        display: flex;
         flex: none;
-        max-width: 40%;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        align-items: baseline;
+        gap: 6px;
+        margin: 0 2px 0 2px;
+        color: var(--accent);
+        font-size: 14px;
         white-space: nowrap;
-        font-family: var(--display);
-        font-size: 15px;
-        color: var(--text);
-        text-transform: none;
-        letter-spacing: 0.02em;
     }
 
-    .path,
-    .none {
+    .version {
+        color: var(--dim);
+        font-family: var(--mono);
+        font-size: 10px;
+        font-weight: 400;
+        letter-spacing: 0;
+        text-transform: none;
+    }
+
+    .mock {
+        flex: none;
+        padding: 0 6px;
+        border: 1px solid var(--st-working);
+        border-radius: 4px;
+        color: var(--st-working);
+        font-size: 11px;
+        text-transform: uppercase;
+    }
+
+    /* Empty until Part B (rule R2). It takes no room now. */
+    .project-tabs {
+        display: flex;
+        flex: none;
+        gap: 2px;
+        min-width: 0;
+    }
+
+    .project-tabs:empty {
+        display: none;
+    }
+
+    button.settings {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: 4px;
+        margin-left: auto;
+        padding: 1px 6px;
+        color: inherit;
+    }
+
+    /* A narrow window: the button shows its icon only. The text is in the tooltip. */
+    @media (max-width: 899px) {
+        button.settings .label {
+            display: none;
+        }
+    }
+
+    .path {
         flex: 1 1 0;
         min-width: 0;
         overflow: hidden;
@@ -199,7 +266,10 @@
         color: #1a1400;
     }
 
-    .strip[data-mode="question"] .name,
+    .strip[data-mode="question"] :global([data-testid="floor-menu"]),
+    .strip[data-mode="question"] .settings,
+    .strip[data-mode="question"] .logo,
+    .strip[data-mode="question"] .version,
     .strip[data-mode="question"] .path {
         color: #1a1400;
     }

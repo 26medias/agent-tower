@@ -19,7 +19,7 @@
     import ConfirmButton from "./ConfirmButton.svelte";
 
     const current = $derived(
-        store.taskDetail && store.taskDetail.path === store.openPath && store.taskDetail.detail.task.id === store.openTaskId
+        store.taskDetail && store.isOpen(store.taskDetail.path) && store.taskDetail.detail.task.id === store.openTaskId
             ? store.taskDetail
             : null,
     );
@@ -114,7 +114,7 @@
             </dl>
 
             {#if hasBranch(task)}
-                {@const wt = worktreePath(store.openPath ?? "", task)}
+                {@const wt = worktreePath(store.floorView?.path ?? "", task)}
                 <h4>Git branch</h4>
                 <dl class="meta" data-testid="branch-info">
                     <dt>Branch</dt>

@@ -156,8 +156,23 @@ function writeLastFloor(path: string): void {
 
 class Store {
     floors = $state.raw<FloorEntry[]>([]);
+    /**
+     * The path of the open floor. Rule R1 of `docs/plan-v1.md` 1a: a component does not read it.
+     * A component uses `isOpen(path)` or `openKey`, so that Part B changes "the open place" here only.
+     * The one exception is the list of floors (a floor is not a project).
+     */
     openPath = $state<string | null>(null);
     floorView = $state.raw<FloorView | null>(null);
+
+    /** The key of the open place, or `null` when nothing is open. Read it to react when another place opens. */
+    get openKey(): string | null {
+        return this.openPath;
+    }
+
+    /** Is `path` the place that is open? */
+    isOpen(path: string | null | undefined): boolean {
+        return path !== null && path !== undefined && path === this.openPath;
+    }
     sessionState = $state.raw<SessionState>(emptySessionState);
     activeByPath = $state.raw<Record<string, string>>({});
     toasts = $state.raw<Toast[]>([]);

@@ -7,14 +7,14 @@
 
     const kind = $derived(store.reader);
     const detail = $derived(
-        store.taskDetail && store.taskDetail.path === store.openPath && store.taskDetail.detail.task.id === store.openTaskId
+        store.taskDetail && store.isOpen(store.taskDetail.path) && store.taskDetail.detail.task.id === store.openTaskId
             ? store.taskDetail
             : null,
     );
     const task = $derived(detail?.detail.task ?? null);
 
     const diffState = $derived(
-        store.taskDiff && store.taskDiff.path === store.openPath && task && store.taskDiff.id === task.id ? store.taskDiff : null,
+        store.taskDiff && store.isOpen(store.taskDiff.path) && task && store.taskDiff.id === task.id ? store.taskDiff : null,
     );
     const diff = $derived(diffState?.diff ?? null);
     const placeholder = $derived(diff ? diffPlaceholder(diff) : null);
