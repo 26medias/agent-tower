@@ -866,6 +866,57 @@ impl TowerCore {
                 )),
             }
         }
+        // W1.3 (W spec C.7, `.swarm/reports/T-63.md` section 4 item 4): more people are told of a
+        // status change. The `pm` is told of a task that `ceo` gave. The assignee of the parent
+        // task is told of a change of a child task. Never the caller, never the operator, never a
+        // name two times. Each is a message after the change, as the message to the assignee.
+        if outcome.before.status != outcome.after.status {
+            let mut told: Vec<String> = vec![giver_of(&outcome.after)];
+            told.extend(outcome.after.assignee.clone());
+            let mut more: Vec<String> = Vec::new();
+            if giver_of(&outcome.after) == "ceo" {
+                more.push("pm".to_owned());
+            }
+            if let Some(parent) = outcome.after.parent {
+                let parent_assignee = locked(&floor.store)
+                    .db()
+                    .get_task(parent)
+                    .ok()
+                    .flatten()
+                    .and_then(|record| record.assignee);
+                more.extend(parent_assignee);
+            }
+            for to in more {
+                if told.contains(&to) || !tells(&to) {
+                    continue;
+                }
+                told.push(to.clone());
+                let orders = (outcome.after.status == TaskStatus::Review
+                    && outcome.after.worktree.is_some()
+                    && outcome.after.branch.is_some())
+                .then(|| {
+                    let may_merge = to == "pm" || to == "ceo";
+                    review_orders(&floor_path, &outcome.after, may_merge)
+                });
+                let message = NewTaskMessage {
+                    from_slug: actor.slug.clone(),
+                    to_slug: to.clone(),
+                    text: status_body(&outcome.after, change.note),
+                    kind: KIND_TASK_STATUS,
+                    orders,
+                };
+                let inserted =
+                    locked(&floor.store)
+                        .db()
+                        .insert_task_message(id, &message, now_ms());
+                match inserted {
+                    Ok(message_id) => stored.push((message_id, to)),
+                    Err(error) => super::live::warn(&format!(
+                        "cannot store the status message of T-{id} for {to}: {error}"
+                    )),
+                }
+            }
+        }
         for (message_id, to) in &stored {
             let to = to.clone();
             let may = actor.operator || may_start(&actor.slug, &to, team);
