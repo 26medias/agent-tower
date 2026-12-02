@@ -107,8 +107,7 @@ pub struct Employee {
     /// Claude only (task T-90). A client that does not send it gives `false`.
     #[serde(default)]
     pub code_mode: bool,
-    /// The online tools of the account (`docs/ipc-w1.md`). The core gets the field in W1.4;
-    /// until then the app sends `false` and does not store it.
+    /// The online tools of the account (`docs/ipc-w1.md`, W spec C.6). Missing: `false`.
     #[serde(default)]
     pub account_tools: bool,
     /// A staff employee (`docs/ipc-w1.md`). The core gets the field in W1.14; until then `false`.
@@ -129,7 +128,7 @@ impl From<CoreEmployee> for Employee {
             model: e.model,
             effort: e.effort,
             code_mode: e.code_mode,
-            account_tools: false,
+            account_tools: e.account_tools,
             staff: false,
             policy: e.permission.into(),
             role_text: e.role_text,
@@ -148,6 +147,7 @@ impl From<Employee> for CoreEmployee {
             model: e.model,
             effort: e.effort,
             code_mode: e.code_mode,
+            account_tools: e.account_tools,
             permission: e.policy.into(),
             role_text: e.role_text,
         }
@@ -188,7 +188,7 @@ impl From<&app::SessionView> for SessionView {
             model: None,
             effort: None,
             reported_model: None,
-            account_tools: None,
+            account_tools: view.account_tools,
             message_in_input_box: false,
         }
     }

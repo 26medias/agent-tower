@@ -689,6 +689,10 @@ pub struct Employee {
     /// Claude only: start the CLI with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in its environment
     /// (the option "Code Mode", task T-90). The other CLIs ignore it. Default: off.
     pub code_mode: bool,
+    /// The online tools of the account (W spec C.6, G13; task W1.4). Off (the default): Codex
+    /// starts with `features.apps=false` and `plugins._default.enabled=false`, Claude with
+    /// `ENABLE_CLAUDEAI_MCP_SERVERS=false`. OpenCode: not checked yet, so nothing changes.
+    pub account_tools: bool,
     pub permission: PermissionPolicy,
     pub role_text: String,
 }

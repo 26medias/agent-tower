@@ -114,6 +114,46 @@ fn save_and_remove_employee_tell_the_observer_and_forget_keeps_the_files() {
     );
 }
 
+/// W1.4 (W spec C.6): the online tools of the account are stored for Claude and Codex, and off
+/// for OpenCode, which has no setting yet. A new tower reads the value from the employee file.
+#[test]
+fn account_tools_are_stored_for_claude_and_codex_and_off_for_opencode() {
+    let rig = Rig::new();
+    let view = rig.create_floor();
+    assert!(
+        view.employees.iter().all(|e| !e.account_tools),
+        "off by default"
+    );
+    let mut employee = view.employees[1].clone();
+    for (cli, kept) in [
+        (CliKind::Claude, true),
+        (CliKind::Codex, true),
+        (CliKind::Opencode, false),
+    ] {
+        employee.cli = cli;
+        employee.model = None;
+        employee.effort = None;
+        employee.account_tools = true;
+        let view = rig.tower.employee_save(&rig.cwd, employee.clone()).unwrap();
+        let saved = view
+            .employees
+            .iter()
+            .find(|e| e.slug == employee.slug)
+            .unwrap();
+        assert_eq!(saved.account_tools, kept, "{cli:?}");
+        let file = FloorStore::open(&rig.cwd)
+            .unwrap()
+            .read_employees()
+            .unwrap();
+        let read = file
+            .employees
+            .iter()
+            .find(|e| e.slug == employee.slug)
+            .unwrap();
+        assert_eq!(read.account_tools, kept, "{cli:?}, from the file");
+    }
+}
+
 #[test]
 fn programs_overrides_are_checked_stored_and_read_by_a_new_tower() {
     let rig = Rig::new();

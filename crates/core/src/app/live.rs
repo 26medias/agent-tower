@@ -184,6 +184,8 @@ pub(crate) struct Live {
     worked: AtomicBool,
     /// The session started with a first message. See `worked`.
     has_first_message: bool,
+    /// The online tools of the account at the start (W1.4). See `SessionView::account_tools`.
+    account_tools: Option<bool>,
     /// Sessions of employees only (Claude and Codex, not the setup session). The hook thread calls it for each `Stop` event that
     /// comes with a reply (spec 4.5). It decides if the stop is blocked to deliver messages.
     on_stop: Option<StopHook>,
@@ -292,6 +294,8 @@ pub(crate) struct LiveParts {
     pub on_status: Option<StatusHook>,
     /// The session started with a first message. See `Live::worked`.
     pub has_first_message: bool,
+    /// The online tools of the account at the start (W1.4). `None` for OpenCode.
+    pub account_tools: Option<bool>,
     /// See `Live::on_stop`.
     pub on_stop: Option<StopHook>,
     /// See `Live::on_question`.
@@ -323,6 +327,7 @@ impl Live {
             on_status: parts.on_status,
             worked: AtomicBool::new(false),
             has_first_message: parts.has_first_message,
+            account_tools: parts.account_tools,
             on_stop: parts.on_stop,
             on_question: parts.on_question,
             stop_state: Mutex::new(StopState::default()),
@@ -370,6 +375,7 @@ impl Live {
                 && stopped
                 && self.had_turn.load(Ordering::SeqCst)
                 && self.cli_session_id().is_some(),
+            account_tools: self.account_tools,
         }
     }
 

@@ -36,6 +36,7 @@ pub fn employee(cli: CliKind, policy: PermissionPolicy) -> Employee {
         model: Some("haiku".into()),
         effort: Some("low".into()),
         code_mode: false,
+        account_tools: false,
         permission: policy,
         role_text: "You write code.".into(),
     }

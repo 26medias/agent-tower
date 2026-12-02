@@ -206,6 +206,9 @@ struct FrontMatter {
     /// Absent in a file that the app wrote before T-90: off.
     #[serde(default, skip_serializing_if = "is_false")]
     code_mode: bool,
+    /// Absent in a file before W1.4: off (W spec C.6).
+    #[serde(default, skip_serializing_if = "is_false")]
+    account_tools: bool,
     permission: PermissionPolicy,
 }
 
@@ -258,6 +261,7 @@ fn parse_employee(path: &Path, slug: &str, text: &str) -> Result<Employee, Store
         model: front.model,
         effort: front.effort,
         code_mode: front.code_mode,
+        account_tools: front.account_tools,
         permission: front.permission,
         role_text: body.to_owned(),
     })
@@ -272,6 +276,7 @@ fn render_employee(path: &Path, employee: &Employee) -> Result<String, StoreErro
         model: employee.model.clone(),
         effort: employee.effort.clone(),
         code_mode: employee.code_mode,
+        account_tools: employee.account_tools,
         permission: employee.permission,
     };
     let front = toml::to_string(&front).map_err(|e| invalid(path, e))?;
@@ -1750,6 +1755,7 @@ mod tests {
             model: Some("gpt-test".to_owned()),
             effort: Some("high".to_owned()),
             code_mode: false,
+            account_tools: false,
             permission: PermissionPolicy::EditInWorktree,
             role_text: "You write code.\n\n+++\nA line after a fence, \"quoted\", with ünïcode.\n"
                 .to_owned(),
@@ -1826,14 +1832,20 @@ mod tests {
         let mut on = employee("ceo", None);
         on.cli = CliKind::Claude;
         on.code_mode = true;
+        on.account_tools = true;
         let off = employee("eng", Some("ceo"));
         assert!(!off.code_mode);
         store.write_employee(&on).unwrap();
         store.write_employee(&off).unwrap();
         let on_text = fs::read_to_string(store.employees_dir().join("ceo.md")).unwrap();
         assert!(on_text.contains("code_mode = true"), "{on_text}");
+        assert!(on_text.contains("account_tools = true"), "{on_text}");
         let off_text = fs::read_to_string(store.employees_dir().join("eng.md")).unwrap();
         assert!(!off_text.contains("code_mode"), "{off_text}");
+        assert!(
+            !off_text.contains("account_tools"),
+            "off writes no key (W1.4)"
+        );
         let loaded = FloorStore::open(dir.path())
             .unwrap()
             .read_employees()

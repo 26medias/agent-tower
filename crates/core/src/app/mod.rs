@@ -235,6 +235,9 @@ pub struct SessionView {
     pub draft: bool,
     pub message_waiting: bool,
     pub can_resume: bool,
+    /// The online tools of the account as the app gave them at the start of this session (W spec
+    /// C.6). `None`: not known (no live session, or OpenCode, which has no setting yet).
+    pub account_tools: Option<bool>,
 }
 
 /// One session that an employee started with the tools of the app (`employee_start`, or `send`
@@ -864,6 +867,10 @@ impl TowerCore {
         if employee.cli != CliKind::Claude {
             employee.code_mode = false;
         }
+        // The online tools of the account are not checked yet for OpenCode (W spec C.6): off.
+        if employee.cli == CliKind::Opencode {
+            employee.account_tools = false;
+        }
         if employee.name.trim().is_empty() {
             return Err(other("the employee name is empty"));
         }
@@ -1128,6 +1135,7 @@ impl TowerCore {
                         draft: false,
                         message_waiting: false,
                         can_resume: !starting && resumable,
+                        account_tools: None,
                     });
                 }
             }
@@ -1154,6 +1162,7 @@ impl TowerCore {
                     draft: false,
                     message_waiting: false,
                     can_resume: false,
+                    account_tools: None,
                 });
             }
         }
@@ -1827,6 +1836,7 @@ impl TowerCore {
                 .as_ref()
                 .map(|guard| self.status_hook(&floor.path, slug, guard.token())),
             has_first_message,
+            account_tools: (employee.cli != CliKind::Opencode).then_some(employee.account_tools),
             on_question: Some(self.question_hook(&floor, setup_cli.is_some())),
             // The Stop hook delivers messages to Claude and Codex employees (spec 4.5, item N14,
             // closed). The setup session has no token, so it has no hook.
@@ -2382,6 +2392,7 @@ fn setup_employee(cli: CliKind, cwd: &Path) -> Employee {
         model: None,
         effort: None,
         code_mode: false,
+        account_tools: false,
         permission: PermissionPolicy::EditInWorktree,
         role_text: format!(
             "{}\n\n{}",
@@ -2403,6 +2414,7 @@ fn default_employees() -> Vec<Employee> {
             model: None,
             effort: None,
             code_mode: false,
+            account_tools: false,
             permission: PermissionPolicy::ReadOnly,
             role_text: "You lead this floor. You talk to the operator. You pass each request to the right employee. You do not write code yourself. For a feature request, give the work to the pm. When the pm reports that the work is done, tell the operator the result.\n".to_owned(),
         },
@@ -2415,6 +2427,7 @@ fn default_employees() -> Vec<Employee> {
             model: None,
             effort: None,
             code_mode: false,
+            account_tools: false,
             permission: PermissionPolicy::ReadOnly,
             role_text: "You plan the work. You break each request into small tasks with task_create, you give each task to an employee with task_assign, and you follow the tasks until they are done. You do not write code yourself.\n".to_owned(),
         },

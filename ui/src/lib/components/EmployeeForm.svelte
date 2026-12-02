@@ -32,6 +32,8 @@
     let model = $state(initial?.model ?? "");
     let effort = $state(initial?.effort ?? "");
     let codeMode = $state(initial?.codeMode ?? false);
+    // The online tools of the account (W spec C.6, W note 2.1). Off by default; not checked yet for OpenCode.
+    let accountTools = $state(initial?.accountTools ?? false);
     let policy = $state<Policy>(initial?.policy ?? "read_only");
     let roleText = $state(initial?.roleText ?? "");
     let busy = $state(false);
@@ -46,6 +48,19 @@
     const fallbackModel = $derived(defaultModelFor(defaults, cli));
     const modelOptions = $derived(modelChoices(list, model));
     const effortOptions = $derived(effortChoices(effortList(list, model, fallbackModel, cli), effort));
+    // The texts of the setting follow the CLI of the form (W note 2.1).
+    const shownName = $derived(name.trim() === "" ? "this employee" : name.trim());
+    const accountToolsHelp = $derived(
+        cli === "claude"
+            ? `Lets ${shownName} use the connectors of your claude.ai account (mail, documents, calendars). They act outside the floor, and Agent Tower does not check them.`
+            : cli === "codex"
+              ? `Lets ${shownName} use the plugins and apps of your ChatGPT account. They act outside the floor, and Agent Tower does not check them. While it is off, a plugin of your own Codex config stays on only with the line \`enabled = true\`.`
+              : "Not checked yet for OpenCode.",
+    );
+    // A live session keeps the value of its start: the change applies at the next start.
+    const live = $derived(
+        editing && (store.floorView?.sessions ?? []).some((s) => s.slug === slug && s.status !== "stopped"),
+    );
 
     onMount(() => {
         // The Codex file can change while the app runs: read the lists again.
@@ -97,6 +112,7 @@
             model: model === "" ? null : model,
             effort: effort === "" ? null : effort,
             codeMode: cli === "claude" && codeMode,
+            accountTools: cli !== "opencode" && accountTools,
             policy,
             roleText,
         });
@@ -202,6 +218,24 @@
                 <span>Code Mode</span>
             </label>
             <p class="help">Starts Claude with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1. It applies at the next start or resume.</p>
+        {/if}
+
+        <label class="check" data-testid="account-tools">
+            <input
+                type="checkbox"
+                name="accountTools"
+                checked={cli !== "opencode" && accountTools}
+                disabled={cli === "opencode"}
+                onchange={(e) => (accountTools = e.currentTarget.checked)}
+            />
+            <span>Online tools of your account</span>
+        </label>
+        <p class="help" data-testid="account-tools-help">{accountToolsHelp}</p>
+        {#if cli !== "opencode" && accountTools}
+            <p class="warn" data-testid="account-tools-warn">{shownName} can then send your floor's tasks and messages to these services.</p>
+        {/if}
+        {#if cli !== "opencode" && live && accountTools !== (initial?.accountTools ?? false)}
+            <p class="help" data-testid="account-tools-next-start">It applies at the next start of {shownName}.</p>
         {/if}
 
         <label>

@@ -288,6 +288,7 @@ fn employee(slug: &str) -> Employee {
         model: None,
         effort: None,
         code_mode: false,
+        account_tools: false,
         permission: PermissionPolicy::ReadOnly,
         role_text: String::new(),
     }
