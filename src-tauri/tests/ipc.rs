@@ -1901,3 +1901,35 @@ fn the_layout_commands_work_through_the_ipc_with_the_contract_names() {
         assert!(error.starts_with(code), "{name}: {error}");
     }
 }
+
+/// `item_open` and `user_folder_rescan` (`docs/ipc-mods.md` 9.2) through the real IPC path. Only
+/// refusals: a call that succeeds would start the file manager of the system.
+#[test]
+fn item_open_and_user_folder_rescan_work_through_the_ipc() {
+    let app = app();
+    for (args, code) in [
+        (json!({"kind": "layout", "id": "../x"}), "BAD_NAME: "),
+        (json!({"kind": "mod", "id": "a/b"}), "BAD_NAME: "),
+        (json!({"kind": "layout", "id": "missing"}), "NOT_FOUND: "),
+        (json!({"kind": "file", "id": "x"}), "BAD_ARGS: "),
+    ] {
+        let error = app.call("item_open", args.clone()).unwrap_err();
+        assert!(error.starts_with(code), "{args}: {error}");
+    }
+    let base = std::fs::canonicalize(app.dir.path()).unwrap();
+    std::fs::create_dir_all(base.join("user/layouts")).unwrap();
+    std::fs::write(
+        base.join("user/layouts/mine.json"),
+        json!({"layout": 1, "name": "mine", "root": {"core": "terminal"}}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        app.call("user_folder_rescan", json!({})).unwrap(),
+        Value::Null
+    );
+    app.wait_named("mods-changed", "the rescan", |payload| {
+        payload
+            == &json!({"items": [{"kind": "layout", "id": "mine", "change": "added",
+                "byApp": false, "valid": true}]})
+    });
+}

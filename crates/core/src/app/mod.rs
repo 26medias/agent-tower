@@ -55,6 +55,7 @@ mod setup;
 mod tasks;
 mod tools;
 mod ui_layouts;
+mod user_watch;
 pub use ui_layouts::UiState;
 
 use crate::adapter::{
@@ -536,7 +537,19 @@ pub struct TowerConfig {
     /// `$HOME/.config/agent-tower/` of the parent environment, always (spec 11.1). Tests give a
     /// temp folder.
     pub user_dir: Option<PathBuf>,
+    /// The debounce of the watcher of the user folder, for each item. `TowerConfig::new` gives
+    /// 100 ms (`docs/ipc-mods.md` 9.3).
+    pub user_debounce: Duration,
+    /// The items whose debounce ends within this time of the first one go into one
+    /// `mods-changed` event. `TowerConfig::new` gives 500 ms.
+    pub user_group: Duration,
+    /// Opens a folder or a file in the program of the system (`item_open`). `None`: `xdg-open`.
+    /// Tests give a recorder.
+    pub opener: Option<Opener>,
 }
+
+/// See `TowerConfig::opener`.
+pub type Opener = Arc<dyn Fn(&Path) -> io::Result<()> + Send + Sync>;
 
 impl TowerConfig {
     pub fn new(config_dir: impl Into<PathBuf>) -> TowerConfig {
@@ -562,6 +575,9 @@ impl TowerConfig {
             floor_watch: Some(FLOOR_WATCH_PAUSE),
             efficiency_sweep: Duration::from_secs(60),
             user_dir: None,
+            user_debounce: Duration::from_millis(100),
+            user_group: Duration::from_millis(500),
+            opener: None,
         }
     }
 }
@@ -737,6 +753,13 @@ pub struct TowerCore {
     last_sweep: Mutex<Option<std::time::Instant>>,
     /// The layout files: `<USER>/layouts/` and the changed copies in `<config>/layouts/`.
     layouts: crate::layouts::LayoutStore,
+    /// The last known state of `<USER>/layouts/` (see `user_watch.rs`).
+    user_state: Mutex<user_watch::UserState>,
+    /// The watcher of the user folder, after `user_folder_start`. `shutdown` joins it.
+    user_watcher: Mutex<Option<thread::JoinHandle<()>>>,
+    user_debounce: Duration,
+    user_group: Duration,
+    opener: Option<Opener>,
 }
 
 fn normalize(path: &Path) -> PathBuf {
@@ -846,6 +869,11 @@ impl Tower {
             efficiency_every: config.efficiency_sweep,
             last_sweep: Mutex::new(None),
             layouts,
+            user_state: Mutex::new(user_watch::UserState::default()),
+            user_watcher: Mutex::new(None),
+            user_debounce: config.user_debounce,
+            user_group: config.user_group,
+            opener: config.opener,
         });
         mcp::serve(mcp_listener, Arc::downgrade(&core), config.mcp_limits)
             .map_err(|e| io_message("cannot start the MCP endpoint", e))?;
@@ -2421,6 +2449,12 @@ impl TowerCore {
             return;
         }
         // The floor watcher sees `closed` and ends. It is not joined from its own thread.
+        let user_watcher = locked(&self.user_watcher).take();
+        if let Some(user_watcher) = user_watcher
+            && user_watcher.thread().id() != thread::current().id()
+        {
+            let _ = user_watcher.join();
+        }
         let watcher = locked(&self.watcher).take();
         if let Some(watcher) = watcher
             && watcher.thread().id() != thread::current().id()

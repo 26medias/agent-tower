@@ -194,6 +194,20 @@ pub async fn layout_delete(tower: State<'_, Shared>, name: String) -> Result<UiS
     blocking(&tower, move |t| t.layout_delete(&name).map(UiState::from)).await
 }
 
+#[tauri::command]
+pub async fn item_open(tower: State<'_, Shared>, kind: String, id: String) -> Result<(), String> {
+    blocking(&tower, move |t| t.item_open(&kind, &id)).await
+}
+
+#[tauri::command]
+pub async fn user_folder_rescan(tower: State<'_, Shared>) -> Result<(), String> {
+    blocking(&tower, |t| {
+        t.user_folder_rescan();
+        Ok(())
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

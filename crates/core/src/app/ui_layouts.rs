@@ -3,9 +3,13 @@
 //! The active layout and theme names are in the app config (`[ui]` of `programs.toml`), so an
 //! agent cannot change them. The layout files are in `crate::layouts`.
 
-use super::{Result, Tower, io_message, settings};
+use super::{Result, Tower, TowerError, io_message, settings, user_watch};
+use crate::layouts::is_name;
 use crate::layouts::{DEFAULT_LAYOUT, LayoutEntry, LayoutError, ModsChangedItem};
 use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 /// The built-in themes. M2 adds the files of `<USER>/themes/`.
 const BUILTIN_THEMES: [&str; 2] = ["night", "pixel"];
@@ -123,6 +127,7 @@ impl Tower {
     pub fn layout_save_as(&self, new_name: &str, layout: &Value) -> Result<UiState> {
         let active = self.ui_state_get().layout;
         self.layouts.save_as(new_name, layout, &active)?;
+        self.layout_changed_by_app(new_name);
         self.ui_store(Some(new_name), None)?;
         self.notifier.mods_changed(&[ModsChangedItem {
             kind: "layout",
@@ -141,6 +146,7 @@ impl Tower {
     pub fn layout_delete(&self, name: &str) -> Result<UiState> {
         let was_active = self.ui_text("layout").as_deref() == Some(name);
         self.layouts.delete(name)?;
+        self.layout_changed_by_app(name);
         if was_active {
             self.ui_store(Some(DEFAULT_LAYOUT), None)?;
         }
@@ -155,4 +161,117 @@ impl Tower {
         }]);
         Ok(self.ui_state_get())
     }
+
+    /// Prepare the user folder at the start of the app (spec 11.7): make `layouts/` and
+    /// `errors/`, write `builtin/`, make the error files agree with the layout files, and start
+    /// the watcher of `layouts/`. The shell calls it one time. A test calls it when it needs it.
+    pub fn user_folder_start(&self) -> Result<()> {
+        let folder = self.layouts.folder();
+        fs::create_dir_all(&folder).map_err(|e| io_message("cannot make the user folder", e))?;
+        self.layouts.write_builtin()?;
+        self.layouts.sync_errors()?;
+        {
+            let mut state = super::live::locked(&self.user_state);
+            state.known = self.layouts.fingerprints().into_iter().collect();
+        }
+        let mut watcher = super::live::locked(&self.user_watcher);
+        if watcher.is_none() {
+            let handle = user_watch::spawn(
+                self.me.clone(),
+                &folder,
+                self.user_debounce,
+                self.user_group,
+            )
+            .map_err(|e| io_message("cannot watch the user folder", e))?;
+            *watcher = Some(handle);
+        }
+        Ok(())
+    }
+
+    /// The path that `item_open` opens. It is built from `kind` and `id` only (spec 11.6, row
+    /// N2; test S-18): a mod gives its folder, never a file in it; a layout or a theme gives its
+    /// file; `user_folder` gives `<USER>`. An id that is not a name is refused, so `..` and `/`
+    /// cannot reach another place.
+    pub fn item_path(&self, kind: &str, id: &str) -> Result<PathBuf> {
+        let user = &self.layouts.user_dir;
+        let named = |what: &str| -> Result<()> {
+            if is_name(id) {
+                Ok(())
+            } else {
+                Err(LayoutError::BadName(format!("\"{id}\" is not a {what} name.")).into())
+            }
+        };
+        let path = match kind {
+            "user_folder" => user.clone(),
+            "mod" => {
+                // The mod id pattern of contract 2: `^[a-z][a-z0-9-]{1,39}$`.
+                if !(id.len() >= 2 && id.as_bytes()[0].is_ascii_lowercase() && is_name(id)) {
+                    return Err(LayoutError::BadName(format!("\"{id}\" is not a mod id.")).into());
+                }
+                user.join("mods").join(id)
+            }
+            "layout" => {
+                named("layout")?;
+                if crate::layouts::BUILTIN.contains(&id) {
+                    user.join("builtin")
+                        .join("layouts")
+                        .join(format!("{id}.json"))
+                } else {
+                    user.join("layouts").join(format!("{id}.json"))
+                }
+            }
+            "theme" => {
+                named("theme")?;
+                if BUILTIN_THEMES.contains(&id) {
+                    user.join("builtin")
+                        .join("themes")
+                        .join(format!("{id}.css"))
+                } else {
+                    user.join("themes").join(format!("{id}.css"))
+                }
+            }
+            other => {
+                return Err(LayoutError::BadArgs(format!(
+                    "\"{other}\" is not a kind. Use mod, layout, theme or user_folder."
+                ))
+                .into());
+            }
+        };
+        let there = if kind == "mod" || kind == "user_folder" {
+            path.is_dir()
+        } else {
+            path.is_file()
+        };
+        if !there {
+            return Err(LayoutError::NotFound(format!("{} is not there.", path.display())).into());
+        }
+        Ok(path)
+    }
+
+    /// `item_open`: open the folder of a mod, the file of a layout or a theme, or `<USER>`, in
+    /// the program of the system.
+    pub fn item_open(&self, kind: &str, id: &str) -> Result<()> {
+        let path = self.item_path(kind, id)?;
+        let result = match &self.opener {
+            Some(opener) => opener(&path),
+            None => open_with_system(&path),
+        };
+        result.map_err(|e| TowerError::Other(format!("cannot open {}: {e}", path.display())))
+    }
+}
+
+/// `xdg-open <path>`, with no input and no output. A thread waits for it, so it leaves no zombie.
+fn open_with_system(path: &Path) -> std::io::Result<()> {
+    let mut child = Command::new("xdg-open")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    std::thread::Builder::new()
+        .name("item-open-wait".into())
+        .spawn(move || {
+            let _ = child.wait();
+        })?;
+    Ok(())
 }

@@ -169,6 +169,8 @@ pub fn register_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Build
         mods::layout_reset,
         mods::layout_save_as,
         mods::layout_delete,
+        mods::item_open,
+        mods::user_folder_rescan,
         watchdog::ui_heartbeat,
         watchdog::app_version,
     ])
@@ -214,7 +216,12 @@ pub fn run() {
                 std::process::exit(0);
             }
         }
-        install_tower(app, Arc::new(Tower::new(TowerConfig::new(config_dir))?));
+        let tower = Arc::new(Tower::new(TowerConfig::new(config_dir))?);
+        // The user folder of the layouts (spec 11.7). A failure leaves the built-in layouts.
+        if let Err(error) = tower.user_folder_start() {
+            eprintln!("agent-tower: {error}");
+        }
+        install_tower(app, tower);
         signals::install(app.handle().clone())?;
         watchdog::install(app.handle());
         Ok(())

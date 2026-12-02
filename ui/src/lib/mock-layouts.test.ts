@@ -86,4 +86,12 @@ describe("mock: the layout commands of docs/ipc-mods.md 9.2", () => {
         expect(row).toMatchObject({ valid: false, error: "the layout has 0 terminal leaves. It must have exactly one." });
         expect(await rejected(b.invoke("ui_state_set", { layout: "broken" }))).toMatch(/^NOT_VALID: /);
     });
+
+    it("item_open refuses a path in the id, and user_folder_rescan answers null", async () => {
+        const b = createMockBackend();
+        expect(await b.invoke("item_open", { kind: "layout", id: "default" })).toBeNull();
+        expect(await rejected(b.invoke("item_open", { kind: "layout", id: "../x" }))).toMatch(/^BAD_NAME: /);
+        expect(await rejected(b.invoke("item_open", { kind: "file", id: "x" }))).toMatch(/^BAD_ARGS: /);
+        expect(await b.invoke("user_folder_rescan", {})).toBeNull();
+    });
 });
