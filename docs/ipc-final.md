@@ -472,7 +472,7 @@ store: `id` is the ID of the question, a restart keeps it, `text` is the subject
 (2,000 characters at most), and an employee can have 3 (a call with another subject adds a
 question; a call with the same subject updates it). `operator_request_clear` marks the question
 `answered` with no message to the agent (the operator answered in the terminal). The dialog of
-W1.7 replaces `requests` and `operator_request_clear`.
+Since W1.7 the UI does not use `requests` and `operator_request_clear`: the question dialog uses the queue of `docs/ipc-w1.md` section 2. A later task removes them.
 
 ```ts
 interface OperatorRequest {

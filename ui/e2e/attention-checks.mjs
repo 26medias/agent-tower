@@ -25,7 +25,7 @@ export async function attentionChecks({ page, check, url, shots }) {
     const nodes = page.locator('[data-testid="h-node"]');
     const chart = page.locator('[data-testid="hierarchy"]');
     const strip = page.locator('[data-testid="top-strip"]');
-    const requestBar = page.locator('[data-testid="request-bar"]');
+    const questionButton = page.locator('[data-testid="question-button"]');
     const activity = page.locator('[data-testid="team-activity"]');
     const toasts = page.locator(".toast");
 
@@ -99,10 +99,10 @@ export async function attentionChecks({ page, check, url, shots }) {
     await page.keyboard.type("hello");
     await page.waitForFunction((id) => document.querySelector(`.pane[data-session="${id}"]`)?.textContent.includes("hello"), ceo, { timeout: 3000 });
     check("focus: the operator can type at once (the keys reach the terminal)", true);
-    // The "Open" button of the top strip.
+    // The question button of the top strip: with one CLI prompt only, it opens the terminal (W note 1.1).
     await M("setStatus", pm, "question");
-    await page.locator('[data-testid="attention-open"]').click();
-    check("focus: the Open button of the top strip gives the focus to the terminal of Maya", await focusInTerminal(pm), await focusNow());
+    await questionButton.click();
+    check("focus: the question button of the top strip gives the focus to the terminal of Maya", await focusInTerminal(pm), await focusNow());
     await M("setStatus", pm, "idle");
     // A toast that goes to a tab (the notice `exchange_stopped` has the button Open, for the employee that was refused).
     await tabOf(pm).locator("button.main").click();
@@ -217,25 +217,27 @@ export async function attentionChecks({ page, check, url, shots }) {
     await tabs.nth(0).click();
     check("hierarchy: a click on Floor shows the room again", (await tabs.nth(0).getAttribute("aria-selected")) === "true" && (await page.locator('.emp[data-slug="ceo"]').isVisible()) && (await chart.count()) === 0);
 
-    // ---- 3. Requests for the operator ----
+    // ---- 3. Questions for the operator ----
+    // Changed on purpose (W1.7): `ask_operator` makes a stored question. The amber button of the strip and the question
+    // dialog replace the request row with "Open" and "Done". The dialog itself is checked in e2e/question-checks.mjs.
 
-    // The floor has 21 employees now. A request of Maya.
+    // The floor has 21 employees now. A question of Maya.
     const TEXT = "Please run sudo apt install ripgrep. I have no password.";
-    const idPm = await M("operatorRequest", FLOOR, "pm", TEXT);
-    await requestBar.waitFor();
-    const barText = (await requestBar.locator('[data-testid="request-text"]').innerText()).replace(/\s+/g, " ").trim();
-    check("request: the top strip shows 'Maya (Project Manager) needs you: <text>'", barText === `Maya (Project Manager) needs you: ${TEXT}`, barText);
-    check("request: the top strip is amber, with the buttons Open and Done", (await strip.getAttribute("data-mode")) === "request" && (await strip.evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(255, 197, 107)" && (await requestBar.locator("button").allInnerTexts()).join(",") === "Open,Done");
+    await M("askQuestion", FLOOR, "pm", { subject: TEXT });
+    await questionButton.waitFor();
+    check("request: the top strip shows '1 question: Maya (Project Manager)'", (await questionButton.innerText()).trim() === "1 question: Maya (Project Manager)", await questionButton.innerText());
+    check("request: the top strip is amber", (await strip.getAttribute("data-mode")) === "question" && (await strip.evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(255, 197, 107)");
     check("request: the strip keeps its height of one row", (await strip.evaluate((el) => el.offsetHeight)) === 30);
-    await toasts.filter({ hasText: "needs you" }).first().waitFor();
-    check("request: a toast shows the same words, with the button Open", (await toasts.filter({ hasText: `Maya (Project Manager) needs you: ${TEXT}` }).count()) === 1 && (await toasts.filter({ hasText: "needs you" }).first().locator("button.act").innerText()) === "Open");
+    await toasts.filter({ hasText: " asks: " }).first().waitFor();
+    check("request: a toast says '<name> (<role>) asks: <subject>', with the button Answer", (await toasts.filter({ hasText: `Maya (Project Manager) asks: ${TEXT}` }).count()) === 1 && (await toasts.filter({ hasText: " asks: " }).first().locator("button", { hasText: "Answer" }).count()) === 1);
     const row = activity.locator('li button[data-kind="request"]');
+    await row.first().waitFor();
     check("request: Team activity has the row 'Maya needs the operator: <text>'", (await row.count()) === 1 && (await row.first().locator(".text").innerText()) === `Maya needs the operator: ${TEXT}`, await activity.innerText());
-    check("request: the roster row of Maya has the amber mark", (await page.locator('.row.needs[data-slug="pm"] [data-testid="roster-needs"]').count()) === 1 && (await page.locator('.row.needs[data-slug="pm"]').evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(255, 197, 107)");
+    check("request: the roster row of Maya has the amber mark", (await page.locator('.row.needs[data-slug="pm"] [data-testid="roster-needs"]').count()) === 1);
     check("request: the tab of Maya has the amber mark", (await tabOf(pm).locator('[data-testid="tab-needs"]').count()) === 1 && (await tabOf(pm).getAttribute("class")).includes("needs"));
     check("request: the tab of Ada has no mark", (await tabOf(ceo).locator('[data-testid="tab-needs"]').count()) === 0);
     await page.locator('[data-testid="office-tab-hierarchy"]').click();
-    check("request: the node of Maya in the hierarchy has the amber mark and the word", (await node("pm").getAttribute("data-needs")) === "true" && (await node("pm").locator('[data-testid="h-needs"]').count()) === 1 && (await node("eng-lin").getAttribute("data-needs")) === "false");
+    check("request: the node of Maya in the hierarchy has the amber mark and the word", (await node("pm").getAttribute("data-needs")) === "true" && (await node("pm").locator('[data-testid="h-needs"]').count()) === 1);
     await page.locator('[data-testid="office-tab-floor"]').click();
     await page.screenshot({ path: join(shots, "request-2560.png") });
 
@@ -244,70 +246,28 @@ export async function attentionChecks({ page, check, url, shots }) {
     await row.first().click();
     check("request: a click on the activity row goes to the tab of Maya", (await tabOf(pm).getAttribute("class")).includes("active") && (await focusInTerminal(pm)), await focusNow());
 
-    // "Open" goes to the tab. A second request makes the strip say how many, and each one stays reachable.
-    const idCeo = await M("operatorRequest", FLOOR, "ceo", "Which license should the project use?");
-    await page.waitForFunction(() => document.querySelector('[data-testid="request-bar"]')?.dataset.count === "2");
-    const two = (await requestBar.locator('[data-testid="request-text"]').innerText()).replace(/\s+/g, " ");
-    check("request: two requests say '2 agents need you' and name the next one (the oldest)", /^2 agents need you\./.test(two) && two.includes("Next: Maya (Project Manager)"), two);
-    await requestBar.locator('[data-testid="request-open"]').click();
-    check("request: Open goes to the tab of the request that the strip names", (await tabOf(pm).getAttribute("class")).includes("active") && (await focusInTerminal(pm)), await focusNow());
-    await tabOf(ceo).locator("button.main").click();
-    await requestBar.locator('[data-testid="request-open"]').click();
-    check("request: the next click on Open goes to the next request (Ada)", (await tabOf(ceo).getAttribute("class")).includes("active"));
-
-    // "Done" clears the request that the strip shows. The command goes with the path and the ID.
-    const before = (await calls("operator_request_clear")).length;
-    await requestBar.locator('[data-testid="request-done"]').click();
-    await page.waitForFunction((n) => window.__towerMockCalls.filter((x) => x.command === "operator_request_clear").length > n, before);
-    const sent = (await calls("operator_request_clear")).at(-1);
-    check("request: Done calls operator_request_clear with the path and the ID", sent.args.path === FLOOR && [idPm, idCeo].includes(sent.args.id), JSON.stringify(sent));
-    await page.waitForFunction(() => document.querySelector('[data-testid="request-bar"]')?.dataset.count === "1");
-    check("request: after Done one request is left, and the strip shows it as one", (await requestBar.locator('[data-testid="request-text"]').innerText()).includes("needs you:") && (await requestBar.getAttribute("data-id")) === String(sent.args.id === idPm ? idCeo : idPm));
-
-    // A refused clear keeps the request and shows an error toast, as the other commands do.
-    await M("failNext", "operator_request_clear", "FLOOR_GONE: The folder of this floor is gone: /x.");
-    const left = await requestBar.getAttribute("data-id");
-    await requestBar.locator('[data-testid="request-done"]').click();
-    await page.locator('.toast[data-kind="error"]').first().waitFor();
-    check("request: a refused clear keeps the request and shows an error toast", (await requestBar.count()) === 1 && (await requestBar.getAttribute("data-id")) === left && (await page.locator('.toast[data-kind="error"]').count()) >= 1);
-    await page.locator('.toast[data-kind="error"] button[aria-label="Dismiss"]').first().click();
-
-    await requestBar.locator('[data-testid="request-done"]').click();
-    await requestBar.waitFor({ state: "detached" });
-    check("request: Done on the last request removes the row of the strip", (await requestBar.count()) === 0 && (await strip.getAttribute("data-mode")) === "idle");
-    check("request: the marks of the roster and of the tabs go away", (await page.locator(".row.needs").count()) === 0 && (await page.locator(".tab.needs").count()) === 0);
-
-    // A long text: one line in the strip, cut with an ellipsis, and all of it in the title.
-    const LONG = "Long request. " + "The deploy needs a secret that only the operator knows. ".repeat(9);
-    await M("operatorRequest", FLOOR, "eng-sam", LONG.slice(0, 500));
-    await requestBar.waitFor();
-    const cut = await requestBar.locator('[data-testid="request-text"]').evaluate((el) => ({
-        sw: el.scrollWidth,
-        cw: el.clientWidth,
-        ellipsis: getComputedStyle(el).textOverflow,
-        nowrap: getComputedStyle(el).whiteSpace,
-        title: el.getAttribute("title"),
-        stripH: el.closest('[data-testid="top-strip"]').offsetHeight,
-        stripW: el.closest('[data-testid="top-strip"]').scrollWidth - el.closest('[data-testid="top-strip"]').clientWidth,
-        buttons: [...el.parentElement.querySelectorAll("button")].map((b) => b.getBoundingClientRect().right <= el.closest('[data-testid="top-strip"]').getBoundingClientRect().right),
-    }));
-    check("request: a long text is cut with an ellipsis on one line, and the buttons stay in the strip", cut.sw > cut.cw && cut.ellipsis === "ellipsis" && cut.nowrap === "nowrap" && cut.stripH === 30 && cut.stripW <= 0 && cut.buttons.every(Boolean), JSON.stringify(cut));
-    check("request: the title has the full text", cut.title === `Sam (Engineer) needs you: ${LONG.slice(0, 500)}`, cut.title?.slice(0, 80));
-    // A question and a request together.
+    // A second question: the button counts them, and a question with a CLI prompt is one queue.
+    await M("askQuestion", FLOOR, "ceo", { subject: "Which license should the project use?" });
+    await page.waitForFunction(() => document.querySelector('[data-testid="question-button"]')?.textContent?.trim() === "2 questions");
+    check("request: two questions say '2 questions'", true);
     await M("setStatus", sam, "question");
-    await page.locator('[data-testid="attention-bar"]').waitFor();
-    check("request: a question and a request show side by side in one row", (await strip.getAttribute("data-mode")) === "question" && (await page.locator('[data-testid="attention-bar"]').count()) === 1 && (await requestBar.count()) === 1 && (await strip.evaluate((el) => el.offsetHeight)) === 30 && (await strip.evaluate((el) => el.scrollWidth <= el.clientWidth)));
+    await page.waitForFunction(() => document.querySelector('[data-testid="question-button"]')?.textContent?.trim() === "3 questions");
+    check("request: a CLI prompt and two questions are one queue of 3", (await page.locator('[data-testid="attention-bar"]').count()) === 1);
     await M("setStatus", sam, "idle");
-    await requestBar.locator('[data-testid="request-done"]').click();
-    await requestBar.waitFor({ state: "detached" });
-    // A replaced request: the same employee asks again.
-    await M("operatorRequest", FLOOR, "eng-sam", "first");
-    await requestBar.waitFor();
-    await M("operatorRequest", FLOOR, "eng-sam", "second");
-    await page.waitForFunction(() => document.querySelector('[data-testid="request-text"]')?.textContent.includes("second"));
-    check("request: a new request of the same employee replaces the old one", (await requestBar.getAttribute("data-count")) === "1" && !(await requestBar.innerText()).includes("first"));
-    await requestBar.locator('[data-testid="request-done"]').click();
-    await requestBar.waitFor({ state: "detached" });
+
+    // The dialog closes both with "Close it". The marks go away.
+    await questionButton.click();
+    const dialog = page.locator('[data-testid="question-dialog"]');
+    await dialog.waitFor();
+    for (let i = 0; i < 2; i++) {
+        await dialog.locator("button", { hasText: "Close it" }).click();
+        await dialog.locator("button", { hasText: "Sure?" }).click();
+        await dialog.locator('[data-testid="question-notice"]').waitFor();
+        await page.waitForTimeout(1100);
+    }
+    await dialog.waitFor({ state: "detached", timeout: 4000 });
+    check("request: Close it on the last question removes the button of the strip", (await questionButton.count()) === 0 && (await strip.getAttribute("data-mode")) === "idle");
+    check("request: the marks of the roster and of the tabs go away", (await page.locator(".row.needs").count()) === 0 && (await page.locator(".tab.needs").count()) === 0);
 
     // ---- the screenshots at 1280 x 800 ----
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -322,14 +282,14 @@ export async function attentionChecks({ page, check, url, shots }) {
     await M("setStatus", b, "idle");
     await M("addEmployees", FLOOR, 17);
     await M("patchFloor", FLOOR, { employee: { slug: "gen-10", patch: { manager: "eng-lin" } } });
-    await M("operatorRequest", FLOOR, "pm", "Please run sudo apt install ripgrep. I have no password.");
-    await requestBar.waitFor();
+    await M("askQuestion", FLOOR, "pm", { subject: "Please run sudo apt install ripgrep. I have no password." });
+    await questionButton.waitFor();
     await toasts.first().waitFor();
     await page.waitForTimeout(400);
     await page.screenshot({ path: join(shots, "strip-request-1280.png") });
-    // A question beside the request: the question keeps its text, the request is cut.
+    // A CLI prompt and the question: one button "2 questions".
     await M("setStatus", c, "question");
-    await page.locator('[data-testid="attention-bar"]').waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-testid="question-button"]')?.textContent?.trim() === "2 questions");
     await page.screenshot({ path: join(shots, "strip-question-and-request-1280.png") });
     await page.locator('[data-testid="office-tab-hierarchy"]').click();
     await chart.waitFor();

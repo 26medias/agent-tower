@@ -3,7 +3,7 @@
 // with a capital letter and a full stop, and with a hint about what to do when it knows one.
 // The raw text stays for the code that tests it (`startsWith("NO_KEY:")`). Only the display changes.
 
-const CODE_PREFIX = /^(?:NO_FLOOR|NO_KEY|BUSY|REFUSED|NOT_FOUND|INVALID|NOT_ABSOLUTE|NOT_A_FOLDER|NO_WRITE|FLOOR_GONE|SANDBOX_DOWN)\s*:\s*/;
+const CODE_PREFIX = /^(?:NO_FLOOR|NO_KEY|BUSY|REFUSED|NOT_FOUND|INVALID|NOT_ABSOLUTE|NOT_A_FOLDER|NO_WRITE|FLOOR_GONE|SANDBOX_DOWN|NOT_OPEN|BAD_ARGS)\s*:\s*/;
 
 /**
  * The four errors of `floor_open` and `floor_create` for a path that cannot be a floor (docs/ipc-final.md).
