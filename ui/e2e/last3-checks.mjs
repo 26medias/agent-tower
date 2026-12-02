@@ -224,7 +224,9 @@ export async function last3Checks({ page, check, url, shots }) {
         }],
         ["choose-cli", async () => {
             // The header asks for the CLI of the setup agent in a row of its own: it must fit too.
-            await page.getByRole("button", { name: "Run the setup agent" }).click();
+            // After the setup the setup agent is in the menu "More" (W note 3, T-108).
+            await page.locator('[data-testid="more"]').click();
+            await page.locator('[data-testid="more-menu"] button.setup').click();
             await page.waitForSelector('[role="group"][aria-label="Choose the CLI of the setup agent"]');
         }],
         ["setup", async () => {

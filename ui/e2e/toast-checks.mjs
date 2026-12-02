@@ -562,8 +562,9 @@ export async function toastChecks({ page, check, url, shots }) {
                 width: Math.round(info.width),
             };
         });
-        check(`T header: at 200 px the main button (${resumable ? "resume" : "setup"}) shows its whole text, wrapped onto 2 lines, with no ellipsis`,
-            cut.width === 200 && !cut.clipX && !cut.clipY && cut.textInside && cut.inPanel && !cut.ellipsis && cut.lines === 2, JSON.stringify(cut));
+        // After the setup the main button is `Floor manager` (W note 3, T-108): it fits on 1 line.
+        check(`T header: at 200 px the main button (${resumable ? "resume" : "Floor manager"}) shows its whole text, on ${resumable ? 2 : 1} line(s), with no ellipsis`,
+            cut.width === 200 && !cut.clipX && !cut.clipY && cut.textInside && cut.inPanel && !cut.ellipsis && cut.lines === (resumable ? 2 : 1), JSON.stringify(cut));
         await page.locator(".office .info").screenshot({ path: join(shots, `t-header-200-${resumable ? "resume" : "setup"}.png`) });
     }
 }

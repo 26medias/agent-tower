@@ -247,7 +247,8 @@ export async function lastChecks({ page, check, url, shots }) {
     check("N3 header: the menu is closed at first", await menu.isHidden());
     await page.click('[data-testid="more"]');
     const items = await menu.locator("button").allInnerTexts();
-    check("N3 header: the menu holds the setup agent, the other CLI and the new logo", (await menu.isVisible()) && items.length === 3 && /setup agent/.test(items[0]) && /CLI/.test(items[1]) && /logo/i.test(items[2]), JSON.stringify(items));
+    // The main button is the resume: the menu also opens the Floor Manager (W note 3, T-108).
+    check("N3 header: the menu holds the Floor Manager, the setup agent, the other CLI and the new logo", (await menu.isVisible()) && items.length === 4 && /Floor manager/.test(items[0]) && /setup agent/.test(items[1]) && /CLI/.test(items[2]) && /logo/i.test(items[3]), JSON.stringify(items));
     await shot("n3-menu-1280.png");
     await page.keyboard.press("Escape");
     check("N3 header: Escape closes the menu", await menu.isHidden());
