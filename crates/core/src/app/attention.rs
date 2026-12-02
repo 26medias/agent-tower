@@ -463,7 +463,10 @@ impl TowerCore {
     }
 
     /// "Talk about it": the state becomes `discussing`, and the agent gets the text as a message
-    /// from the operator. Later (W1.12): the delivery of Part A.
+    /// from the operator, by the delivery of each message (W spec C.3, Part A): a paste in `idle`
+    /// and `done`, and in `working` for Codex; the hook path for a working Claude at its next tool
+    /// call; it waits in `question`, `starting` and with a draft. With no live session the app
+    /// starts the employee, as for an answer.
     pub fn question_talk(&self, path: &Path, id: i64) -> Result<OperatorQuestion> {
         let question = self.open_question(path, id)?;
         let floor = self.floor_handle(path)?;

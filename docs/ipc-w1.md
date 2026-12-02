@@ -75,7 +75,7 @@ A CLI permission prompt (a session in `question`) is an item of the same queue i
 
 `FloorView.requests`, the event `operator-request` and the command `operator_request_clear` (`docs/ipc-final.md`) are made from the open questions of the store since W1.6 (see the note in `docs/ipc-final.md`). Since W1.7 the UI reads the queue with `questions_list` and `questions-changed`, and shows it in the question dialog. The UI uses `operator-request` only for the row of "Team activity", and it does not use `FloorView.requests` or `operator_request_clear`. A later task removes them from the shell and the core.
 
-Until W1.12, `question_talk` sends its text as a message from the operator (the delivery of messages of today), not as operator input by the delivery of Part A.
+Since W1.12 (proof Q-1), `question_talk` sends its text as a message from the operator by the delivery of Part A: a paste in `idle` and `done` and in `working` for Codex; the hook path for a working Claude at its next tool call; it waits in `question`, `starting` and with a draft. With no live session the app starts the employee, as for an answer. When the text waits, the UI shows the toast "Your message to <name>: <wait text>" (W note 1.2 and 1.3; `talkWaitText` in `ui/src/lib/messages.ts`).
 
 An answer, a close and a talk reach the agent as a message with the header `[message from the operator]`. The body has `> ` before each line, as in every message. The last line tells the agent not to answer with `send` and to call `ask_operator` if it needs more. An employee with no live session is started for it; the start is not counted.
 

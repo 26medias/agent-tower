@@ -86,6 +86,21 @@ export function messageWaitText(state: WaitState, name: string): string {
     return "A message waits.";
 }
 
+/**
+ * The wait text of a message of the operator ("Talk about it", W note 1.3) for the session of the receiver as it is
+ * now, or `null` when the message goes in at once. The rules are the rules of the core (W spec A.4 to A.6): the paste
+ * goes in `idle` and `done` with no draft, and in `working` for Codex with no draft. With no live session the app
+ * starts the employee, so nothing waits for the operator to do.
+ */
+export function talkWaitText(state: WaitState | undefined, name: string): string | null {
+    if (state === undefined || state.status === "stopped") return null;
+    if (!state.draft && !state.messageInInputBox) {
+        if (state.status === "idle" || state.status === "done") return null;
+        if (state.status === "working" && state.cli === "codex") return null;
+    }
+    return messageWaitText(state, name);
+}
+
 /** Where an error comes from, so that the toast can offer a button for it. */
 export type ErrorAction = "settings-programs" | "settings-sandbox" | null;
 
