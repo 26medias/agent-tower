@@ -77,13 +77,16 @@ export interface FloorView {
 }
 
 /**
- * A raise that the Floor Manager proposed for one employee (docs/ipc-w1.md section 5, W spec C.2). It is not applied until
- * the operator accepts it in the employee form. Memory only in the app: a restart drops it.
+ * The changes that the Floor Manager proposed for one employee (docs/ipc-w1.md section 5, W spec C.2): a raise, a new
+ * manager, a new role text. They are not applied until the operator accepts them in the employee form. Memory only in the
+ * app: a restart drops them.
  */
 export interface Proposal {
     slug: string; // the employee
     permission?: { from: Policy; to: Policy } | null; // a policy with fewer prompts. null: none
     accountTools: boolean; // true: the online tools of the account from off to on
+    manager?: { from: string | null; to: string | null } | null; // a new manager (slugs; null: no manager). null: no change
+    roleText?: string | null; // the new role text. null: no change
     at: number; // Unix ms of the last change
 }
 
@@ -369,3 +372,103 @@ export interface TrackedSession extends SessionView {
 }
 
 export const ALL_STATUSES: Status[] = ["starting", "working", "idle", "question", "done", "stopped"];
+
+// ---- Mods, layouts and themes (docs/ipc-mods.md section 9; M1: the UI state and the layouts) ----
+
+export type ItemOrigin = "builtin" | "user";
+
+export interface UiState {
+    /** The active layout name. */
+    layout: string;
+    /** The active theme name. */
+    theme: string;
+    /** Safe mode is on in this run (M2; always false in M1). */
+    safe: boolean;
+    /** "sealed": text set A of the review dialog; "open": the fallback set B. M1 gives "open". */
+    modNetwork: "sealed" | "open";
+}
+
+export interface LayoutEntry {
+    name: string;
+    title: string;
+    origin: ItemOrigin;
+    /** A changed copy exists in the app state folder. */
+    changed: boolean;
+    /** A changed copy exists AND the source changed after the copy was made. */
+    sourceChanged: boolean;
+    theme: string | null;
+    requires: string[];
+    valid: boolean;
+    error: string | null;
+    warnings: string[];
+    /** The absolute path of the source file. null for a built-in layout. */
+    path: string | null;
+    errorFile: string | null;
+}
+
+/** A size of a child node (contract 7.2). */
+export type LayoutSize = { px: number } | { weight: number };
+
+/** The common fields of a node that is a child (contract 7.2). */
+export interface LayoutCommon {
+    size?: LayoutSize;
+    min?: number;
+    max?: number;
+}
+
+export interface LayoutSplit extends LayoutCommon {
+    type: "row" | "column";
+    children: LayoutNode[];
+}
+
+export interface LayoutStack extends LayoutCommon {
+    type: "stack";
+    children: LayoutLeaf[];
+    active?: number;
+    collapsed?: boolean;
+}
+
+export interface LayoutPanel extends LayoutCommon {
+    type: "panel";
+    /** A full panel id, for example "builtin/agents". */
+    panel: string;
+    props?: Record<string, unknown>;
+    id?: string;
+}
+
+export interface LayoutTerminal extends LayoutCommon {
+    core: "terminal";
+}
+
+export type LayoutLeaf = LayoutPanel | LayoutTerminal;
+export type LayoutNode = LayoutSplit | LayoutStack | LayoutLeaf;
+
+/** The layout file of contract 7. The app keeps a field that it does not know. */
+export interface LayoutFile {
+    layout: 1;
+    name: string;
+    title?: string;
+    theme?: string;
+    requires?: string[];
+    root: LayoutNode;
+    [field: string]: unknown;
+}
+
+export interface ModsChangedItem {
+    kind: "mod" | "layout" | "theme" | "user_css";
+    /** The mod id, the layout or theme name, or "user.css". */
+    id: string;
+    change: "added" | "changed" | "removed";
+    /** true: a command of the app made this change. */
+    byApp: boolean;
+    capabilitiesChanged?: boolean;
+    sourceChanged?: boolean;
+    /** false also for change "removed". */
+    valid: boolean;
+    error?: string;
+}
+
+/** Payload of the event `mods-changed`. */
+export interface ModsChangedPayload {
+    items: ModsChangedItem[];
+}
