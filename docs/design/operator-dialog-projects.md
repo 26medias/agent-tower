@@ -1,6 +1,6 @@
 # Design note: operator questions, CLI and model, Floor Manager, Efficiency Officer, project tabs
 
-Author: Ines (Product Designer). Dates: 2026-11-24 (first version), 2026-11-24 (after the operator decisions of the gate T-37). Task T-32. Parent: T-25 (the issue list of the operator, word for word). The operator keeps "specs only": no build starts until the operator says so.
+Author: Ines (Product Designer). Dates: 2026-11-24 (first version), 2026-11-24 (after the operator decisions of the gate T-37). Task T-32. Parent: T-25 (the issue list of the operator, word for word). Status: accepted. The build starts (order of the operator, 2026-12-01; the build order is `docs/plan-v1.md` section 8.1).
 
 The data is Viktor's: `docs/spec-projects-delivery.md` ("the W spec", written "T-31" below, the task that made it). It is on `main` now. This note cites it by section (for example "T-31 C.3"), not by line, because its lines move at each spec edit. This note uses his names and states. Where this note and T-31 disagree on a name or a state, T-31 wins. Where they disagree on a text, a size or a behaviour on the screen, this note wins.
 
@@ -522,7 +522,7 @@ All names, states and texts of this note are the ones of the W spec on `main` (a
 
 ## 7. Texts
 
-Elise (tech-writer) owns the final wording. The texts above are working texts: the button and toasts of 1.1 to 1.5, the dialog of 1.2 to 1.4, the text format and tooltip of section 2, the button, the picker, the line and the proposal box of section 3, the chip `staff`, the project tab menu and its toasts, the dialog "New project" and its errors. New for Elise (T-82): the label, the help lines, the box and the line of "Online tools of your account" (2.1), the mark `online` and its tooltip, the chip `own` and its tooltip, and the line "Worktree: …" of the task detail (5.1a). The texts that go to an agent (the answer, the close, "Let's talk about …") and the lines of the CLI picker are fixed in T-31; a change of wording there is a change of T-31.
+`senior-engineer` writes the final wording in the build task that shows each text (`docs/plan-v1.md` section 8.1), in the style of `docs/guide/v1-texts.md`; Maya reviews it with the task. The texts above are working texts: the button and toasts of 1.1 to 1.5, the dialog of 1.2 to 1.4, the text format and tooltip of section 2, the button, the picker, the line and the proposal box of section 3, the chip `staff`, the project tab menu and its toasts, the dialog "New project" and its errors. New in T-82: the label, the help lines, the box and the line of "Online tools of your account" (2.1), the mark `online` and its tooltip, the chip `own` and its tooltip, and the line "Worktree: …" of the task detail (5.1a). The texts that go to an agent (the answer, the close, "Let's talk about …") and the lines of the CLI picker are fixed in T-31; a change of wording there is a change of T-31.
 
 ## 8. NOT TRACED
 

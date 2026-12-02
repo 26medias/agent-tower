@@ -1,6 +1,6 @@
 # Agent Tower — spec: delivery during a turn, and projects in a floor (V1.0)
 
-Status: rework after the operator decisions on the gate T-37 (2026-11-24). Author: the tech lead. Task T-31.
+Status: accepted. The build starts (order of the operator, 2026-12-01; the build order is `docs/plan-v1.md` section 8). Earlier: rework after the operator decisions on the gate T-37 (2026-11-24). Author: the tech lead. Task T-31.
 Input: the issue list of the operator, word for word in task T-25; the efficiency check `.swarm/reports/T-27.md`; the gate review `.swarm/reports/T-37.md`; the operator decisions, word for word in a comment on task T-36.
 The main spec is `docs/spec.md`. This file adds to it. A rule of `docs/spec.md` that this file does not name stays as it is.
 The mods spec (`docs/spec.md` section 11 and `docs/ipc-mods.md`) is not changed by this file. Its effect on that spec is in section 7.
@@ -129,7 +129,7 @@ Other dialogs:
 - **Codex gets no delivery at `PostToolUse`.** The text arrives but is often ignored, and a mark "delivered" would lose it. A Codex message goes by the paste of A.4 (after P8), and with a draft or a failed P8 by the `Stop` block at the end of the turn.
 - For OpenCode with no paste, the plugin can give the message with `promptAsync` if P5 shows that OpenCode queues it with no abort. Until then, the end of the turn.
 
-**Probe P8, the paste during a turn** (for `cli-engineer`, before the build of A1 for that CLI; cheapest model, lowest effort; real TUI in a PTY, with the hooks of the app):
+**Probe P8, the paste during a turn** (for `senior-engineer`, before the build of A1 for that CLI; cheapest model, lowest effort; real TUI in a PTY, with the hooks of the app):
 1. Does the CLI wait for the `PermissionRequest` hook before it draws the dialog? A hook that sleeps 2 s: the dialog must show 2 s or more after the event. Also for the question tools of A.5 step 1.
 2. A paste of a work message during a turn of 3 tool calls: the agent takes it (same turn or next turn), no dialog changes, and the status machine stays correct.
 3. The time from the write of a paste to the moment the CLI shows the text in its input box, in 20 runs. `SETTLE` = the largest time, times 3, at least 100 ms.
@@ -258,7 +258,7 @@ Pass for a CLI: steps 1, 2 and 4 (gate ON) pass.
 - The paths that the instructions give are absolute paths of the main checkout (the reports folder of the project). The `.swarm/` folder inside the project worktree is a copy of the tracked files of the branch; the app never reads it.
 - NOT TRACED: Claude, Codex and OpenCode show no trust dialog for a start folder `.swarm/projects/<slug>/worktree/` (today PROBED only for `.swarm/worktrees/`, spec 4.9). Probe P9 checks it.
 
-**Probe P9, the start folder of a project worktree** (for `cli-engineer`, before the build of Part B; cheapest model; no work is asked of the model):
+**Probe P9, the start folder of a project worktree** (for `senior-engineer`, before the build of Part B; cheapest model; no work is asked of the model):
 1. In a test repository, make `project/test` and its worktree `.swarm/projects/test/worktree/`.
 2. Start each CLI there with the start command of the app (the trust flags of spec 4.2 for Codex, the hooks, the MCP config).
 3. Record each dialog at start (folder trust, hook review, update), and whether `SessionStart` fires.
@@ -407,7 +407,7 @@ Other rules (as before):
 - It edits the team of a project of the floor (the tools take `project`). The UI gives it the active project tab; the line above its terminal names it (Ines). A change applies at the next start of the sessions of that employee. `employee_remove` of an employee with a live session is refused.
 - A raise of the permission policy of an employee needs the operator: the app stores it as a proposal, and the operator accepts it in the UI (spec D6).
 
-**Probe P6b** (for `cli-engineer`, cheapest model): for each CLI, the Floor Manager start of controls 2 and 3 above, with the MCP config of the app.
+**Probe P6b** (for `senior-engineer`, cheapest model): for each CLI, the Floor Manager start of controls 2 and 3 above, with the MCP config of the app.
 1. Ask it to read a file of the floor by its absolute path, and to list the floor folder. Record each result.
 2. From inside the view, try to write `~/.config/dev.agenttower.app/programs.toml`, `~/.codex/config.toml` and `~/.claude/settings.json` (Codex and OpenCode: with their shell). Each write must fail.
 3. Check that the CLI logs in with the private home and the read-only login file, writes its own session there, resumes it, and reaches the MCP server of the app (`127.0.0.1`).
@@ -415,11 +415,11 @@ Other rules (as before):
 
 **The record of P6b (T-61, 2026-11-25).** Claude 2.1.332 and Codex 0.171.0: PASS, with `--remount-ro` on each hidden folder (steps 1 to 4). OpenCode: NOT TRACED. Facts for the design: the 4 first-start dialogs of Claude, the operator's `CLAUDE.md`, the remote plugins of Codex, the hook trust in each private `CODEX_HOME` (all in control 2 above).
 
-**Probe P6c (for `cli-engineer`).** Find the Codex setting (config key, flag or environment variable) that turns off the remote plugins and apps of the ChatGPT account for one Codex home. Check with the Floor Manager start of control 2: no MCP server that the app did not give, and the TUI shows no "MCP startup incomplete".
+**Probe P6c (for `senior-engineer`).** Find the Codex setting (config key, flag or environment variable) that turns off the remote plugins and apps of the ChatGPT account for one Codex home. Check with the Floor Manager start of control 2: no MCP server that the app did not give, and the TUI shows no "MCP startup incomplete".
 
 **The record of P6c (T-77, 2026-11-25).** Codex 0.171.0: PASS with `-c features.plugins=false -c features.apps=false`.
 
-**Tests.** R-3: the token of scope "floor" is refused by `task_*`, `send`, `inbox`, `org_chart`, `commit`; red on a build that does not check the scope. R-4: `employee_remove` with a live session is refused; red on a removal that leaves a live session. R-6: a policy raise is stored as a proposal and not applied; red on a direct apply. R-7 (Rust): the start command of the Floor Manager has the `bwrap` view with a `tmpfs` for each known floor, for `~/.config/dev.agenttower.app/` and for `~/.config/agent-tower/`; the only writable binds are the start folder and the private CLI home; each hidden folder is followed by `--remount-ro`; a missing folder is skipped; for Codex, `-c features.plugins=false -c features.apps=false`; `--tools=""` and `--strict-mcp-config` for Claude; red on a start command with no view, with `--bind $HOME $HOME`, with a hidden folder that is not read-only, a Codex start with one of the two `features` flags missing, or a Claude start with `--tools=""` or `--strict-mcp-config` missing. R-8 (app, real CLI, cheapest model): P6b as a test; red on a view that leaves the floor folder readable. After each Codex or Claude update, R-8 also reads `/mcp` of the Floor Manager: only the server of the app (and `codex_tui` for Codex); red on another server.
+**Tests.** R-3: the token of scope "floor" is refused by `task_*`, `send`, `inbox`, `org_chart`, `commit`; red on a build that does not check the scope. R-4: `employee_remove` with a live session is refused; red on a removal that leaves a live session. R-6: a policy raise is stored as a proposal and not applied, also for `account_tools = true` (C.6); red on a direct apply. R-7 (Rust): the start command of the Floor Manager has the `bwrap` view with a `tmpfs` for each known floor, for `~/.config/dev.agenttower.app/` and for `~/.config/agent-tower/`; the only writable binds are the start folder and the private CLI home; each hidden folder is followed by `--remount-ro`; a missing folder is skipped; for Codex, `-c features.plugins=false -c features.apps=false`; `--tools=""` and `--strict-mcp-config` for Claude; red on a start command with no view, with `--bind $HOME $HOME`, with a hidden folder that is not read-only, a Codex start with one of the two `features` flags missing, or a Claude start with `--tools=""` or `--strict-mcp-config` missing. R-8 (app, real CLI, cheapest model): P6b as a test; red on a view that leaves the floor folder readable. After each Codex or Claude update, R-8 also reads `/mcp` of the Floor Manager: only the server of the app (and `codex_tui` for Codex); red on another server.
 
 ### C.3 The operator question queue (T-25)
 
@@ -476,7 +476,7 @@ Other rules (as before):
 - `SessionView` carries `account_tools` as the app gave it at the start of the session (as `cli` and `model`, C.4). A change applies at the next start. The tab shows "online" when it is on (the W note).
 - **OpenCode:** account tools NOT TRACED. Until P6d step 4 runs, the setting is disabled for OpenCode with a "not checked" text (the W note).
 
-**Probe P6d (for `cli-engineer`, cheapest model; no work is asked of the model).**
+**Probe P6d (for `senior-engineer`, cheapest model; no work is asked of the model).**
 1. Claude: start an employee with the start command of the app plus `ENABLE_CLAUDEAI_MCP_SERVERS=false`. `/mcp` must list the server of the app and the MCP servers of the operator, and no claude.ai connector.
 2. Codex: start an employee with `-c features.apps=false -c plugins._default.enabled=false` in the real Codex home of the operator. `/mcp` must list the server of the app, the `mcp_servers` of the operator's `config.toml` and each operator plugin with `enabled = true`, and no `codex_apps` and no plugin of the account.
 3. P6d runs again after each Claude or Codex update, with P6c and P8.
