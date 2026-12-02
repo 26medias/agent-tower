@@ -15,8 +15,10 @@ import type {
     MessageDeliveredPayload,
     ModelCatalog,
     ModelKind,
+    OperatorQuestion,
     OperatorRequestPayload,
     OutputMessage,
+    QuestionsChangedPayload,
     PermissionsSaved,
     ProgramName,
     ProgramTestResult,
@@ -292,6 +294,27 @@ export const teamResume = (path: string) => call<ResumeProgress>("team_resume", 
 /** Remove a request of an employee. An unknown `id` is not an error. `floor-changed` follows. */
 export const operatorRequestClear = (path: string, id: number) => call<null>("operator_request_clear", { path, id });
 
+// ---- W1 (docs/ipc-w1.md) ----
+
+/** The questions in the state `open` or `discussing`, oldest first. */
+export const questionsList = (path: string) => call<OperatorQuestion[]>("questions_list", { path });
+
+/** Answer a question. `choice` is one of its choices; with no choice, `text` has 1 to 2,000 characters. */
+export const questionAnswer = (path: string, id: number, choice: string | null, text: string | null) =>
+    call<OperatorQuestion>("question_answer", { path, id, choice, text });
+
+/** Close a question with no answer. */
+export const questionClose = (path: string, id: number) => call<OperatorQuestion>("question_close", { path, id });
+
+/** "Talk about it": the agent gets a talk message by the delivery of Part A; the state becomes `discussing`. */
+export const questionTalk = (path: string, id: number) => call<OperatorQuestion>("question_talk", { path, id });
+
+/** The CLI of the Floor Manager of this floor, or null when the operator did not pick one. */
+export const floorManagerCliGet = (path: string) => call<CliKind | null>("floor_manager_cli_get", { path });
+
+/** Store the CLI of the Floor Manager. It applies at its next start. */
+export const floorManagerCliSet = (path: string, cli: CliKind) => call<CliKind>("floor_manager_cli_set", { path, cli });
+
 /** The version of the app build, for example "0.1.51 (4debe1a)". */
 export const appVersion = () => call<string>("app_version", {});
 
@@ -331,4 +354,9 @@ export async function onMessageDelivered(handler: (payload: MessageDeliveredPayl
 /** An employee asked the operator for something (the MCP tool `ask_operator`). `floor-changed` came before it. */
 export async function onOperatorRequest(handler: (payload: OperatorRequestPayload) => void): Promise<Unlisten> {
     return (await backend()).listen<OperatorRequestPayload>("operator-request", handler);
+}
+
+/** The question queue of a floor changed (docs/ipc-w1.md section 2). Read `questions_list` again. */
+export async function onQuestionsChanged(handler: (payload: QuestionsChangedPayload) => void): Promise<Unlisten> {
+    return (await backend()).listen<QuestionsChangedPayload>("questions-changed", handler);
 }

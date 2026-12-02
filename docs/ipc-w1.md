@@ -1,0 +1,95 @@
+# W1 contract: the question queue, the CLI and the model, the Floor Manager, the loop notice
+
+This file is the IPC contract of V1-W1 (`docs/plan-v1.md` section 8.1, task W1.1). It adds to `docs/ipc-m1.md`, `docs/ipc-m3.md` and `docs/ipc-final.md`. The conventions of those files stay: Tauri commands (`invoke`), snake_case command names, JSON with camelCase field and argument names, and a failed command returns a string that a person can read. The error text starts with a fixed code and a colon (as `NO_FLOOR:`).
+
+Sources: the W spec (`docs/spec-projects-delivery.md`, A.4, A.5, A.8, C.2 to C.6) and the W note (`docs/design/operator-dialog-projects.md`, sections 1 to 4).
+
+Status: the contract of W1.1. The UI side (`ui/src/lib/types.ts`, `ipc.ts`, the mock) has all of it. The shell has the new fields of the views, with fixed empty values until the core task that makes each one (column "Built in"). A new command lands in `src-tauri` with its core task, and that task adds it to `src-tauri/tests/ipc.rs`.
+
+## 1. New fields
+
+```ts
+interface SessionView {                  // docs/ipc-m1.md, with six new fields
+    // ... the fields of M1 ...
+    cli?: CliKind | null;                // the CLI that the app started (W spec C.4). null: not stored (a row before W1.5)
+    model?: string | null;               // the model that the app gave to the CLI. null: the default of the CLI
+    effort?: string | null;              // the effort that the app gave. null: the default
+    reportedModel?: string | null;       // the model that the CLI reported in a hook event (Claude SessionStart, Codex each event). null: none yet
+    accountTools?: boolean | null;       // the value of the setting at the start of this session (C.6). null: not known
+    messageInInputBox?: boolean;         // a paste that the prompt gate stopped is in the input box, not sent (A.5 step 5)
+}
+
+interface Employee {                     // docs/ipc-m1.md, with two new fields
+    // ... the fields of M1 and T-90 (codeMode) ...
+    accountTools?: boolean;              // the online tools of the account (C.6). Missing in the file: false
+    staff?: boolean;                     // a staff employee, for example the Efficiency Officer (C.5). Missing: false
+}
+```
+
+The new fields are optional in TypeScript so that older test data stays valid. The app always sends them. A missing value reads as `null` (session fields) or `false`.
+
+`org_chart` (the MCP tool of the agents, not an IPC command) gets the same session fields for each row: `cli`, `model`, `effort`, `reportedModel`, `accountTools` (W spec C.4).
+
+| Field | Built in |
+|---|---|
+| `SessionView.cli`, `model`, `effort`, `reportedModel`; the `org_chart` fields | W1.5 |
+| `SessionView.accountTools`, `Employee.accountTools` | W1.4 |
+| `SessionView.messageInInputBox` | W1.9 |
+| `Employee.staff` | W1.14 |
+
+## 2. The question queue (W spec C.3, W note 1)
+
+```ts
+type QuestionState = "open" | "discussing" | "answered" | "closed" | "withdrawn";
+
+interface OperatorQuestion {
+    id: number;                  // unique in the floor database
+    path: string;                // the floor
+    slug: string;                // the employee that asks
+    name: string;                // its name and role, for the dialog
+    role: string;
+    subject: string;             // 1 to 80 characters, one line
+    context: string;             // 0 to 2,000 characters
+    choices: string[];           // 0 to 6, each 1 to 80 characters
+    allowText: boolean;          // true when there is no choice
+    taskId: number | null;
+    askedAt: number;             // Unix milliseconds
+    state: QuestionState;
+    answer: string | null;       // the text that went to the agent, for "answered"
+    answeredAt: number | null;
+}
+```
+
+| Command | Arguments | Result | Notes |
+|---|---|---|---|
+| `questions_list` | `path` | `OperatorQuestion[]` | The questions in the state `open` or `discussing`, oldest first |
+| `question_answer` | `path`, `id`, `choice` (string or null), `text` (string or null) | `OperatorQuestion` | The state becomes `answered`. The agent gets the operator message `Answer to your question "<subject>": <choice>. <text>` (a missing part is left out). `choice` must be one of `choices`; with no choice, `text` must have 1 to 2,000 characters. Errors: `NOT_FOUND:`, `NOT_OPEN:` (the state is not `open` or `discussing`), `BAD_ARGS:` |
+| `question_close` | `path`, `id` | `OperatorQuestion` | The state becomes `closed`. The agent gets `The operator closed your question "<subject>" with no answer.` Errors: `NOT_FOUND:`, `NOT_OPEN:` |
+| `question_talk` | `path`, `id` | `OperatorQuestion` | "Talk about it". The app sends `Let's talk about "<subject>". Explain it to me.` as operator input by the delivery of Part A, and the state becomes `discussing`. Errors: `NOT_FOUND:`, `NOT_OPEN:` |
+
+| Event | Payload | When |
+|---|---|---|
+| `questions-changed` | `{ path: string }` | A question of the floor was added, changed, answered, closed or withdrawn. The UI reads `questions_list` again |
+
+A CLI permission prompt (a session in `question`) is an item of the same queue in the UI (G6). It is not in `questions_list`: the UI makes it from `SessionView.status`, and it only opens the terminal.
+
+`FloorView.requests`, the event `operator-request` and the command `operator_request_clear` (`docs/ipc-final.md`) stay until W1.6, which replaces them with the queue. W1.6 removes them.
+
+Built in: W1.6 (the store, the commands in `src-tauri`), W1.7 (the dialog), W1.12 (`question_talk`).
+
+## 3. The CLI of the Floor Manager (W spec C.2, W note 3)
+
+| Command | Arguments | Result | Notes |
+|---|---|---|---|
+| `floor_manager_cli_get` | `path` | `CliKind` or null | The CLI that the operator picked for this floor (`programs.toml`, one key for each floor path). null: not picked yet; the UI shows the picker |
+| `floor_manager_cli_set` | `path`, `cli` | `CliKind` | Stores the choice. It applies at the next start of the Floor Manager. Errors: `NO_FLOOR:`, `BAD_ARGS:` (not `claude`, `codex` or `opencode`) |
+
+Built in: W1.15.
+
+## 4. The notice `loop_suspected` (W spec A.8)
+
+A new kind of the event `notice` (`docs/ipc-final.md`), with the same payload as `exchange_stopped`: `{ path, kind: "loop_suspected", text, slug }`. `slug` is the employee that sent the message over the limit. One notice for each pair and hour. The UI shows a toast that stays, with "Open" for the tab of `slug`, and one row in "Team activity".
+
+Today (T-28) the app sends the kind `exchange_stopped` for this signal. W1.11 sends `loop_suspected` in its place, and the UI treats the two kinds the same.
+
+Built in: W1.11.
