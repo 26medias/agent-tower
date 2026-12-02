@@ -5,6 +5,7 @@ pub mod app;
 pub mod env;
 pub mod gitwork;
 pub mod hookrx;
+pub mod layouts;
 pub mod login_env;
 pub mod logo;
 pub mod model;

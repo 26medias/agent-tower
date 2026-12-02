@@ -1,0 +1,53 @@
+<!doctype html>
+<!--
+    The test frame of the proofs L-6 and L-7 (docs/spec.md 11.9). The dev server serves it at
+    /__test/frame.html (ui/vite.config.js, the plugin "tower-test-frame"); the built app does not
+    have it. It reports to its parent with postMessage, in the pattern of the probes P2 and P4
+    (.swarm/reports/T-8.md):
+    - at each load: {source: "tower-test-frame", kind: "load", token}. A new token is a new load.
+      The parent counts these messages (L-6: 0 new loads after the moves).
+    - at each pointer event: {source, kind: "pointer", type, token, counts}. L-7: with the cover
+      layer, a drag that ends over the frame gives the pointer-up to the page, not to the frame.
+    - an answer to {source: "tower-test-host", kind: "ping"}: {source, kind: "pong", token,
+      ticks, counts, input}. "ticks" goes up each 50 ms while the frame lives.
+-->
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>Test frame</title>
+        <style>
+            body { margin: 0; padding: 8px; font: 12px monospace; background: #20242c; color: #d8dee9; }
+            input { width: 90%; }
+        </style>
+    </head>
+    <body>
+        <div>TEST FRAME <span id="token"></span></div>
+        <div>ticks <span id="ticks">0</span> · pointer <span id="pointer">0/0/0</span></div>
+        <input id="input" placeholder="text stays after a move" />
+        <script>
+            const SOURCE = "tower-test-frame";
+            const token = Math.random().toString(36).slice(2, 10);
+            const counts = { pointerdown: 0, pointermove: 0, pointerup: 0 };
+            let ticks = 0;
+            document.getElementById("token").textContent = token;
+            const send = (message) => parent.postMessage({ source: SOURCE, token, ...message }, "*");
+            setInterval(() => {
+                ticks += 1;
+                document.getElementById("ticks").textContent = String(ticks);
+            }, 50);
+            for (const type of Object.keys(counts)) {
+                addEventListener(type, () => {
+                    counts[type] += 1;
+                    document.getElementById("pointer").textContent =
+                        `${counts.pointerdown}/${counts.pointermove}/${counts.pointerup}`;
+                    if (type !== "pointermove") send({ kind: "pointer", type, counts: { ...counts } });
+                });
+            }
+            addEventListener("message", (event) => {
+                if (event.data?.source !== "tower-test-host" || event.data.kind !== "ping") return;
+                send({ kind: "pong", ticks, counts: { ...counts }, input: document.getElementById("input").value });
+            });
+            send({ kind: "load" });
+        </script>
+    </body>
+</html>

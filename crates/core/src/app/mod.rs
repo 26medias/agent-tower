@@ -54,6 +54,8 @@ mod settings;
 mod setup;
 mod tasks;
 mod tools;
+mod ui_layouts;
+pub use ui_layouts::UiState;
 
 use crate::adapter::{
     ClaudeAdapter, CliAdapter, CodexAdapter, McpAccess, OPENCODE_PLUGIN_SOURCE, OpencodeAdapter,
@@ -239,6 +241,9 @@ pub enum TowerError {
     Closing,
     #[error(transparent)]
     Store(StoreError),
+    /// An error of a layout command, with the code of `docs/ipc-mods.md` 9.2.
+    #[error(transparent)]
+    Layout(#[from] crate::layouts::LayoutError),
     #[error("{0}")]
     Other(String),
 }
@@ -437,6 +442,9 @@ pub trait Observer: Send + Sync {
     /// or the first message of a start). One call for each message, oldest first. The default
     /// does nothing.
     fn message_delivered(&self, _path: &Path, _event: &MessageDelivered) {}
+    /// Items of the user folder changed (`docs/ipc-mods.md` 9.3). In M1: the layout that
+    /// `layout_save_as` added or `layout_delete` removed. The default does nothing.
+    fn mods_changed(&self, _items: &[crate::layouts::ModsChangedItem]) {}
 }
 
 /// Receives the output of the attached session, in order (see `live.rs`).
@@ -524,6 +532,10 @@ pub struct TowerConfig {
     /// The shortest time between two sweeps of the check tasks of the Efficiency Officer (W spec
     /// C.5). The floor watcher runs them. `TowerConfig::new` gives 60 seconds.
     pub efficiency_sweep: Duration,
+    /// The user folder `<USER>` of `docs/ipc-mods.md` (layouts, themes, mods). `None`:
+    /// `$HOME/.config/agent-tower/` of the parent environment, always (spec 11.1). Tests give a
+    /// temp folder.
+    pub user_dir: Option<PathBuf>,
 }
 
 impl TowerConfig {
@@ -549,6 +561,7 @@ impl TowerConfig {
             loop_notice_window: Duration::from_millis(LOOP_WINDOW_MS as u64),
             floor_watch: Some(FLOOR_WATCH_PAUSE),
             efficiency_sweep: Duration::from_secs(60),
+            user_dir: None,
         }
     }
 }
@@ -722,6 +735,8 @@ pub struct TowerCore {
     efficiency_every: Duration,
     /// The time of the last sweep of the floor watcher.
     last_sweep: Mutex<Option<std::time::Instant>>,
+    /// The layout files: `<USER>/layouts/` and the changed copies in `<config>/layouts/`.
+    layouts: crate::layouts::LayoutStore,
 }
 
 fn normalize(path: &Path) -> PathBuf {
@@ -785,6 +800,14 @@ impl Tower {
             .filter(|home| !home.is_empty())
             .map(PathBuf::from);
         let floor_watch = config.floor_watch;
+        let layouts = crate::layouts::LayoutStore {
+            // With no HOME, a folder in the app config, never a relative path.
+            user_dir: config.user_dir.unwrap_or_else(|| match &home {
+                Some(home) => home.join(".config").join("agent-tower"),
+                None => config.config_dir.join("user"),
+            }),
+            state_dir: config.config_dir.clone(),
+        };
         let (mcp_listener, mcp_addr) =
             mcp::bind().map_err(|e| io_message("cannot bind the MCP endpoint", e))?;
         let mcp_port = mcp_addr.port();
@@ -822,6 +845,7 @@ impl Tower {
             bus: bus::Bus::default(),
             efficiency_every: config.efficiency_sweep,
             last_sweep: Mutex::new(None),
+            layouts,
         });
         mcp::serve(mcp_listener, Arc::downgrade(&core), config.mcp_limits)
             .map_err(|e| io_message("cannot start the MCP endpoint", e))?;

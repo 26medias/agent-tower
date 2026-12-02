@@ -146,6 +146,12 @@ impl Notifier {
             observer.message_delivered(path, event);
         }
     }
+
+    pub fn mods_changed(&self, items: &[crate::layouts::ModsChangedItem]) {
+        if let Some(observer) = self.get() {
+            observer.mods_changed(items);
+        }
+    }
 }
 
 struct OutBuf {

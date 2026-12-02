@@ -1,0 +1,25 @@
+{
+    "layout": 1,
+    "name": "default",
+    "title": "Default",
+    "theme": "night",
+    "root": {
+        "type": "row",
+        "children": [
+            { "type": "column", "size": { "px": 320 }, "min": 240, "children": [
+                { "type": "panel", "panel": "builtin/office-header", "size": { "px": 104 } },
+                { "type": "panel", "panel": "builtin/agents", "size": { "weight": 3 } },
+                { "type": "panel", "panel": "builtin/team-activity", "size": { "weight": 2 } },
+                { "type": "stack", "size": { "weight": 3 }, "active": 0, "children": [
+                    { "type": "panel", "panel": "builtin/building" },
+                    { "type": "panel", "panel": "builtin/floors" } ] } ] },
+            { "type": "column", "size": { "weight": 1 }, "min": 480, "children": [
+                { "type": "stack", "size": { "weight": 42 }, "active": 0, "children": [
+                    { "type": "panel", "panel": "builtin/office-room" },
+                    { "type": "panel", "panel": "builtin/hierarchy" } ] },
+                { "core": "terminal", "size": { "weight": 58 } } ] },
+            { "type": "stack", "size": { "px": 260 }, "collapsed": false, "active": 0, "children": [
+                { "type": "panel", "panel": "builtin/task-board" } ] }
+        ]
+    }
+}

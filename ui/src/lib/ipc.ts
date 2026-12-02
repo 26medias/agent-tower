@@ -36,6 +36,10 @@ import type {
     TaskStatus,
     TaskView,
     TasksChangedPayload,
+    UiState,
+    LayoutEntry,
+    LayoutFile,
+    ModsChangedPayload,
 } from "./types";
 
 export type Unlisten = () => void;
@@ -368,4 +372,36 @@ export async function onOperatorRequest(handler: (payload: OperatorRequestPayloa
 /** The question queue of a floor changed (docs/ipc-w1.md section 2). Read `questions_list` again. */
 export async function onQuestionsChanged(handler: (payload: QuestionsChangedPayload) => void): Promise<Unlisten> {
     return (await backend()).listen<QuestionsChangedPayload>("questions-changed", handler);
+}
+
+// ---- Mods, layouts and themes (docs/ipc-mods.md section 9; M1) ----
+
+/** The active layout and theme names, safe mode and the network state of the mods. */
+export const uiStateGet = () => call<UiState>("ui_state_get", {});
+
+/** Store the active layout or theme. `NOT_FOUND:` or `NOT_VALID:`, and nothing is stored. */
+export const uiStateSet = (change: { layout?: string; theme?: string }) => call<UiState>("ui_state_set", change);
+
+/** The built-in layouts first (`default`, `focus`), then the files of the user folder by name. */
+export const layoutsList = () => call<LayoutEntry[]>("layouts_list", {});
+
+/** The tree that applies (the changed copy, else the source). With `source`, always the source. */
+export const layoutGet = (name: string, source = false) => call<LayoutFile>("layout_get", { name, source });
+
+/** Write the changed copy of a layout. `layout.name` must be `name`. */
+export const layoutSave = (name: string, layout: LayoutFile) => call<LayoutEntry>("layout_save", { name, layout });
+
+/** Delete the changed copy. With no copy it does nothing. */
+export const layoutReset = (name: string) => call<LayoutEntry>("layout_reset", { name });
+
+/** Write a new layout file from the tree on the screen; it becomes the active layout. */
+export const layoutSaveAs = (newName: string, layout: LayoutFile) =>
+    call<UiState>("layout_save_as", { newName, layout });
+
+/** Delete a layout file and its changed copy. The active layout becomes `default` if it was this one. */
+export const layoutDelete = (name: string) => call<UiState>("layout_delete", { name });
+
+/** Items of the user folder changed (M1: layouts). Read the lists again after it. */
+export async function onModsChanged(handler: (payload: ModsChangedPayload) => void): Promise<Unlisten> {
+    return (await backend()).listen<ModsChangedPayload>("mods-changed", handler);
 }

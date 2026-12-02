@@ -805,6 +805,21 @@ The watcher (PROBED, `.swarm/reports/T-7.md`):
 | `Reload` (6.2) | a rescan | `user_folder_rescan` |
 | "Installed <date>" | not in the design: the app does not show an install time, because the record has none (design note 6.2) | none |
 
+### 9.5 What M1.1 built (T-114)
+
+VERIFIED by the test `the_layout_commands_work_through_the_ipc_with_the_contract_names` (`src-tauri/tests/ipc.rs`) and by `ui/src/lib/mock-layouts.test.ts`.
+
+- The commands `ui_state_get`, `ui_state_set`, `layouts_list`, `layout_get`, `layout_save`, `layout_reset`, `layout_save_as`, `layout_delete`, and the event `mods-changed` with the kind `layout`. The shell code is `src-tauri/src/mods.rs`. The logic is `crates/core/src/layouts.rs` and `crates/core/src/app/ui_layouts.rs`. The mock is `ui/src/lib/mock-layouts.ts`.
+- The active names are in the table `[ui]` (`layout`, `theme`) of the app config file `<STATE>/programs.toml` (the settings file that exists). An agent cannot change them.
+- The built-in layouts are the files `ui/src/lib/layouts/default.json` and `focus.json`. The Rust side includes them (`include_str!`), and the mock imports them, so both start from the same trees.
+- `<USER>` is `$HOME/.config/agent-tower/`. With no `HOME`, the app uses `<STATE>/user/`, never a relative path (DECISION default, T-114).
+- `ui_state_get`: a stored layout that is gone or not valid gives `default` (7.4). A stored theme that is not a built-in theme gives `night`.
+- In M1, `safe` is always `false` (safe mode is M2), `modNetwork` is always `"open"` (the check N5 is M3), and `ui_state_set` knows only the built-in themes `night` and `pixel` (the theme files are M2).
+- `mods-changed` in M1.1 comes only from `layout_save_as` (`added`) and `layout_delete` (`removed`), with `byApp: true`. The watcher of `<USER>/layouts/` is M1.2.
+- The check of a tree in M1.1: `layout: 1`, `name` equal to the file name, the types of `title`, `theme` and `requires`, the node types, the children of a stack are leaves, exactly one terminal, the depth (8), the leaves (64), the size of a file (256 KB). M1.2 adds the repairs of 7.2 (rules 2, 3 and 5), the `min` rules, `warnings` and the files of `<USER>/errors/`.
+- Not in M1.1: `user_folder_rescan` and `item_open` (M1 rows of 9.2). They come with the watcher (M1.2) and the Mods window (M1.6b).
+- The test frame of the proofs L-6 and L-7: the dev server serves `ui/e2e/test-frame.html` at `/__test/frame.html` (the Vite plugin `tower-test-frame` in `ui/vite.config.js`, `apply: "serve"`). The built app does not have it. The frame posts `{source: "tower-test-frame", kind: "load", token}` at each load, `kind: "pointer"` at each `pointerdown` and `pointerup`, and answers `{source: "tower-test-host", kind: "ping"}` with `kind: "pong"`, `ticks`, `counts` and `input`.
+
 ---
 
 ## 10. `AGENTS.md` (outline)
