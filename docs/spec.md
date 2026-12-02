@@ -192,7 +192,7 @@ Special cases:
       Rule: in `question`, an operator key starts a watch. If a hook event comes (`PostToolUse` or `PreToolUse` after an approval), that event sets the status.
       If no hook event comes and the PTY has no output for 2 s, the status becomes `idle`.
       If no hook event comes and the PTY output continues 2 s after an Enter or a digit key, the status becomes `working`: the operator approved, and the tool runs
-      (PROBED: an approved long command fires no hook until it ends). A wrong `working` is safe, because the app pastes only in `idle` and `done`.
+      (PROBED: an approved long command fires no hook until it ends). A wrong `working` is safe, because the app pastes only in `idle` and `done`, and in `working` only for Codex behind the prompt gate (4.5).
       This works because the permission prompt draws output each 0.6 s, a working turn each 0.1 s, and the idle prompt draws nothing.
 - **Startup dialogs have unsafe defaults (PROBED at step 0).** Enter on the Claude trust dialog selects "No, exit". Enter on the Codex update dialog selects "Update now".
   This is one more reason for the rule that the app never types into `starting`.
@@ -272,10 +272,17 @@ Sending is a tool call. Delivery into a session has three paths. The app selects
 
 | Status of the receiver | Path |
 |---|---|
-| `working` | **Stop hook.** When the turn ends, the Stop hook of the session asks the app for waiting messages. If there are some, it returns `{"decision":"block","reason":<messages>}`. The CLI continues the turn with the messages (mechanism PROBED for both CLIs). **Built for Claude and for Codex on 2026-11-21.** Item N14 is closed: Codex acts on the text (PROBED, 3 of 3). |
-| `idle`, `done` | **PTY paste.** The app writes `ESC[200~` + text + `ESC[201~` + `\r` to the PTY in one write (bracketed paste; PROBED for both CLIs, also with multi-line text). |
+| `working` | **Codex: PTY paste at once** (W1.9; W spec A.4, DECISION A4: Codex passed probe P8), behind the prompt gate below. **Claude and OpenCode: Stop hook.** When the turn ends, the Stop hook of the session asks the app for waiting messages. If there are some, it returns `{"decision":"block","reason":<messages>}`. The CLI continues the turn with the messages (mechanism PROBED for both CLIs). **Built for Claude and for Codex on 2026-11-21.** Item N14 is closed: Codex acts on the text (PROBED, 3 of 3). |
+| `idle`, `done` | **PTY paste.** The app writes `ESC[200~` + text + `ESC[201~`, then `\r` alone (bracketed paste; PROBED for both CLIs, also with multi-line text). The bytes go in parts of at most 4 KB (W1.9, below). |
 | `question`, `starting` | **No delivery.** The messages stay in the queue. |
 | `stopped` | The messages stay in the queue. `employee_start` from a manager resumes the session with them. |
+
+**The paste in `working` and the prompt gate (W1.9, W spec A.4 and A.5).**
+- A paste goes out in `idle` and `done` (the rules below), and in `working` only for a CLI that passed probe P8 (Codex), after the first `UserPromptSubmit` of the session. Never in `question`, `starting` or `stopped`, never with a draft, never while the gate mark is set. Claude in `working` gets no paste: its messages go by the Stop hook (W1.11 adds the hook path at `PostToolUse`). The `idle` of a Claude queued-mark quiet watch permits no paste (T-76, G-9).
+- `tower-hook` asks for an answer on `PermissionRequest` and on `PreToolUse` of a question tool (`AskUserQuestion`, `ExitPlanMode`). It waits while the connection lives, 20 s at the most, and never prints a decision. The command text of the hook does not change.
+- The router of the hook events sets the gate mark of the session at once, outside the session mutex. The paste writes in parts of at most 4 KB and reads the mark before each part and while a part waits. When the mark is set, or a part is not written in 2 s, the paste closes the bracketed paste if needed, writes no `\r`, sets the draft flag, and stops. The message is not delivered. The tab shows "A message is in the input box; it was not sent."
+- Then the gate event takes the session mutex, sets `question`, and clears the mark. The app closes the connection of the hook (no decision) when `SETTLE` (128 ms, probe P8 step 3) passed since the last write of a paste. The `PreToolUse` of a question tool also gives `question`.
+- A part that was in the writer when the paste stopped is written when the CLI reads again. It has no `\r`: the `\r` is always a part of its own, the last one.
 
 The agent can also pull at any time with `inbox()` or `wait()`.
 

@@ -364,6 +364,22 @@ struct Fake {
 
 const SESSION: &str = "sess-1";
 
+/// The app closes the connection of a gate event (`PermissionRequest`, W spec A.5) when no paste
+/// can reach the dialog, and then the hook program ends. These tests have no app: this closes
+/// each connection at once.
+fn closing_replies(hooks: Receiver<HookMessage>) -> Receiver<HookMessage> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for mut message in hooks {
+            message.reply = None;
+            if sender.send(message).is_err() {
+                break;
+            }
+        }
+    });
+    receiver
+}
+
 impl Fake {
     fn start(script: &str, extra_args: &[&str]) -> Fake {
         Fake::start_with_hook(script, extra_args, &bin("tower-hook"))
@@ -372,6 +388,7 @@ impl Fake {
     fn start_with_hook(script: &str, extra_args: &[&str], hook: &Path) -> Fake {
         let dir = TempDir::new().unwrap();
         let (receiver, hooks) = HookReceiver::bind(dir.path().join("hook.sock")).unwrap();
+        let hooks = closing_replies(hooks);
         let mut spec = plain_spec(bin("fake-cli").to_str().unwrap(), &[], dir.path());
         spec.env = env_with(&[
             ("TOWER_SESSION", SESSION),

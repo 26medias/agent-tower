@@ -594,13 +594,11 @@ fn run_hooks(live: &Live, from_router: Receiver<Routed>, mut learn_cli_session_i
         // `working` and the status never shows `idle` (spec 4.3). With no reply, or with no
         // block, the `reply` is dropped here, and the connection of the hook program closes with
         // no answer.
+        let parsed = HookEvent::from_json(&event);
         let blocked = match &reply {
-            Some(reply) if HookEvent::from_json(&event).kind == HookKind::Stop => {
-                live.run_on_stop(&event, reply)
-            }
+            Some(reply) if parsed.kind == HookKind::Stop => live.run_on_stop(&event, reply),
             _ => false,
         };
-        drop(reply);
         if blocked {
             live.session.stop_blocked_by_app();
         }
@@ -609,7 +607,8 @@ fn run_hooks(live: &Live, from_router: Receiver<Routed>, mut learn_cli_session_i
         live.note_reported_model(&event);
         // In this thread, and not through a channel to a thread of the session: a later event
         // of this session must find the machine with this event applied.
-        live.session.on_hook(&event);
+        // A gate event (W spec A.5): `question` under the lock, then the answer after `SETTLE`.
+        live.session.on_hook_answered(&event, reply);
         // The view has the flags now (a draft cleared by a hook). The status thread sends the
         // status of the view.
         live.refresh();

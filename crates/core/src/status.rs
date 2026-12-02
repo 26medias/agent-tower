@@ -128,6 +128,12 @@ impl HookKind {
     }
 }
 
+/// The tools that show a question to the operator. Their `PreToolUse` comes before the question
+/// shows, so it holds the prompt gate and gives `question` (W spec A.5 step 1). Claude:
+/// `AskUserQuestion` and `ExitPlanMode`. The question tool of OpenCode comes as a
+/// `PermissionRequest` from the plugin of the app.
+pub const QUESTION_TOOLS: &[&str] = &["AskUserQuestion", "ExitPlanMode"];
+
 /// The fields of a hook payload that the rules need.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookEvent {
@@ -139,6 +145,8 @@ pub struct HookEvent {
     pub source: Option<String>,
     /// The payload has a `prompt` field (`UserPromptSubmit`).
     pub has_prompt: bool,
+    /// `tool_name` of a tool event.
+    pub tool_name: Option<String>,
 }
 
 impl HookEvent {
@@ -150,7 +158,31 @@ impl HookEvent {
             session_id: None,
             source: None,
             has_prompt: false,
+            tool_name: None,
         }
+    }
+
+    /// A `PreToolUse` of a tool.
+    pub fn pre_tool_use(tool_name: &str) -> HookEvent {
+        HookEvent {
+            tool_name: Some(tool_name.to_owned()),
+            ..HookEvent::new(HookKind::PreToolUse)
+        }
+    }
+
+    /// A `PreToolUse` of a tool of [`QUESTION_TOOLS`].
+    pub fn is_question_tool(&self) -> bool {
+        self.kind == HookKind::PreToolUse
+            && self
+                .tool_name
+                .as_deref()
+                .is_some_and(|name| QUESTION_TOOLS.contains(&name))
+    }
+
+    /// The event comes before a dialog of the CLI, so it holds the prompt gate (W spec A.5):
+    /// `PermissionRequest`, or `PreToolUse` of a question tool.
+    pub fn holds_gate(&self) -> bool {
+        self.kind == HookKind::PermissionRequest || self.is_question_tool()
     }
 
     /// A `Notification` with a type.
@@ -175,6 +207,7 @@ impl HookEvent {
             session_id: text("session_id"),
             source: text("source"),
             has_prompt: value.get("prompt").is_some_and(|prompt| !prompt.is_null()),
+            tool_name: text("tool_name"),
         }
     }
 }
@@ -296,6 +329,11 @@ impl Machine {
 
     pub fn last_event(&self) -> Option<MappedEvent> {
         self.last_event
+    }
+
+    /// A `UserPromptSubmit` came.
+    pub fn prompt_seen(&self) -> bool {
+        self.prompt_seen
     }
 
     /// The Claude queued-turn mark.
@@ -503,7 +541,13 @@ impl Machine {
             }
             HookKind::PreToolUse => {
                 self.tool_since_stop = true;
-                (MappedEvent::PreToolUse, Status::Working)
+                // A question tool shows its question now (W spec A.5 step 2).
+                let status = if event.is_question_tool() {
+                    Status::Question
+                } else {
+                    Status::Working
+                };
+                (MappedEvent::PreToolUse, status)
             }
             HookKind::PostToolUse => (MappedEvent::PostToolUse, Status::Working),
             HookKind::PermissionRequest => {

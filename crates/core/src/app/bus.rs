@@ -82,7 +82,7 @@ use super::{
 use crate::hookrx::HookReply;
 use crate::model::Employee;
 use crate::model::PermissionPolicy;
-use crate::session::PasteRefused;
+use crate::session::{PasteRefused, pastes_in_working};
 use crate::status::Status;
 use crate::store::{
     KIND_TASK_ASSIGN, KIND_TASK_STATUS, MessageRecord, StoreError, TaskRecord, TaskStatus,
@@ -1821,6 +1821,10 @@ impl TowerCore {
                 }
                 PasteRefused::NotAllowedByMachine => format!("{name} is not ready for a message"),
                 PasteRefused::Stopped => format!("the session of {name} has stopped"),
+                PasteRefused::Gate => format!("{name} is about to show a prompt"),
+                PasteRefused::Interrupted => {
+                    "A message is in the input box; it was not sent.".to_owned()
+                }
                 PasteRefused::Write(_) => {
                     format!("the app could not write to the terminal of {name}")
                 }
@@ -2037,8 +2041,15 @@ impl TowerCore {
                     core.settle_first_message(live, false);
                     core.forget_mark_after_exit(live);
                 }
-                // The first turn started, so the first message was delivered.
-                Status::Working => core.settle_first_message(live, true),
+                // The first turn started, so the first message was delivered. A CLI that
+                // passed probe P8 (Codex) gets the other waiting messages now, in the turn
+                // (W spec A.4): also after the answer to a prompt (`question` to `working`).
+                Status::Working => {
+                    core.settle_first_message(live, true);
+                    if pastes_in_working(live.session.cli()) {
+                        core.deliver_pending(&path, &slug);
+                    }
+                }
                 Status::Idle | Status::Done if live.worked() => {
                     core.deliver_pending(&path, &slug);
                 }

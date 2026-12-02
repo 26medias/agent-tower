@@ -158,6 +158,12 @@ This is the wire between the hook program and the app. It is not a Tauri command
   The program then waits for one answer line on the same connection. It waits 2 s at the most
   for the whole run (other events: 1 s, and no answer). The app can close the connection with
   no answer: that means "nothing to say".
+- The prompt gate (W1.9, W spec A.5): for `PermissionRequest`, and for `PreToolUse` with
+  `tool_name` `AskUserQuestion` or `ExitPlanMode`, the line also has `"reply": true`. The
+  program waits while the connection lives, 20 s at the most, and prints NOTHING in each case
+  (it never prints a decision). The app closes the connection after it set `question` and after
+  `SETTLE` (128 ms) passed since the last write of a paste. The router of the app sets the gate
+  mark of the session when such an event comes, with or without `"reply"`.
 - The answer line is `{"decision":"block","reason":"<text>"}`. The program prints exactly
   `{"decision":"block","reason":"<text>"}` and a newline on stdout, and the CLI continues the
   turn with the reason. The program prints nothing in each other case: a closed connection, a

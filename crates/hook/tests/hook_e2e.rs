@@ -4,8 +4,9 @@ use serde_json::Value;
 use std::io::Write;
 use std::os::unix::net::UnixListener;
 use std::process::{Command, Output, Stdio};
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
-use tower_core::hookrx::HookReceiver;
+use tower_core::hookrx::{HookMessage, HookReceiver};
 
 const WAIT: Duration = Duration::from_secs(5);
 /// A hook that runs longer than this is killed, and the test fails.
@@ -58,6 +59,22 @@ fn run_hook(
     (output, elapsed)
 }
 
+/// The app closes the connection of a gate event when no paste can reach the dialog (W spec
+/// A.5). This does the same for each message at once, so a gate event of the fixtures ends its
+/// hook program at once.
+fn closing_replies(events: Receiver<HookMessage>) -> Receiver<HookMessage> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        for mut message in events {
+            message.reply = None;
+            if sender.send(message).is_err() {
+                break;
+            }
+        }
+    });
+    receiver
+}
+
 fn assert_silent_success(output: &Output) {
     assert_eq!(output.status.code(), Some(0), "exit code");
     assert!(
@@ -77,6 +94,7 @@ fn assert_silent_success(output: &Output) {
 fn hook_delivers_real_payloads() {
     let dir = tempfile::tempdir().unwrap();
     let (receiver, events) = HookReceiver::bind(dir.path().join("t.sock")).unwrap();
+    let events = closing_replies(events);
     let payloads: Vec<&str> = FIXTURES.lines().collect();
     assert_eq!(payloads.len(), 5);
     for (index, payload) in payloads.iter().enumerate() {
@@ -198,6 +216,7 @@ fn hook_does_not_hang_when_stdin_never_closes() {
 fn twenty_hooks_at_the_same_time_all_arrive() {
     let dir = tempfile::tempdir().unwrap();
     let (receiver, events) = HookReceiver::bind(dir.path().join("t.sock")).unwrap();
+    let events = closing_replies(events);
     let path = receiver.path().to_path_buf();
     let payloads: Vec<String> = FIXTURES.lines().map(str::to_owned).collect();
     let handles: Vec<_> = (0..20)
@@ -411,6 +430,72 @@ fn a_bad_answer_to_a_stop_event_prints_nothing() {
         });
         let (output, _) = run_hook(Some("s"), Some(receiver.path()), STOP_PAYLOAD.as_bytes());
         app.join().unwrap();
+        assert_silent_success(&output);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// G-4 (W spec A.5 step 6): the hook program on a gate event never prints a decision, waits while
+// the connection lives (20 s at most, see the unit test of `Kind::limit`), and prints nothing at
+// once when the connection closes.
+// ---------------------------------------------------------------------------------------------
+
+const PERMISSION_PAYLOAD: &str = r#"{"hook_event_name":"PermissionRequest","tool_name":"Bash"}"#;
+
+/// The app holds the connection for `hold`, then writes `answer` (if any) and closes it. Returns
+/// the output and the run time of the hook program, and the time from the close to its end.
+fn gate_run(payload: &str, hold: Duration, answer: Option<&'static str>) -> (Output, Duration) {
+    let dir = tempfile::tempdir().unwrap();
+    let (receiver, events) = HookReceiver::bind(dir.path().join("t.sock")).unwrap();
+    let app = std::thread::spawn(move || {
+        let message = events.recv_timeout(WAIT).expect("the gate event arrives");
+        let reply = message.reply.expect("a gate event asks for an answer");
+        std::thread::sleep(hold);
+        match answer {
+            Some(text) => reply.send(text).expect("the program still reads"),
+            None => drop(reply),
+        }
+    });
+    let result = run_hook(Some("s"), Some(receiver.path()), payload.as_bytes());
+    app.join().unwrap();
+    result
+}
+
+#[test]
+fn a_gate_event_waits_while_the_connection_lives_and_ends_when_it_closes() {
+    // 3 s: longer than the limit of a `Stop` (2 s) and of a plain event (1 s).
+    let (output, elapsed) = gate_run(PERMISSION_PAYLOAD, Duration::from_secs(3), None);
+    assert_silent_success(&output);
+    assert!(
+        elapsed >= Duration::from_millis(2900) && elapsed < Duration::from_millis(3500),
+        "took {elapsed:?}: it must wait for the close, and end at once after it"
+    );
+    // The question tools hold the gate too.
+    let (output, elapsed) = gate_run(
+        r#"{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion"}"#,
+        Duration::from_millis(1500),
+        None,
+    );
+    assert_silent_success(&output);
+    assert!(elapsed >= Duration::from_millis(1400), "took {elapsed:?}");
+}
+
+#[test]
+fn a_gate_event_with_a_closed_connection_prints_nothing_at_once() {
+    let (output, elapsed) = gate_run(PERMISSION_PAYLOAD, Duration::ZERO, None);
+    assert_silent_success(&output);
+    assert!(elapsed < Duration::from_millis(500), "took {elapsed:?}");
+}
+
+#[test]
+fn a_gate_event_never_prints_a_decision() {
+    for answer in [
+        r#"{"decision":"allow"}"#,
+        r#"{"decision":"deny","reason":"no"}"#,
+        r#"{"decision":"block","reason":"a message"}"#,
+        r#"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}"#,
+    ] {
+        let (output, _) = gate_run(PERMISSION_PAYLOAD, Duration::ZERO, Some(answer));
         assert_silent_success(&output);
     }
 }

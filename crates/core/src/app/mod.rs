@@ -1838,6 +1838,9 @@ impl TowerCore {
             }
         };
         let session = handle.session().clone();
+        // A gate event sets the mark of the session in the thread of the router, before the
+        // hook thread of the app gets it (W spec A.5 step 5).
+        self.router.set_gate(&id, session.gate_mark());
         if setup_cli.is_some() {
             logo_run::remember_setup_prompt(&floor);
         }
@@ -2321,6 +2324,10 @@ fn refusal_text(refused: &PasteRefused) -> String {
                 .to_owned()
         }
         PasteRefused::Stopped => "session stopped".to_owned(),
+        PasteRefused::Gate => "a prompt of the CLI is about to show".to_owned(),
+        PasteRefused::Interrupted => {
+            "the paste stopped: a prompt of the CLI came; the text is in the input box".to_owned()
+        }
         PasteRefused::Write(kind) => format!("the write failed ({kind})"),
     }
 }
