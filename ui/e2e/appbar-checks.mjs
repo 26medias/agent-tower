@@ -34,7 +34,8 @@ export async function appbarChecks({ page, check, url, shots }) {
     check("app bar: one row of 30 px over the full width of the window, at the top", place.x === 0 && place.y === 0 && place.w === 1280 && place.h === 30, JSON.stringify(place));
     check("app bar: it is outside the layout, and the layout starts under it", !place.inLayout && place.appTop === 30, JSON.stringify(place));
     const order = await bar.evaluate((el) => [...el.children].map((c) => c.dataset.testid ?? c.className.split(" ").find((n) => !n.startsWith("svelte-")) ?? c.tagName));
-    check("app bar: logo, mock badge, floor menu, place of the project tabs, path, attention slot, Settings", JSON.stringify(order) === JSON.stringify(["logo", "mock", "floor-menu", "project-tabs", "path", "slot", "ghost"]), JSON.stringify(order));
+    // Changed on purpose (T-119): the menu `Layout ▾` is between the attention slot and Settings (design note 3).
+    check("app bar: logo, mock badge, floor menu, place of the project tabs, path, attention slot, Layout, Settings", JSON.stringify(order) === JSON.stringify(["logo", "mock", "floor-menu", "project-tabs", "path", "slot", "layout-menu", "ghost"]), JSON.stringify(order));
     check("app bar: the floor menu shows the name of the open floor and the path follows it",
         (await menuButton.locator(".name").innerText()) === "Demo Tower" && (await bar.locator(".path").innerText()) === TOWER);
     check("app bar: the place of the project tabs is there and empty (rule R2)", (await page.locator('[data-testid="project-tabs"]').evaluate((e) => e.childElementCount)) === 0);

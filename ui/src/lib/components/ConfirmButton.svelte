@@ -9,6 +9,7 @@
         disabled = false,
         onconfirm,
         class: klass = "",
+        ...rest
     }: {
         label: string;
         confirmLabel?: string;
@@ -17,6 +18,8 @@
         disabled?: boolean;
         onconfirm: () => void;
         class?: string;
+        /** Other attributes for the button, for example `role` or `data-testid`. */
+        [attr: string]: unknown;
     } = $props();
 
     let armed = $state(false);
@@ -37,7 +40,7 @@
     onDestroy(() => clearTimeout(timer));
 </script>
 
-<button type="button" class="{klass} {armed ? 'danger armed' : ''}" {title} {disabled} onclick={click}>
+<button {...rest} type="button" class="{klass} {armed ? 'danger armed' : ''}" {title} {disabled} data-armed={armed} onclick={click}>
     {armed ? confirmLabel : label}
 </button>
 

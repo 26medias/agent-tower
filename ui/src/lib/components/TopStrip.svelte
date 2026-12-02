@@ -2,7 +2,7 @@
     // The app bar (design note `docs/design/v1-layout-mods-theme.md` 3, from V1-M1). It is ONE row of a fixed
     // height (`--strip-h`) over the full width of the window, above the layout. No layout can hide it (spec
     // 11.4 rule 9). From the left: the logo, the floor menu, the place of the project tabs (empty until Part B,
-    // rule R2 of `docs/plan-v1.md` 1a), the path, the attention block, and "Settings". The attention block
+    // rule R2 of `docs/plan-v1.md` 1a), the path, the attention block, `Layout ▾` and "Settings". The attention block
     // keeps the states of the old top strip, and the whole bar takes its colour:
     //   - nothing needs attention: the path of the open floor,
     //   - one or more items of the question queue (W note 1.1): the stored questions of the agents
@@ -20,6 +20,7 @@
     import { layoutHost } from "$lib/layout-host.svelte";
     import ConfirmButton from "./ConfirmButton.svelte";
     import FloorMenu from "./FloorMenu.svelte";
+    import LayoutMenu from "./LayoutMenu.svelte";
 
     /** The title of the active layout for the edit bar: its `title`, else its name with a capital letter. */
     const layoutTitle = $derived(layoutHost.file.title ?? layoutHost.name.charAt(0).toUpperCase() + layoutHost.name.slice(1));
@@ -136,6 +137,7 @@
         </button>
         <button type="button" class="primary" data-testid="edit-done" title="Keep the changes (Ctrl+Shift+L)" onclick={() => editMode.done()}>Done</button>
     {:else}
+    <LayoutMenu />
     <button type="button" class="ghost settings" title="Settings" aria-label="Settings" onclick={() => (store.settingsOpen = true)}>
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path
@@ -233,7 +235,6 @@
         flex: none;
         align-items: center;
         gap: 4px;
-        margin-left: auto;
         padding: 1px 6px;
         color: inherit;
     }

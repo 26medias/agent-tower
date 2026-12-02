@@ -4,6 +4,8 @@
 // (rule 1, V15). The first paint uses the built-in `default`, so the window does not flash
 // while `ui_state_get` and `layout_get` answer.
 // The menu `Layout ▾` (M1.6) and the edit mode (M1.5) use `switchTo` and `apply`.
+// It also holds the list of the layouts (`layouts_list`) for the menu: the active row, `changed`, `changed on disk`.
+// The list is read at the start, when the menu opens, after each operation of the menu, and at each `mods-changed`.
 import { mayFocusTerminal } from "./focus";
 import * as ipc from "./ipc";
 import { modalOpen } from "./modal";
@@ -24,7 +26,8 @@ import {
     setActive,
     setCollapsed,
 } from "./layout-tree";
-import type { LayoutFile, LayoutNode, LayoutPanel, LayoutSplit } from "./types";
+import { NO_LETTER, freeName, nameFromTitle } from "./layout-names";
+import type { LayoutEntry, LayoutFile, LayoutNode, LayoutPanel, LayoutSplit } from "./types";
 
 /** The time between the last change and the save of the changed copy. A drag gives one save. */
 const SAVE_MS = 400;
@@ -56,7 +59,10 @@ class LayoutHost {
     file = $state.raw<LayoutFile>(defaultLayout as LayoutFile);
     /** The last error of a load or a save, for a toast. */
     error = $state<string | null>(null);
+    /** The rows of `layouts_list`: the built-in layouts first, then the files of the user folder. */
+    layouts = $state.raw<LayoutEntry[]>([]);
     private saveTimer: ReturnType<typeof setTimeout> | null = null;
+    private listening = false;
 
     get root(): LayoutNode {
         return this.file.root;
@@ -66,6 +72,42 @@ class LayoutHost {
     async init(): Promise<void> {
         try {
             const state = await ipc.uiStateGet();
+            await this.load(state.layout);
+        } catch (e) {
+            this.error = ipc.errorText(e);
+        }
+        await this.refreshList();
+        if (!this.listening) {
+            this.listening = true;
+            void ipc.onModsChanged(() => void this.onFilesChanged());
+        }
+    }
+
+    /** The row of the active layout. */
+    get entry(): LayoutEntry | undefined {
+        return this.layouts.find((l) => l.name === this.name);
+    }
+
+    /** The title of a layout for the screen: its `title`, else its name with a capital letter. */
+    titleOf(entry: LayoutEntry): string {
+        return entry.title && entry.title !== entry.name ? entry.title : entry.name.charAt(0).toUpperCase() + entry.name.slice(1);
+    }
+
+    async refreshList(): Promise<void> {
+        try {
+            this.layouts = await ipc.layoutsList();
+        } catch (e) {
+            this.error = ipc.errorText(e);
+        }
+    }
+
+    /** A layout file was added, changed or removed. When the active layout is gone, the UI state names the new one. */
+    private async onFilesChanged(): Promise<void> {
+        await this.refreshList();
+        if (this.layouts.some((l) => l.name === this.name)) return;
+        try {
+            const state = await ipc.uiStateGet();
+            this.dropPending();
             await this.load(state.layout);
         } catch (e) {
             this.error = ipc.errorText(e);
@@ -99,12 +141,67 @@ class LayoutHost {
         });
     }
 
-    /** Make `name` the active layout. The sessions stay: the terminal leaf is in each layout. */
-    async switchTo(name: string): Promise<boolean> {
-        const had = this.focusBefore();
+    /**
+     * Make `name` the active layout. The sessions stay: the terminal leaf is in each layout. `had`: the terminal had
+     * the focus before the gesture (the menu notes it when it opens, because its own button takes the focus).
+     */
+    async switchTo(name: string, had = this.focusBefore()): Promise<boolean> {
         try {
             await ipc.uiStateSet({ layout: name });
             await this.load(name);
+            if (had) this.giveFocusBack();
+            return true;
+        } catch (e) {
+            this.error = ipc.errorText(e);
+            return false;
+        }
+    }
+
+    /**
+     * "Save as a new layout...": a new file from the tree on the screen, with the title. It becomes the active layout,
+     * and the layout that was active loses its changed copy (`layout_save_as`). Returns null, or the error text.
+     */
+    async saveAs(title: string, had = this.focusBefore()): Promise<string | null> {
+        const base = nameFromTitle(title);
+        if (base === "") return NO_LETTER;
+        const name = freeName(base, this.layouts.map((l) => l.name));
+        // A save that waits would write the copy again after the command deletes it.
+        this.dropPending();
+        try {
+            const state = await ipc.layoutSaveAs(name, { ...$state.snapshot(this.file), name, title: title.trim() } as LayoutFile);
+            await this.load(state.layout);
+            await this.refreshList();
+            if (had) this.giveFocusBack();
+            return null;
+        } catch (e) {
+            return ipc.errorText(e);
+        }
+    }
+
+    /** `Reset "<layout>"`: delete the changed copy of the active layout; its source applies again. */
+    async resetActive(had = this.focusBefore()): Promise<boolean> {
+        const name = this.name;
+        this.dropPending();
+        try {
+            await ipc.layoutReset(name);
+            await this.load(name);
+            await this.refreshList();
+            if (had) this.giveFocusBack();
+            return true;
+        } catch (e) {
+            this.error = ipc.errorText(e);
+            return false;
+        }
+    }
+
+    /** `Remove "<layout>"`: delete the file of the active user layout and its copy. The UI state names the next one. */
+    async removeActive(had = this.focusBefore()): Promise<boolean> {
+        const name = this.name;
+        this.dropPending();
+        try {
+            const state = await ipc.layoutDelete(name);
+            await this.load(state.layout);
+            await this.refreshList();
             if (had) this.giveFocusBack();
             return true;
         } catch (e) {
@@ -203,6 +300,12 @@ class LayoutHost {
     private scheduleSave(): void {
         if (this.saveTimer) clearTimeout(this.saveTimer);
         this.saveTimer = setTimeout(() => void this.save(), SAVE_MS);
+    }
+
+    /** Forget a change that waits (the copy is deleted next). */
+    private dropPending(): void {
+        if (this.saveTimer) clearTimeout(this.saveTimer);
+        this.saveTimer = null;
     }
 
     /** Save a change that waits now, for example before a switch. */

@@ -18,6 +18,7 @@
 //      E2E_ONLY=toast runs the page checks and the toast checks only. E2E_ONLY=sandbox runs the page checks and the Codex sandbox checks only.
 //      E2E_ONLY=appbar runs the page checks and the app bar checks only (E2E_APPBAR_SHOTS; default /tmp/agent-tower-review/appbar).
 //      E2E_ONLY=layout runs the page checks and the layout host checks only (E2E_LAYOUT_SHOTS; default /tmp/agent-tower-review/layout).
+//      E2E_ONLY=menu runs the page checks and the checks of the menu Layout only (E2E_MENU_SHOTS; default /tmp/agent-tower-review/menu).
 //      E2E_ONLY=edit runs the page checks and the edit mode checks only (E2E_EDIT_SHOTS; default /tmp/agent-tower-review/edit).
 //      E2E_ONLY=exchange runs the page checks and the exchange checks only. E2E_ONLY=attention runs the page checks and the attention checks only.
 //      E2E_ATTENTION_SHOTS (folder for the screenshots of e2e/attention-checks.mjs; default /tmp/agent-tower-review/attention).
@@ -26,6 +27,7 @@ import { chromium } from "playwright-core";
 import { appbarChecks } from "./appbar-checks.mjs";
 import { layoutChecks } from "./layout-checks.mjs";
 import { editChecks } from "./edit-checks.mjs";
+import { layoutMenuChecks } from "./layout-menu-checks.mjs";
 import { attentionChecks } from "./attention-checks.mjs";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -67,6 +69,8 @@ const layoutShots = process.env.E2E_LAYOUT_SHOTS ?? "/tmp/agent-tower-review/lay
 mkdirSync(layoutShots, { recursive: true });
 const editShots = process.env.E2E_EDIT_SHOTS ?? "/tmp/agent-tower-review/edit";
 mkdirSync(editShots, { recursive: true });
+const menuShots = process.env.E2E_MENU_SHOTS ?? "/tmp/agent-tower-review/menu";
+mkdirSync(menuShots, { recursive: true });
 
 // The screenshots of the exchange checks (e2e/exchange-checks.mjs).
 const exchangeShots = process.env.E2E_EXCHANGE_SHOTS ?? "/tmp/agent-tower-review/exchange";
@@ -1958,6 +1962,7 @@ try {
     // 30. The layout host of V1-M1 (T-124): the proofs L-5, L-6, L-8, L-9 and L-12.
     if (only === "" || only === "layout") await layoutChecks({ page, check, url, shots: layoutShots });
     if (only === "" || only === "edit") await editChecks({ page, check, url, shots: editShots });
+    if (only === "" || only === "menu") await layoutMenuChecks({ page, check, url, shots: menuShots });
 
     await page.screenshot({ path: shot });
     console.log("screenshot:", shot);

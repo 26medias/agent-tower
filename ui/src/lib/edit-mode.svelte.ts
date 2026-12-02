@@ -50,9 +50,10 @@ class EditMode {
         return this.history.canRedo;
     }
 
-    enter(): void {
+    /** `had`: the terminal had the focus before the gesture (the menu `Layout ▾` notes it when it opens). */
+    enter(had = layoutHost.focusBefore()): void {
         if (this.on) return;
-        this.focusAtStart = layoutHost.focusBefore();
+        this.focusAtStart = had;
         this.start = layoutHost.root;
         this.history.clear();
         this.steps += 1;
