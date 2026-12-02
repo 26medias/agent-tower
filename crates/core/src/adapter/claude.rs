@@ -186,13 +186,21 @@ fn settings_json(hook_command: &str, ctx: &StartContext) -> String {
 /// The variable that turns the claude.ai connectors off (W spec C.6, PROBED in P6d, T-85).
 pub const ACCOUNT_TOOLS_OFF_ENV: &str = "ENABLE_CLAUDEAI_MCP_SERVERS";
 
+/// The variable that makes `tower-hook` ask the app for an answer on `PostToolUse` (W spec A.4,
+/// DECISION A4: the hook path of a working Claude; D-7). Only Claude gets it: Codex acts on the
+/// text of `additionalContext` 1 of 4 times (P5), so a Codex message goes by the paste. It is a
+/// variable and not a part of the hook command, so the command text stays the same (G-10). The
+/// same name is in `crates/hook/src/main.rs`.
+pub const POST_TOOL_REPLY_ENV: &str = "TOWER_POST_TOOL_REPLY";
+
 /// The variables that the options of the employee add to the environment of the child, never as
 /// a shell string. "Code Mode" (task T-90): `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` when on; off
 /// gives no variable (`build_env` never copies it from the parent). The online tools of the
 /// account (W1.4): off gives `ENABLE_CLAUDEAI_MCP_SERVERS=false`, so only the claude.ai
-/// connectors go; the MCP servers of the operator and of the project stay.
+/// connectors go; the MCP servers of the operator and of the project stay. Each Claude session
+/// also gets `POST_TOOL_REPLY_ENV`.
 fn option_env(ctx: &StartContext) -> Vec<(OsString, OsString)> {
-    let mut env = Vec::new();
+    let mut env = vec![(OsString::from(POST_TOOL_REPLY_ENV), OsString::from("1"))];
     if ctx.employee.code_mode {
         env.push((OsString::from(CODE_MODE_ENV), OsString::from("1")));
     }

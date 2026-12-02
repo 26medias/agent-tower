@@ -22,9 +22,19 @@ fn run_hook(
     socket: Option<&std::path::Path>,
     stdin: &[u8],
 ) -> (Output, Duration) {
+    run_hook_with(session, socket, stdin, &[])
+}
+
+/// `run_hook` with more environment values.
+fn run_hook_with(
+    session: Option<&str>,
+    socket: Option<&std::path::Path>,
+    stdin: &[u8],
+    extra_env: &[(&str, &str)],
+) -> (Output, Duration) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_tower-hook"));
+    command.env_clear().envs(extra_env.iter().copied());
     command
-        .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -497,5 +507,101 @@ fn a_gate_event_never_prints_a_decision() {
     ] {
         let (output, _) = gate_run(PERMISSION_PAYLOAD, Duration::ZERO, Some(answer));
         assert_silent_success(&output);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// D-7 (the hook part, W spec A.4): with `TOWER_POST_TOOL_REPLY=1` (Claude only), a `PostToolUse`
+// asks for an answer and waits 300 ms at the most. Without it, it asks nothing.
+// ---------------------------------------------------------------------------------------------
+
+const POST_TOOL_PAYLOAD: &str = r#"{"hook_event_name":"PostToolUse","tool_name":"Bash"}"#;
+const CLAUDE_ENV: [(&str, &str); 1] = [("TOWER_POST_TOOL_REPLY", "1")];
+
+/// The app waits `delay`, then writes `answer` (or closes the connection).
+fn post_tool_run(delay: Duration, answer: Option<&'static str>) -> (Output, Duration) {
+    let dir = tempfile::tempdir().unwrap();
+    let (receiver, events) = HookReceiver::bind(dir.path().join("t.sock")).unwrap();
+    let app = std::thread::spawn(move || {
+        let message = events.recv_timeout(WAIT).expect("the event arrives");
+        let reply = message
+            .reply
+            .expect("a Claude PostToolUse asks for an answer");
+        std::thread::sleep(delay);
+        match answer {
+            Some(text) => {
+                let _ = reply.send(text);
+            }
+            None => drop(reply),
+        }
+    });
+    let result = run_hook_with(
+        Some("s"),
+        Some(receiver.path()),
+        POST_TOOL_PAYLOAD.as_bytes(),
+        &CLAUDE_ENV,
+    );
+    app.join().unwrap();
+    result
+}
+
+#[test]
+fn d7_a_claude_post_tool_use_prints_the_additional_context_of_the_app() {
+    let (output, elapsed) = post_tool_run(
+        Duration::from_millis(50),
+        Some(r#"{"additionalContext":"a message\nfrom Ada"}"#),
+    );
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "{\"hookSpecificOutput\":{\"additionalContext\":\"a message\\nfrom Ada\",\"hookEventName\":\"PostToolUse\"}}\n"
+    );
+    assert!(elapsed < Duration::from_millis(500), "took {elapsed:?}");
+}
+
+#[test]
+fn d7_an_answer_after_300_ms_is_ignored() {
+    let (output, elapsed) = post_tool_run(
+        Duration::from_millis(600),
+        Some(r#"{"additionalContext":"too late"}"#),
+    );
+    assert_silent_success(&output);
+    assert!(
+        elapsed >= Duration::from_millis(250) && elapsed < Duration::from_millis(550),
+        "took {elapsed:?}: the wait must end at 300 ms"
+    );
+}
+
+#[test]
+fn d7_a_close_or_a_bad_answer_prints_nothing() {
+    let (output, elapsed) = post_tool_run(Duration::ZERO, None);
+    assert_silent_success(&output);
+    assert!(elapsed < Duration::from_millis(250), "took {elapsed:?}");
+    for answer in [
+        r#"{"additionalContext":""}"#,
+        r#"{"additionalContext":5}"#,
+        r#"{"decision":"block","reason":"x"}"#,
+    ] {
+        let (output, _) = post_tool_run(Duration::ZERO, Some(answer));
+        assert_silent_success(&output);
+    }
+}
+
+/// Codex and OpenCode have no variable: their `PostToolUse` asks for no answer.
+#[test]
+fn d7_a_post_tool_use_with_no_variable_asks_for_no_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (receiver, events) = HookReceiver::bind(dir.path().join("t.sock")).unwrap();
+    for env in [&[][..], &[("TOWER_POST_TOOL_REPLY", "0")][..]] {
+        let (output, _) = run_hook_with(
+            Some("s"),
+            Some(receiver.path()),
+            POST_TOOL_PAYLOAD.as_bytes(),
+            env,
+        );
+        assert_silent_success(&output);
+        let message = events.recv_timeout(WAIT).unwrap();
+        assert!(message.reply.is_none(), "{env:?}");
     }
 }

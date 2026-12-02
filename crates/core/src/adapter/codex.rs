@@ -47,6 +47,12 @@ use serde_json::Value;
 use std::ffi::OsString;
 
 /// The events that Codex has. `SessionEnd` and `Interrupt` fired in the step 0 probes.
+///
+/// Each event has the same hook definition: the command text only, with no `timeout` key (W spec
+/// A.5, G-10). Codex stores the trust of a hook by its definition, so a change here gives each
+/// Codex employee "Hooks need review" again. `tower-hook` decides inside which event asks the
+/// app for an answer. The default time-out of Codex is more than 90 s (PROBED in P8, T-60), and
+/// the longest wait of `tower-hook` is 20 s (a gate event), so no `timeout` key is needed.
 const HOOK_EVENTS: [&str; 8] = [
     "SessionStart",
     "UserPromptSubmit",

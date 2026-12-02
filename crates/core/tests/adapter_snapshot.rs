@@ -99,10 +99,11 @@ fn expected_env(session: &str) -> EnvMap {
 }
 
 /// The environment of a Claude employee with the default options: the online tools of the account
-/// are off (W1.4, W spec C.6).
+/// are off (W1.4, W spec C.6), and `tower-hook` asks for an answer on `PostToolUse` (W1.10, D-7).
 fn expected_claude_env(session: &str) -> EnvMap {
     let mut env = expected_env(session);
     env.insert(os("ENABLE_CLAUDEAI_MCP_SERVERS"), os("false"));
+    env.insert(os("TOWER_POST_TOOL_REPLY"), os("1"));
     env
 }
 
@@ -1362,4 +1363,57 @@ fn a_first_message_that_starts_with_a_dash_stays_one_option_for_opencode() {
     ctx.first_message = Some("-x".into());
     let args = text(&OpencodeAdapter.start(&ctx).expect("plan"));
     assert_eq!(args, strings(&["--model", OPENCODE_MODEL, "--prompt=-x"]));
+}
+
+// ---- which hook events ask the app for an answer (W1.10) ----
+
+/// D-7 (the adapter part): only a Claude session asks for an answer on `PostToolUse`. Codex and
+/// OpenCode get no variable, so `tower-hook` asks nothing on their `PostToolUse`. The value is in
+/// the environment, for a start and for a resume, and with each policy.
+#[test]
+fn d7_only_claude_asks_for_an_answer_on_post_tool_use() {
+    let name = os("TOWER_POST_TOOL_REPLY");
+    for policy in [PermissionPolicy::ReadOnly, PermissionPolicy::EditInWorktree] {
+        let ctx = claude_ctx(policy);
+        let start = ClaudeAdapter.start_with_id(&ctx, UUID_A).expect("plan");
+        assert_eq!(start.spec.env.get(&name), Some(&os("1")), "{policy:?}");
+        let resume = ClaudeAdapter.resume(&ctx, UUID_A).expect("plan");
+        assert_eq!(resume.spec.env.get(&name), Some(&os("1")), "{policy:?}");
+        let codex = CodexAdapter.start(&codex_ctx(policy)).expect("plan");
+        assert_eq!(codex.spec.env.get(&name), None, "Codex, {policy:?}");
+        let opencode = OpencodeAdapter.start(&opencode_ctx(policy)).expect("plan");
+        assert_eq!(opencode.spec.env.get(&name), None, "OpenCode, {policy:?}");
+    }
+    // A value in the environment of the app does not reach Codex.
+    let mut ctx = codex_ctx(PermissionPolicy::EditInWorktree);
+    ctx.parent_env.insert(name.clone(), os("1"));
+    let codex = CodexAdapter.start(&ctx).expect("plan");
+    assert_eq!(codex.spec.env.get(&name), None);
+}
+
+/// G-10: the hook definitions of Codex are the command text only, the same text for each
+/// event, with the gate events too. No `timeout` and no argument. Codex stores the trust of a
+/// hook by its definition, so a change here gives each Codex employee a new hook review.
+#[test]
+fn g10_the_codex_hook_definitions_do_not_change_for_the_reply() {
+    let plan = CodexAdapter
+        .start(&codex_ctx(PermissionPolicy::EditInWorktree))
+        .expect("plan");
+    let hooks: Vec<String> = text(&plan)
+        .into_iter()
+        .filter(|arg| arg.starts_with("hooks."))
+        .collect();
+    let expected: Vec<String> = CODEX_EVENTS
+        .iter()
+        .map(|event| codex_hook_arg(event, HOOK))
+        .collect();
+    assert_eq!(hooks, expected);
+    assert!(hooks.iter().all(|hook| !hook.contains("timeout")));
+    // The same text in the Claude settings, for each event.
+    let ctx = claude_ctx(PermissionPolicy::EditInWorktree);
+    let args = text(&ClaudeAdapter.start_with_id(&ctx, UUID_A).expect("plan"));
+    let commands = claude_hook_commands(&args);
+    assert_eq!(commands, vec![HOOK.to_owned(); 8]);
+    let at = args.iter().position(|arg| arg == "--settings").unwrap();
+    assert!(!args[at + 1].contains("timeout"));
 }
