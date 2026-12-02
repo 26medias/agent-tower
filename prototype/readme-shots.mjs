@@ -1,5 +1,5 @@
-// README screenshots of the mock page (T-14): docs/images/{office,org-chart,task-board,terminals}.png
-// and the frames of docs/images/demo.gif.
+// Screenshots of the mock page (T-14): office, org-chart, task-board, terminals, and the frames of a demo GIF.
+// The README no longer uses them: since T-127 its pictures come from the real app (prototype/readme-demo/).
 // Usage: cd ui && pnpm exec vite dev --port 15733 --strictPort   (other shell), then:
 //        node prototype/readme-shots.mjs <outDir> [office|org-chart|task-board|terminals|demo ...]
 // Env: URL (default http://127.0.0.1:15733/), CHROME (default: the newest Chromium of the Playwright cache).
