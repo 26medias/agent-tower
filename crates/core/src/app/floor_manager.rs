@@ -7,8 +7,9 @@
 //! - Its token has the scope "floor" (`floor_tools.rs`, control 1).
 //! - It starts in its start folder `<config>/floor-manager/<floor id>/` (mode 0700), which holds
 //!   the private home of its CLI, inside the `bwrap` view of `adapter/view.rs` (control 2) when
-//!   `bwrap` works. With no working `bwrap` it starts with no view: Claude still has no tool
-//!   (control 3), and the picker of the UI tells the operator for Codex and OpenCode.
+//!   `bwrap` works. With no working `bwrap`, Claude starts with no view (it still has no tool,
+//!   control 3), and a start of Codex or OpenCode is refused: they have a shell (DECISION, Maya
+//!   for the operator, 2026-12-02, T-123).
 //! - Claude gets `--tools=` and `--strict-mcp-config`; Codex gets `features.plugins=false` and
 //!   `features.apps=false` and no Codex sandbox (the view is the control). See `adapter/`.
 
@@ -162,8 +163,14 @@ impl TowerCore {
     }
 
     /// The view of a Floor Manager start, or `None` when `bwrap` does not work on this machine
-    /// (the probe of the Codex sandbox, spec 4.7) or the home folder is not known.
-    pub(super) fn floor_manager_view(&self, cli: CliKind, start: &Path) -> Option<FileView> {
+    /// (the probe of the Codex sandbox, spec 4.7) or the home folder is not known. `programs`:
+    /// the program of the CLI, `node` and the hook program, bound back into the view.
+    pub(super) fn floor_manager_view(
+        &self,
+        cli: CliKind,
+        start: &Path,
+        programs: &[PathBuf],
+    ) -> Option<FileView> {
         if self.check_sandbox().is_err() {
             return None;
         }
@@ -194,23 +201,42 @@ impl TowerCore {
             .codex_home
             .clone()
             .unwrap_or_else(|| home.join(".codex"));
+        // SAFETY: `getuid` has no failure and reads no memory.
+        let uid = unsafe { libc::getuid() };
+        let run_dir = PathBuf::from(format!("/run/user/{uid}"));
         Some(make_view(
             ViewParts {
                 bwrap,
                 cli,
                 home: &home,
+                run_dir: &run_dir,
                 codex_home: &codex_home,
                 floors: &floors,
                 app_folders: &app_folders,
                 start: start.to_path_buf(),
+                programs,
                 keep: &[
                     self.socket.clone(),
                     crate::adapter::opencode_plugin_path(&self.socket),
                 ],
             },
-            Path::exists,
+            |path| fs::canonicalize(path).ok(),
         ))
     }
+}
+
+/// The refusal of a Codex or OpenCode Floor Manager with no working view (W spec C.2).
+pub(super) fn no_view_refusal(cli: CliKind) -> TowerError {
+    let name = match cli {
+        CliKind::Claude => "Claude",
+        CliKind::Codex => "Codex",
+        CliKind::Opencode => "OpenCode",
+    };
+    TowerError::Refused(format!(
+        "{name} cannot be the Floor Manager on this computer: the file system view needs a \
+         working bwrap, and without it {name} could read and change each file with its shell. \
+         Pick Claude."
+    ))
 }
 
 #[cfg(test)]

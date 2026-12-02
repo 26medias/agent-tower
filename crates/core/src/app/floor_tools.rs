@@ -6,10 +6,15 @@
 //!   `employee_remove` and the three look tools. The scope check is in `call_tool`.
 //! - The tools take a `project`. Before the projects of Part B, a floor has one project,
 //!   [`MAIN_PROJECT`] (`docs/plan-v1.md` section 1a: "the argument has one value").
-//! - A raise is a policy with fewer prompts, or `account_tools` from false to true. The Floor
-//!   Manager cannot apply a raise. The app keeps the old value in the employee file and stores a
-//!   [`Proposal`]. The operator accepts or refuses it in the employee form. A lower value
-//!   applies at once.
+//! - A raise is a policy with fewer prompts, or `account_tools` from false to true. A change of
+//!   the manager or of the role text of an employee that exists is also a proposal (T-123): the
+//!   role text is the instructions of the employee, and the manager decides who gives it work.
+//!   The Floor Manager cannot apply a proposal. The app keeps the old value in the employee file
+//!   and stores a [`Proposal`]. The operator accepts or refuses it in the employee form. A lower
+//!   value applies at once. A new employee gets its manager and its role text at once (it starts
+//!   with the policy `read_only`).
+//! - The Floor Manager cannot change or remove `ceo` and `pm` (T-123): the operator changes these
+//!   two in the employee form.
 //! - The proposals are in memory only. A restart of the app drops them, and the employee keeps
 //!   its old values (the safe side).
 
@@ -37,7 +42,15 @@ pub struct PolicyRaise {
     pub to: PermissionPolicy,
 }
 
-/// A raise that the Floor Manager proposed for one employee. It waits for the operator.
+/// A change of the manager of an employee: the manager in the employee file now, and the
+/// proposed one. `None`: no manager.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManagerChange {
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// The changes that the Floor Manager proposed for one employee. They wait for the operator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proposal {
     pub slug: String,
@@ -45,14 +58,33 @@ pub struct Proposal {
     pub permission: Option<PolicyRaise>,
     /// `account_tools` from false to true.
     pub account_tools: bool,
+    /// A new manager. `None`: no change.
+    pub manager: Option<ManagerChange>,
+    /// A new role text. `None`: no change.
+    pub role_text: Option<String>,
     /// The time of the last change, in Unix milliseconds.
     pub at: i64,
 }
 
 impl Proposal {
     fn is_empty(&self) -> bool {
-        self.permission.is_none() && !self.account_tools
+        self.permission.is_none()
+            && !self.account_tools
+            && self.manager.is_none()
+            && self.role_text.is_none()
     }
+}
+
+/// The employees that only the operator changes (in the employee form).
+const OPERATOR_ONLY: [&str; 2] = ["ceo", "pm"];
+
+fn check_not_operator_only(slug: &str) -> std::result::Result<(), String> {
+    if OPERATOR_ONLY.contains(&slug) {
+        return Err(format!(
+            "Refused: the Floor Manager cannot change or remove \"ceo\" and \"pm\". The operator changes these two in the employee form."
+        ));
+    }
+    Ok(())
 }
 
 /// The order of the policies, from the most prompts to the fewest. A higher rank is a raise.
@@ -133,6 +165,11 @@ fn proposal_json(proposal: &Proposal) -> Value {
             "to": policy_name(raise.to),
         })),
         "account_tools": proposal.account_tools,
+        "manager": proposal.manager.as_ref().map(|change| json!({
+            "from": change.from,
+            "to": change.to,
+        })),
+        "role_text": proposal.role_text,
     })
 }
 
@@ -284,6 +321,7 @@ impl TowerCore {
             .map(|slug| slug.trim().to_owned())
             .filter(|slug| !slug.is_empty())
             .ok_or("The argument \"slug\" is missing. It must be a text.")?;
+        check_not_operator_only(&slug)?;
         let name = optional(args, "name")?;
         let role = optional(args, "role")?;
         let manager = optional(args, "manager")?;
@@ -333,6 +371,9 @@ impl TowerCore {
         if let Some(role) = role {
             employee.role = role.ok_or("The role must not be empty.")?;
         }
+        // A change of the manager or of the role text of an employee that exists is a proposal.
+        let manager_given = manager.is_some();
+        let mut manager_change = None;
         if let Some(manager) = manager {
             if let Some(boss) = &manager {
                 if *boss == slug {
@@ -344,7 +385,14 @@ impl TowerCore {
                     ));
                 }
             }
-            employee.manager = manager;
+            if existing.is_none() {
+                employee.manager = manager;
+            } else if manager != employee.manager {
+                manager_change = Some(ManagerChange {
+                    from: employee.manager.clone(),
+                    to: manager,
+                });
+            }
         }
         if let Some(cli) = cli {
             employee.cli = cli;
@@ -355,8 +403,14 @@ impl TowerCore {
         if let Some(effort) = effort {
             employee.effort = effort;
         }
+        let role_text_given = role_text.is_some();
+        let mut role_text_change = None;
         if let Some(role_text) = role_text {
-            employee.role_text = role_text;
+            if existing.is_none() {
+                employee.role_text = role_text;
+            } else if role_text != employee.role_text {
+                role_text_change = Some(role_text);
+            }
         }
 
         // The raises (W spec C.2, C.6; test R-6). The file keeps the old value.
@@ -398,10 +452,18 @@ impl TowerCore {
                 slug: slug.clone(),
                 permission: None,
                 account_tools: false,
+                manager: None,
+                role_text: None,
                 at: 0,
             });
             if permission.is_some() {
                 proposal.permission = policy_raise;
+            }
+            if manager_given {
+                proposal.manager = manager_change;
+            }
+            if role_text_given {
+                proposal.role_text = role_text_change;
             }
             if let Some(raise) = tools_raise {
                 proposal.account_tools = raise;
@@ -442,6 +504,18 @@ impl TowerCore {
             if proposal.account_tools {
                 parts.push("account_tools true (now false)".to_owned());
             }
+            if let Some(change) = &proposal.manager {
+                let name =
+                    |slug: &Option<String>| slug.clone().unwrap_or_else(|| "none".to_owned());
+                parts.push(format!(
+                    "the manager {} (now {})",
+                    name(&change.to),
+                    name(&change.from)
+                ));
+            }
+            if proposal.role_text.is_some() {
+                parts.push("the new role text".to_owned());
+            }
             answer.push(format!(
                 "Not applied yet: {}. The operator accepts or refuses this proposal in the employee form.",
                 parts.join(" and ")
@@ -462,6 +536,7 @@ impl TowerCore {
             .map(|slug| slug.trim().to_owned())
             .filter(|slug| !slug.is_empty())
             .ok_or("The argument \"slug\" is missing. It must be a text.")?;
+        check_not_operator_only(&slug)?;
         let floor = self.floor_for_tool(who)?;
         let team = self.team_of(&floor)?;
         if !team.iter().any(|e| e.slug == slug) {
@@ -484,17 +559,30 @@ impl TowerCore {
             .get(slug)
             .cloned()
             .ok_or_else(|| no_proposal(slug))?;
-        let mut employee = self
-            .team_of(&floor)
-            .map_err(other)?
-            .into_iter()
+        let team = self.team_of(&floor).map_err(other)?;
+        let mut employee = team
+            .iter()
             .find(|e| e.slug == slug)
+            .cloned()
             .ok_or_else(|| no_proposal(slug))?;
         if let Some(raise) = proposal.permission {
             employee.permission = raise.to;
         }
         if proposal.account_tools {
             employee.account_tools = true;
+        }
+        if let Some(change) = &proposal.manager {
+            if let Some(boss) = &change.to {
+                if !team.iter().any(|e| e.slug == *boss) {
+                    return Err(TowerError::Refused(format!(
+                        "the proposed manager \"{boss}\" is not in the team any more. Refuse the proposal."
+                    )));
+                }
+            }
+            employee.manager = change.to.clone();
+        }
+        if let Some(text) = &proposal.role_text {
+            employee.role_text = text.clone();
         }
         self.employee_save(&floor.path, employee)?;
         locked(&floor.proposals).remove(slug);

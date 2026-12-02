@@ -58,8 +58,13 @@
               ? `Lets ${shownName} use the plugins and apps of your ChatGPT account. They act outside the floor, and Agent Tower does not check them. While it is off, a plugin of your own Codex config stays on only with the line \`enabled = true\`.`
               : "Not checked yet for OpenCode.",
     );
-    // A raise that the Floor Manager proposed for this employee waits for the operator (W note 3, test R-6).
+    // The changes that the Floor Manager proposed for this employee wait for the operator (W note 3, test R-6, T-123).
     const proposal = $derived(editing ? ((store.floorView?.proposals ?? []).find((p) => p.slug === slug) ?? null) : null);
+    /** The name of an employee for the proposal box, "no manager" for null. */
+    function personName(who: string | null): string {
+        if (who === null) return "no manager";
+        return (store.floorView?.employees ?? []).find((e) => e.slug === who)?.name ?? who;
+    }
 
     async function answerProposal(accept: boolean): Promise<void> {
         const raise = proposal;
@@ -71,6 +76,8 @@
         if (done && accept) {
             if (raise.permission) policy = raise.permission.to;
             if (raise.accountTools && cli !== "opencode") accountTools = true;
+            if (raise.manager) manager = raise.manager.to ?? "";
+            if (raise.roleText != null) roleText = raise.roleText;
         }
     }
 
@@ -163,6 +170,18 @@
                 {/if}
                 {#if proposal.accountTools}
                     <p data-testid="proposal-account-tools">Proposed by the Floor Manager: online tools of your account off → on.</p>
+                {/if}
+                {#if proposal.manager}
+                    <p data-testid="proposal-manager">
+                        Proposed by the Floor Manager: manager {personName(proposal.manager.from)} → {personName(proposal.manager.to)}.
+                    </p>
+                {/if}
+                {#if proposal.roleText != null}
+                    <p data-testid="proposal-role-text">Proposed by the Floor Manager: role text changed.</p>
+                    <details data-testid="proposal-role-text-details">
+                        <summary>The new role text</summary>
+                        <pre>{proposal.roleText}</pre>
+                    </details>
                 {/if}
                 <div class="proposal-buttons">
                     <ConfirmButton label="Accept" confirmLabel="Sure?" disabled={busy || store.gone} onconfirm={() => void answerProposal(true)} />
@@ -395,6 +414,14 @@
 
     .proposal p {
         margin: 0;
+    }
+
+    .proposal pre {
+        max-height: 160px;
+        margin: 4px 0 0;
+        overflow: auto;
+        white-space: pre-wrap;
+        font-size: 11px;
     }
 
     .proposal-buttons {

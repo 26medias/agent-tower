@@ -2,22 +2,31 @@ import { describe, expect, it } from "vitest";
 import { PICKER_CLIS, firstChoice, pickerLine, terminalLine } from "./floor-manager";
 
 describe("pickerLine (W spec C.2, the table 'Line in the picker')", () => {
-    it("gives each CLI its line when the view works", () => {
-        expect(pickerLine("claude", true)).toEqual({ text: "Claude: cannot read the project, and has no tool to change files.", warn: false });
-        expect(pickerLine("codex", true)).toEqual({ text: "Codex: cannot read the project files or change the rules of the app.", warn: false });
-        // P6b did not run for OpenCode: the shorter line.
-        expect(pickerLine("opencode", true)).toEqual({ text: "OpenCode: cannot read the project.", warn: false });
+    const claude = "Claude: has no tool to read or change files. It cannot read the project or your home folder.";
+    const shell = (name: string) =>
+        `${name}: has a shell and the network. It cannot read the project or your home folder. It can read the system folders (/usr, /etc).`;
+
+    it("gives each CLI its true line when the view works: Codex and OpenCode have a shell and the network", () => {
+        expect(pickerLine("claude", true)).toEqual({ text: claude, warn: false, disabled: false });
+        expect(pickerLine("codex", true)).toEqual({ text: shell("Codex"), warn: false, disabled: false });
+        expect(pickerLine("opencode", true)).toEqual({ text: shell("OpenCode"), warn: false, disabled: false });
     });
 
-    it("warns for Codex and OpenCode when the view does not work, not for Claude", () => {
-        expect(pickerLine("codex", false)).toEqual({ text: "Codex: can read and change the files of this computer, the project too.", warn: true });
-        expect(pickerLine("opencode", false).warn).toBe(true);
-        expect(pickerLine("claude", false).warn).toBe(false);
+    it("disables Codex and OpenCode when the view does not work, not Claude (DECISION 2026-12-02)", () => {
+        const off = { text: "Not available on this computer: it has a shell, and the file system view needs a working bwrap.", warn: true, disabled: true };
+        expect(pickerLine("codex", false)).toEqual(off);
+        expect(pickerLine("opencode", false)).toEqual(off);
+        expect(pickerLine("claude", false)).toEqual({ text: claude, warn: false, disabled: false });
+    });
+
+    it("keeps each CLI on while the probe has not answered: the app refuses a start with no view", () => {
+        expect(pickerLine("codex", null).disabled).toBe(false);
+        expect(pickerLine("opencode", null).disabled).toBe(false);
     });
 
     it("says Not installed for a CLI that the programs check does not find", () => {
-        expect(pickerLine("codex", true, false)).toEqual({ text: "Not installed.", warn: false });
-        expect(pickerLine("claude", false, false)).toEqual({ text: "Not installed.", warn: false });
+        expect(pickerLine("codex", true, false)).toEqual({ text: "Not installed.", warn: false, disabled: true });
+        expect(pickerLine("claude", false, false)).toEqual({ text: "Not installed.", warn: false, disabled: true });
     });
 
     it("selects the saved CLI, else the floor default, else Claude, and skips a CLI that is not installed", () => {

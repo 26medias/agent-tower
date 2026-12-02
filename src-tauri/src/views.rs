@@ -242,7 +242,20 @@ pub struct Proposal {
     pub slug: String,
     pub permission: Option<PolicyRaise>,
     pub account_tools: bool,
+    /// A new manager. `null`: no change.
+    #[serde(default)]
+    pub manager: Option<ManagerChange>,
+    /// The new role text. `null`: no change.
+    #[serde(default)]
+    pub role_text: Option<String>,
     pub at: i64,
+}
+
+/// A change of the manager of a `Proposal`: slugs, `null` for no manager.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManagerChange {
+    pub from: Option<String>,
+    pub to: Option<String>,
 }
 
 /// A policy raise of a `Proposal`.
@@ -261,6 +274,11 @@ impl From<&app::Proposal> for Proposal {
                 to: raise.to.into(),
             }),
             account_tools: proposal.account_tools,
+            manager: proposal.manager.as_ref().map(|change| ManagerChange {
+                from: change.from.clone(),
+                to: change.to.clone(),
+            }),
+            role_text: proposal.role_text.clone(),
             at: proposal.at,
         }
     }
@@ -1034,6 +1052,11 @@ mod tests {
                     to: Policy::EditInWorktree,
                 }),
                 account_tools: true,
+                manager: Some(ManagerChange {
+                    from: Some("pm".into()),
+                    to: None,
+                }),
+                role_text: Some("Test.".into()),
                 at: 9,
             }],
             gone: true,
@@ -1069,7 +1092,9 @@ mod tests {
                 "proposals": [{
                     "slug": "eng",
                     "permission": {"from": "read_only", "to": "edit_in_worktree"},
-                    "accountTools": true, "at": 9
+                    "accountTools": true,
+                    "manager": {"from": "pm", "to": null},
+                    "roleText": "Test.", "at": 9
                 }],
                 "gone": true
             })

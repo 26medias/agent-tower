@@ -334,7 +334,15 @@ fn make_spec_with(
             extra.push((OsString::from(name), folder.into_os_string()));
         }
     }
-    let env = build_env(&ctx.parent_env, &extra, &path_dirs)?;
+    // The Floor Manager gets an allow-list of the parent environment (W spec C.2, T-123).
+    let fm_parent;
+    let parent = if ctx.floor_manager.is_some() {
+        fm_parent = crate::env::floor_manager_parent(&ctx.parent_env);
+        &fm_parent
+    } else {
+        &ctx.parent_env
+    };
+    let env = build_env(parent, &extra, &path_dirs)?;
     Ok(SpawnSpec {
         program: program.to_path_buf(),
         args,
