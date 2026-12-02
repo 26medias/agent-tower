@@ -714,7 +714,7 @@ Decisions of this spec that are not in the list of 13. Each one is **DECISION (o
 
 Core, not removable, not a panel:
 - The agent CLI container: the session tabs and the terminal (`Tabs.svelte`, `TerminalArea.svelte`, `TerminalPane.svelte`). It is the leaf `{"core": "terminal"}` of a layout: exactly one, it can move, it cannot be removed.
-- The app bar: the attention strip, the floor menu, the layout menu, "Mods", "Settings" (design note, section 3). Reason, VERIFIED: the strip shows a question and a request of any known floor (`ui/src/lib/components/TopStrip.svelte:5-8`), and the Settings button is in the building column today (`BuildingColumn.svelte:62-80`).
+- The app bar: the attention strip, the floor menu, the layout menu, "Mods", "Settings" (design note, section 3). Reason, VERIFIED: the strip shows the question queue of any known floor (`ui/src/lib/components/TopStrip.svelte:5-8`, since W1.7), and the Settings button is in the building column today (`BuildingColumn.svelte:62-80`).
 - The layout host, the broker, the theme engine, the toasts, the modal dialogs, the Mods window, the debug paste bar.
 
 Built-in panels, 8 (agreed with Ines; the ids and sizes are in the contract, 7.3): `office-header`, `agents`, `team-activity`, `building`, `floors`, `office-room`, `hierarchy`, `task-board`.

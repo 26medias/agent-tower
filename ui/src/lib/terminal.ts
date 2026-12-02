@@ -33,6 +33,22 @@ export function focusTerminal(sessionId: string): boolean {
 }
 
 /**
+ * The last `count` lines of the screen of a session that are not empty, from the xterm buffer, or [] when the
+ * terminal is not alive. The question dialog shows them for a CLI prompt (W note 1.2).
+ */
+export function terminalTail(sessionId: string, count: number): string[] {
+    const t = registry.get(sessionId);
+    if (!t) return [];
+    const buffer = t.term.buffer.active;
+    const lines: string[] = [];
+    for (let y = buffer.length - 1; y >= 0 && lines.length < count; y--) {
+        const text = buffer.getLine(y)?.translateToString(true) ?? "";
+        if (text.trim() !== "" || lines.length > 0) lines.unshift(text);
+    }
+    return lines;
+}
+
+/**
  * The size goes to the process this long after the last change. A drag of a handle changes the
  * size on each frame. The process gets the last size one time, not each step.
  */

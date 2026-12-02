@@ -71,9 +71,10 @@ export async function repairChecks({ page, check, url, shots }) {
     await M("setStatus", linId, "question");
     await page.waitForSelector('[data-testid="attention-bar"]');
     const attention = page.locator('[data-testid="attention-bar"]');
-    check("B1: one question: the bar says who asks, and has an Open button",
-        (await attention.innerText()).replace(/\s+/g, " ").includes("Lin (Engineer) asks a question") &&
-            (await attention.getByRole("button", { name: "Open" }).count()) === 1,
+    // Changed on purpose (W1.7): one button "1 question: <name> (<role>)" in place of the text and "Open".
+    check("B1: one question: the bar says who asks, and has the question button",
+        (await attention.innerText()).replace(/\s+/g, " ").includes("1 question: Lin (Engineer)") &&
+            (await attention.locator('[data-testid="question-button"]').count()) === 1,
         (await attention.innerText()).replace(/\s+/g, " "));
     const linTab = tabOf(linId);
     const tabStyle = await linTab.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, text: el.innerText.replace(/\s+/g, " ").trim() }));
@@ -115,33 +116,45 @@ export async function repairChecks({ page, check, url, shots }) {
             (await emp("eng-lin").locator(".ring").evaluate((el) => getComputedStyle(el).animationName)) === "none");
     await page.emulateMedia({ reducedMotion: "no-preference" });
 
-    // Several questions on two floors, and "Open" steps through them, oldest first.
+    // Several questions on two floors. Changed on purpose (W1.7): the button opens the question dialog, which lists them
+    // oldest first; "Open the terminal" of a CLI row opens its tab.
     await openFloorByStorey(BIG);
     await openFloorByStorey(FLOOR);
     const piaId = await M("startSession", BIG, "pm");
     await M("setStatus", piaId, "question");
     await page.waitForFunction(() => document.querySelector('[data-testid="attention-bar"]')?.dataset.count === "2");
     const text2 = (await attention.innerText()).replace(/\s+/g, " ");
-    check("B1: two questions: the bar counts them and names the first (the oldest)", /2 agents ask a question/.test(text2) && /Next: Lin \(Engineer\)/.test(text2), text2);
+    check("B1: two questions: the bar counts them", /2 questions/.test(text2), text2);
     check("B1: the title counts 2 and the badge of each floor shows", (await page.title()) === "(2) Agent Tower" && (await page.locator(`.badge[data-path="${BIG}"]`).count()) === 1);
-    await attention.getByRole("button", { name: "Open" }).click();
+    const openRow = async (label) => {
+        await attention.locator('[data-testid="question-button"]').click();
+        await page.locator('[data-testid="question-dialog"]').waitFor();
+        await page.locator('[data-testid="question-row"]', { hasText: label }).locator("button").click();
+        await page.click('[data-testid="question-open-terminal"]');
+    };
+    await attention.locator('[data-testid="question-button"]').click();
+    await page.locator('[data-testid="question-dialog"]').waitFor();
+    const rowOrder = await page.locator('[data-testid="question-row"] .who strong').allInnerTexts();
+    check("B1: the dialog lists the two questions, the oldest first", rowOrder.join("|") === "Lin (Engineer)|Pia (Project Manager)", rowOrder.join("|"));
+    check("B1: the row of the other floor names its floor", (await page.locator('[data-testid="question-row"]', { hasText: "Pia" }).locator(".where").innerText()) === "Big Office");
+    await page.keyboard.press("Escape");
+    await page.locator('[data-testid="question-dialog"]').waitFor({ state: "detached" });
+    await openRow("Lin");
     await page.waitForFunction((id) => document.querySelector(`.tab[data-session="${id}"].active`), linId);
-    check("B1: Open makes the tab of the oldest question active, selects the employee and puts the focus in the terminal",
+    check("B1: Open the terminal makes the tab of the question active, selects the employee and puts the focus in the terminal",
         (await bar.getAttribute("data-slug")) === "eng-lin" && (await inView(linId)) && (await focusInTerminal(linId)));
-    const text3 = (await attention.innerText()).replace(/\s+/g, " ");
-    check("B1: after Open the bar names the next question, on its floor", /Next: Pia \(Project Manager\) on Big Office/.test(text3), text3);
-    await attention.getByRole("button", { name: "Open" }).click();
+    await openRow("Pia");
     await page.waitForSelector(`.storey.on[data-path="${BIG}"]`);
     await page.waitForFunction((id) => document.querySelector(`.tab[data-session="${id}"].active`), piaId);
-    check("B1: the second Open opens the other floor, then its tab, its employee and its terminal",
+    check("B1: Open the terminal of the other row opens the other floor, then its tab, its employee and its terminal",
         (await page.locator(".strip h2.name").innerText()) === "Big Office" && (await bar.getAttribute("data-slug")) === "pm" && (await focusInTerminal(piaId)),
         JSON.stringify({ slug: await bar.getAttribute("data-slug"), focus: await page.evaluate(() => document.activeElement?.tagName + "." + document.activeElement?.className), inView: await inView(piaId) }));
     await shot("b1-two-floors-1280.png");
     await M("setStatus", linId, "idle");
     await page.waitForFunction(() => document.querySelector('[data-testid="attention-bar"]')?.dataset.count === "1");
     const text4 = (await attention.innerText()).replace(/\s+/g, " ");
-    check("B1: when one question ends the bar says one agent asks, with no floor name for the open floor",
-        /Pia \(Project Manager\) asks a question/.test(text4) && !/ on /.test(text4) && (await page.title()) === "(1) Agent Tower", text4);
+    check("B1: when one question ends the bar names the one that asks",
+        /1 question: Pia \(Project Manager\)/.test(text4) && (await page.title()) === "(1) Agent Tower", text4);
     await M("setStatus", piaId, "idle");
     await page.waitForFunction(() => !document.querySelector('[data-testid="attention-bar"]'));
     check("B1: the bar and the title go away when the last question ends", (await page.title()) === "Agent Tower" && (await page.locator(".badge").count()) === 0 && (await page.locator('[data-testid="tab-asks"]').count()) === 0);

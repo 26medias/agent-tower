@@ -123,7 +123,7 @@ export async function lastChecks({ page, check, url, shots }) {
             };
         });
         check(`N2 ${label}: the toast stack starts under the strip and covers none of the strip buttons (${over.names.join(", ")})`,
-            over.under && over.covers.length === 0 && over.names.includes("Forget this floor") && over.names.includes("Check again") && over.names.includes("Open"), JSON.stringify(over));
+            over.under && over.covers.length === 0 && over.names.includes("Forget this floor") && over.names.includes("Check again") && over.names.some((n) => n.startsWith("1 question")), JSON.stringify(over));
         await shot(`n2-${label}-toast.png`);
         await clearToasts();
     }
@@ -136,17 +136,20 @@ export async function lastChecks({ page, check, url, shots }) {
     const pia = await M("startSession", BIG, "pm");
     await M("setStatus", pia, "question");
     await page.waitForFunction(() => document.querySelector('[data-testid="attention-bar"]')?.dataset.count === "2");
-    await page.waitForFunction(() => /Next: Ada \(CEO\)/.test(document.querySelector('[data-testid="attention-bar"]').textContent));
-    await attention.getByRole("button", { name: "Open" }).click();
-    await page.waitForFunction(() => /Next: Pia \(Project Manager\) on Big Office/.test(document.querySelector('[data-testid="attention-bar"]')?.textContent ?? ""), null, { timeout: 4000 }).catch(() => {});
-    const nextText = flat(await attention.innerText());
-    check("N3: a question on a floor that was never opened names the employee and the role (Pia (Project Manager) on Big Office), not the slug",
-        /Next: Pia \(Project Manager\) on Big Office/.test(nextText) && !/\bpm\b/.test(nextText), nextText);
+    // Changed on purpose (W1.7): the question dialog lists the items; a row of another floor names its floor.
+    await attention.locator('[data-testid="question-button"]').click();
+    const piaRow = page.locator('[data-testid="question-row"]', { hasText: "Pia" });
+    await piaRow.waitFor();
+    await page.waitForFunction(() => /Pia \(Project Manager\)/.test(document.querySelector('[data-testid="question-dialog"]')?.textContent ?? ""), null, { timeout: 4000 }).catch(() => {});
+    const nextText = flat(await piaRow.innerText());
+    check("N3: a question on a floor that was never opened names the employee and the role (Pia (Project Manager), Big Office), not the slug",
+        /Pia \(Project Manager\)/.test(nextText) && /Big Office/.test(nextText) && !/\bpm\b/.test(nextText), nextText);
+    await page.keyboard.press("Escape");
     await page.waitForTimeout(200);
     await M("setStatus", ada, "idle");
     await page.waitForFunction(() => document.querySelector('[data-testid="attention-bar"]')?.dataset.count === "1");
     const oneText = flat(await attention.innerText());
-    check("N3: one question on another floor says: Pia (Project Manager) asks a question on Big Office", /Pia \(Project Manager\) asks a question on Big Office/.test(oneText), oneText);
+    check("N3: one question on another floor says: 1 question: Pia (Project Manager)", /1 question: Pia \(Project Manager\)/.test(oneText), oneText);
     check("N3: the list of the floor was read once with floor_open (the call does not change the open floor)",
         (await page.evaluate(() => window.__towerMockCalls.filter((c) => c.command === "floor_open" && c.args.path === "/home/demo/big").length)) === 1 &&
             (await page.locator('[data-testid="top-strip"] h2.name').innerText()) === "Demo Tower");

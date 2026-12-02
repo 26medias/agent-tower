@@ -215,6 +215,8 @@ export interface MockControl {
         slug: string,
         question: { subject: string; context?: string; choices?: string[]; taskId?: number | null },
     ): number;
+    /** W1: an employee closes its own open question, as the MCP tool `withdraw_question` does. `questions-changed` follows. */
+    withdrawQuestion(path: string, id: number): void;
     /** Change the defaults or one employee of a floor. A floor event follows. */
     patchFloor(path: string, change: { defaults?: Partial<FloorDefaults>; employee?: { slug: string; patch: Partial<Employee> } }): void;
 }
@@ -533,11 +535,14 @@ export function createMockBackend(): Backend {
     tower.logoPrompt = "A tall tower with a golden crown.";
     tower.logo = makeLogo("D", 165);
     tower.logoVersion = 1_700_000_000_000;
-    // W1: two open questions of the queue (docs/ipc-w1.md section 2), so the mock page shows data.
-    for (const [slug, subject, context, choices] of [
+    // W1: two open questions of the queue (docs/ipc-w1.md section 2), so the mock page shows data. A browser under
+    // automation (the e2e scripts, `navigator.webdriver`) starts with an empty queue: the checks ask their own questions.
+    const automated = (globalThis as { navigator?: { webdriver?: boolean } }).navigator?.webdriver === true;
+    const seed = [
         ["pm", "Pick the colour of the login button", "The page uses teal now. Orange is brighter.", ["Teal", "Orange"]],
         ["ceo", "Which customer do we demo first?", "Two customers asked for a demo this week.", []],
-    ] as const) {
+    ] as const;
+    for (const [slug, subject, context, choices] of automated ? [] : seed) {
         const emp = tower.employees.find((e) => e.slug === slug);
         if (!emp) continue;
         questionCounter += 1;
@@ -1841,7 +1846,17 @@ export function createMockBackend(): Backend {
                 answeredAt: null,
             });
             emit("questions-changed", { path });
+            // As the core (W1.6): a new question also gives the notification `operator-request`, with the text of today's request.
+            const context = question.context ?? "";
+            const text = context === "" ? subject : context.replace(/\n/g, " ").startsWith(subject) ? context : `${subject}\n${context}`;
+            emit("operator-request", { path, id: questionCounter, slug, name: emp.name, role: emp.role, text, at: Date.now() });
             return questionCounter;
+        },
+        withdrawQuestion(path, id) {
+            const q = openQuestion(path, id);
+            q.state = "withdrawn";
+            q.answeredAt = Date.now();
+            emit("questions-changed", { path });
         },
         patchFloor(path, change) {
             const floor = floorOf(path);

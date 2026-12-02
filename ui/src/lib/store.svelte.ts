@@ -20,6 +20,7 @@ import * as ipc from "./ipc";
 import { blockedTaskId, describeError, isPathError, noticePlan, tidyError, type ErrorAction } from "./messages";
 import { modalOpen, onModalChange } from "./modal";
 import { orderEmployees } from "./order";
+import { askedItems, buildQueue, newQuestions, type PromptItem, type QueueItem } from "./question-queue";
 import { focusTerminal } from "./terminal";
 import { taskLabel } from "./tasks";
 import {
@@ -32,15 +33,12 @@ import {
     finishedTurns,
     isLive,
     nextAfter,
-    nextRequestAfter,
     pickActive,
     questionCount,
     questionOrder,
-    requestsOf,
     trackQuestions,
     sessionOf,
     tabSessions,
-    upsertRequest,
     upsertSession,
     type SessionState,
 } from "./reducers";
@@ -55,7 +53,7 @@ import {
     type ModelCatalog,
     type ModelKind,
     type NoticePayload,
-    type OperatorRequest,
+    type OperatorQuestion,
     type OperatorRequestPayload,
     type ProgramName,
     type ProgramTestResult,
@@ -89,14 +87,6 @@ export interface Question {
     path: string;
     slug: string;
     /** "Eli (Engineer)", or "Setup agent". */
-    label: string;
-    floorName: string;
-}
-
-/** A request of an employee for the operator, with the words that the top strip shows. */
-export interface RequestRow extends OperatorRequest {
-    path: string;
-    /** "Maya (CEO)". */
     label: string;
     floorName: string;
 }
@@ -184,6 +174,12 @@ class Store {
     models = $state.raw<ModelCatalog | null>(null);
     /** The settings panel is open. */
     settingsOpen = $state(false);
+    /** The question dialog (W note 1.2). It never opens by itself (W note 1.1). */
+    questionDialogOpen = $state(false);
+    /** The stored questions (`open` or `discussing`) of each floor that the UI read, oldest first (docs/ipc-w1.md). */
+    questionsByPath = $state.raw<Record<string, OperatorQuestion[]>>({});
+    /** When each CLI prompt (a session in `question`) came, by session ID: its place in the queue. */
+    private promptSince = $state.raw<Record<string, number>>({});
     /** A section of the settings panel to scroll to when it opens. */
     settingsSection = $state<string | null>(null);
     /** The debug paste bar shows under the terminal. Off by default: the operator does not need it. */
@@ -194,10 +190,6 @@ class Store {
     employeesByPath = $state.raw<Record<string, Employee[]>>({});
     /** The tab of the floor view that the operator chose. A per-viewer convenience: it lives in memory only. */
     officeTab = $state<OfficeTab>("floor");
-    /** The open requests for the operator of each floor that the UI knows, oldest first (docs/ipc-final.md). */
-    requestsByPath = $state.raw<Record<string, OperatorRequest[]>>({});
-    /** The request that "Open" opened last (its ID). The next click opens the next one. */
-    private lastOpenedRequest = $state<number | null>(null);
     /** The lines of the "Team activity" list, for all floors, oldest first. The list shows the open floor only. */
     activity = $state.raw<ActivityEntry[]>([]);
     private activitySeq = 0;
@@ -349,6 +341,8 @@ class Store {
                 await ipc.onNotice((payload) => this.onNotice(payload)),
                 // An employee that is blocked asks the operator for something.
                 await ipc.onOperatorRequest((payload) => this.onOperatorRequest(payload)),
+                // A question of a floor was added, changed, answered, closed or withdrawn (W1.7).
+                await ipc.onQuestionsChanged((payload) => void this.loadQuestions(payload.path, true)),
                 await ipc.onFloorChanged((payload) => {
                     // The list carries the logo version of every floor.
                     void this.loadFloors();
@@ -493,18 +487,34 @@ class Store {
     }
 
     /**
-     * An `operator-request` event (docs/ipc-final.md): a toast with the button "Open", and a row in the "Team activity"
-     * list. The request also goes in the list of the floor, so the top strip shows it also for a floor that is not open
-     * (that floor is not read again). The app sends `floor-changed` before this event: the open floor reads its view again.
+     * An `operator-request` event (docs/ipc-final.md): a row in the "Team activity" list. The question dialog shows the
+     * question (W1.7), and the toast with `Answer` comes from `loadQuestions`, which knows the subject.
      */
     private onOperatorRequest(payload: OperatorRequestPayload): void {
-        const { path, ...request } = payload;
-        this.requestsByPath = { ...this.requestsByPath, [path]: upsertRequest(this.requestsByPath[path] ?? [], request) };
-        this.toast(`${request.name} (${request.role}) needs you: ${request.text}`, "info", false, {
-            label: "Open",
-            run: () => void this.openEmployeeTab(path, request.slug),
-        });
         this.addActivity([requestDraft(payload)]);
+    }
+
+    /**
+     * Read the stored questions of a floor (`questions_list`). A question that was not there at the last read gives the
+     * toast "<name> (<role>) asks: <subject>" with `Answer` (W note 1.1). The first read of a floor gives no toast, except
+     * when an event of a change (`announce`) causes it: then each question of that floor is new.
+     */
+    async loadQuestions(path: string, announce = false): Promise<void> {
+        let list: OperatorQuestion[];
+        try {
+            list = await ipc.questionsList(path);
+        } catch {
+            // A floor that cannot be read keeps its last list. The floor view shows the error.
+            return;
+        }
+        const added = newQuestions(this.questionsByPath[path] ?? (announce ? [] : undefined), list);
+        this.questionsByPath = { ...this.questionsByPath, [path]: list };
+        for (const q of added) {
+            this.toast(`${q.name} (${q.role}) asks: ${q.subject}`, "info", false, {
+                label: "Answer",
+                run: () => this.openQuestionDialog(),
+            });
+        }
     }
 
     /** The reason for a control that writes, while the open floor is gone. Else the normal title. */
@@ -567,6 +577,9 @@ class Store {
         try {
             this.floors = await ipc.floorList();
             this.syncLogos();
+            // The question dialog lists the questions of all floors (W note 1.2). A floor that the UI did not read yet is read
+            // once, with no toast.
+            for (const f of this.floors) if (this.questionsByPath[f.path] === undefined) void this.loadQuestions(f.path);
         } catch (e) {
             this.fail(e);
         }
@@ -574,7 +587,7 @@ class Store {
 
     private applyView(view: FloorView): void {
         this.floorView = view;
-        this.requestsByPath = { ...this.requestsByPath, [view.path]: requestsOf(view) };
+        if (this.questionsByPath[view.path] === undefined) void this.loadQuestions(view.path);
         this.employeesByPath = { ...this.employeesByPath, [view.path]: view.employees };
         this.commitSessions(applyFloorView(this.sessionState, view));
         this.syncLogos();
@@ -591,6 +604,14 @@ class Store {
         const tracked = trackQuestions(this.questionSince, next, this.questionSeq);
         this.questionSeq = tracked.seq;
         if (tracked.since !== this.questionSince) this.questionSince = tracked.since;
+        // The time of each CLI prompt, for the order of the question queue.
+        const since: Record<string, number> = {};
+        let changedSince = false;
+        for (const id of Object.keys(tracked.since)) {
+            since[id] = this.promptSince[id] ?? Date.now();
+            if (this.promptSince[id] === undefined) changedSince = true;
+        }
+        if (changedSince || Object.keys(this.promptSince).length !== Object.keys(since).length) this.promptSince = since;
         const finished = finishedTurns(prev, next);
         this.sessionState = next;
         // A question on a floor that the UI never opened is named with the employees of that floor.
@@ -733,47 +754,91 @@ class Store {
     /** The question that "Open" opens now: the one after the last opened one, or the oldest. */
     nextQuestion = $derived(nextAfter(this.questions, this.lastOpenedQuestion));
 
-    /** The open requests of all floors that the UI knows, the oldest first. */
-    requests = $derived.by((): RequestRow[] => {
-        const rows: RequestRow[] = [];
-        for (const [path, list] of Object.entries(this.requestsByPath)) {
-            const floor = this.floors.find((f) => f.path === path);
-            const floorName = floor?.name ?? (path === this.openPath ? this.floorView?.name : undefined) ?? path.split("/").filter((p) => p !== "").pop() ?? path;
-            for (const r of list) rows.push({ ...r, path, label: `${r.name} (${r.role})`, floorName });
-        }
-        return rows.sort((a, b) => a.at - b.at || a.id - b.id);
+    /**
+     * The oldest open question of an employee of the open floor, as `{ text }` for the mark "needs you", or undefined.
+     * W1.7: from the stored questions, not from the requests of the floor view.
+     */
+    requestOf(slug: string): { text: string } | undefined {
+        if (!this.openPath) return undefined;
+        const q = (this.questionsByPath[this.openPath] ?? []).find((x) => x.slug === slug);
+        return q ? { text: q.subject } : undefined;
+    }
+
+    /** The question queue of the dialog: the stored questions of all floors and the CLI prompts, the oldest first. */
+    queue = $derived.by((): QueueItem[] => {
+        const floorName = (path: string) =>
+            this.floors.find((f) => f.path === path)?.name ??
+            (path === this.openPath ? this.floorView?.name : undefined) ??
+            path.split("/").filter((p) => p !== "").pop() ??
+            path;
+        const prompts: PromptItem[] = this.questions.map((s) => ({
+            kind: "prompt",
+            key: `cli:${s.sessionId}`,
+            path: s.path,
+            floorName: s.floorName,
+            label: s.label,
+            at: this.promptSince[s.sessionId] ?? Date.now(),
+            sessionId: s.sessionId,
+            slug: s.slug,
+        }));
+        return buildQueue(askedItems(this.questionsByPath, floorName), prompts);
     });
 
-    /** The request that "Open" opens now: the one after the last opened one, or the oldest. */
-    nextRequest = $derived(nextRequestAfter(this.requests, this.lastOpenedRequest));
-
-    /** The open request of an employee of the open floor, or undefined. */
-    requestOf(slug: string): OperatorRequest | undefined {
-        return this.openPath ? (this.requestsByPath[this.openPath] ?? []).find((r) => r.slug === slug) : undefined;
+    /** Open the question dialog (the amber button, `Answer` in a toast, `Ctrl+Shift+Q`). */
+    openQuestionDialog(): void {
+        this.questionDialogOpen = true;
     }
 
-    /** "Open" of a request: go to the tab of the employee, or select the employee when it has no live session. */
-    async openRequest(request: RequestRow): Promise<void> {
-        this.lastOpenedRequest = request.id;
-        await this.openEmployeeTab(request.path, request.slug);
+    closeQuestionDialog(): void {
+        this.questionDialogOpen = false;
     }
 
-    /**
-     * "Done" of a request: the app removes it. The request leaves the list at once, because `floor-changed` reaches the open
-     * floor only. A refusal shows in a toast, as for the other commands, and the request stays.
-     */
-    async clearRequest(request: { path: string; id: number }): Promise<void> {
-        try {
-            await ipc.operatorRequestClear(request.path, request.id);
-        } catch (e) {
-            this.fail(e);
+    /** The amber button: the dialog, or the terminal when the only item is a CLI prompt (W note 1.1). */
+    openQueue(): void {
+        const only = this.queue.length === 1 ? this.queue[0] : null;
+        if (only?.kind === "prompt") {
+            void this.openQuestion(only.sessionId);
             return;
         }
-        const left = (this.requestsByPath[request.path] ?? []).filter((r) => r.id !== request.id);
-        this.requestsByPath = { ...this.requestsByPath, [request.path]: left };
+        this.openQuestionDialog();
     }
 
-    windowTitle = $derived(windowTitleFor(this.questions.length));
+    /** Send an answer. Returns null when it went, else the reason. The list is read again. */
+    async answerQuestion(path: string, id: number, choice: string | null, text: string | null): Promise<string | null> {
+        try {
+            await ipc.questionAnswer(path, id, choice, text);
+        } catch (e) {
+            return tidyError(ipc.errorText(e));
+        }
+        await this.loadQuestions(path);
+        return null;
+    }
+
+    /** `Close it`: the question ends with no answer. Returns null when it went, else the reason. */
+    async closeQuestion(path: string, id: number): Promise<string | null> {
+        try {
+            await ipc.questionClose(path, id);
+        } catch (e) {
+            return tidyError(ipc.errorText(e));
+        }
+        await this.loadQuestions(path);
+        return null;
+    }
+
+    /** `Talk about it` (W note 1.3): the dialog closes, the tab of the employee opens, the state becomes `discussing`. */
+    async talkAboutQuestion(path: string, id: number, slug: string): Promise<string | null> {
+        try {
+            await ipc.questionTalk(path, id);
+        } catch (e) {
+            return tidyError(ipc.errorText(e));
+        }
+        this.closeQuestionDialog();
+        await this.loadQuestions(path);
+        await this.openEmployeeTab(path, slug);
+        return null;
+    }
+
+    windowTitle = $derived(windowTitleFor(this.queue.length));
 
     /**
      * Open a session that asks a question: open its floor when it is not the open one, select the
@@ -937,10 +1002,10 @@ class Store {
                 this.openPath = null;
                 this.floorView = null;
             }
-            // The floor is out of the list: its requests are out of the strip.
-            if (path in this.requestsByPath) {
-                const { [path]: _forgotten, ...rest } = this.requestsByPath;
-                this.requestsByPath = rest;
+            // The floor is out of the list: its questions are out of the queue.
+            if (path in this.questionsByPath) {
+                const { [path]: _forgotten, ...rest } = this.questionsByPath;
+                this.questionsByPath = rest;
             }
             await this.loadFloors();
         } catch (e) {

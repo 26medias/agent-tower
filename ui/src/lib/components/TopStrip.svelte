@@ -2,32 +2,39 @@
     // The top strip of the work area. It is ONE row of a fixed height (`--strip-h`) that is always
     // there, so that nothing below it moves when a question or a gone folder shows:
     //   - nothing needs attention: the name and the path of the open floor,
-    //   - one or more sessions of ANY known floor ask a question: the strip turns amber. It says who
-    //     asks and has an "Open" button. It does not go away by itself, only when no session asks,
-    //   - one or more employees of ANY known floor have an open request for the operator (the MCP tool
-    //     `ask_operator`, docs/ipc-final.md): an amber row in the same style, `Maya (CEO) needs you: <text>`,
-    //     with "Open" and "Done". "Done" clears the request. A long text is cut with an ellipsis and the
-    //     `title` has all of it. A question and a request show side by side,
+    //   - one or more items of the question queue (W note 1.1): the stored questions of the agents
+    //     (`ask_operator`) and the CLI prompts of ANY known floor. The strip turns amber and has ONE button,
+    //     "1 question: Ada (CEO)" or "3 questions". It pulses for 3 s when an item comes. A click opens the
+    //     question dialog, or the terminal when the only item is a CLI prompt. The dialog never opens by itself,
     //   - the folder of the open floor is gone (`FloorView.gone`, docs/ipc-final.md): the strip turns
     //     red. It names the folder and has the buttons "Forget this floor" and "Check again". The live
     //     sessions keep running: their terminals stay usable. Every control that writes is disabled,
-    //   - both: the strip is red, and the question is an amber box in it.
-    // "Open" opens the floor of the session when it is not the open one, makes its tab the active
-    // tab, selects the employee and puts the keyboard focus in the terminal. With several questions,
-    // each click opens the next one, the oldest first. The requests follow the same rule: with several, the row
-    // says how many and names the next one, "Open" opens it, and "Done" clears it. Each one stays reachable.
+    //   - both: the strip is red, and the question button is an amber box in it.
     import { store } from "$lib/store.svelte";
+    import { onDestroy } from "svelte";
+    import { queueButtonText } from "$lib/question-queue";
     import ConfirmButton from "./ConfirmButton.svelte";
 
     const view = $derived(store.floorView);
-    const questions = $derived(store.questions);
-    const next = $derived(store.nextQuestion);
-    const requests = $derived(store.requests);
-    const nextRequest = $derived(store.nextRequest);
+    const queue = $derived(store.queue);
     const isGone = $derived(view?.gone === true);
-    const asking = $derived(questions.length > 0 && next !== null);
-    const requesting = $derived(requests.length > 0 && nextRequest !== null);
-    const mode = $derived(isGone ? (asking || requesting ? "both" : "gone") : asking ? "question" : requesting ? "request" : "idle");
+    const asking = $derived(queue.length > 0);
+    const mode = $derived(isGone ? (asking ? "both" : "gone") : asking ? "question" : "idle");
+
+    // The button pulses for 3 s when the queue grows (W note 1.1), then stays amber.
+    let pulsing = $state(false);
+    let seen = 0;
+    let pulseTimer: ReturnType<typeof setTimeout> | undefined;
+    $effect(() => {
+        const count = queue.length;
+        if (count > seen) {
+            pulsing = true;
+            clearTimeout(pulseTimer);
+            pulseTimer = setTimeout(() => (pulsing = false), 3000);
+        }
+        seen = count;
+    });
+    onDestroy(() => clearTimeout(pulseTimer));
 
     let checking = $state(false);
 
@@ -38,9 +45,6 @@
         checking = false;
     }
 
-    function where(q: { path: string; floorName: string }): string {
-        return q.path === store.openPath ? "" : ` on ${q.floorName}`;
-    }
 </script>
 
 <div class="strip" data-testid="top-strip" data-mode={mode}>
@@ -76,41 +80,19 @@
     {/if}
 
     <!-- The slot is always there, so that a screen reader says the new question. -->
-    <div class="slot" class:both-kinds={asking && requesting} aria-live="polite">
-        {#if asking && next}
-            <div class="attention" role="status" data-testid="attention-bar" data-count={questions.length}>
+    <div class="slot" aria-live="polite">
+        {#if asking}
+            <div class="attention" role="status" data-testid="attention-bar" data-count={queue.length}>
                 <span class="mark" aria-hidden="true">?</span>
-                {#if questions.length === 1}
-                    <span class="text"><strong>{next.label}</strong> asks a question{where(next)}</span>
-                {:else}
-                    <span class="text">
-                        <strong>{questions.length} agents</strong> ask a question.
-                        <span class="next" data-testid="attention-next">Next: <strong>{next.label}</strong>{where(next)}</span>
-                    </span>
-                {/if}
-                <button type="button" class="open" data-testid="attention-open" onclick={() => void store.openQuestion(next.sessionId)}>Open</button>
-            </div>
-        {/if}
-        {#if requesting && nextRequest}
-            <div class="attention request" role="status" data-testid="request-bar" data-count={requests.length} data-id={nextRequest.id}>
-                <span class="mark" aria-hidden="true">!</span>
-                <span class="text" data-testid="request-text" title="{nextRequest.label} needs you{where(nextRequest)}: {nextRequest.text}">
-                    {#if requests.length === 1}
-                        <strong>{nextRequest.label}</strong> needs you{where(nextRequest)}: {nextRequest.text}
-                    {:else}
-                        <strong>{requests.length} agents</strong> need you.
-                        <span class="next">Next: <strong>{nextRequest.label}</strong>{where(nextRequest)}: {nextRequest.text}</span>
-                    {/if}
-                </span>
-                <button type="button" class="open" data-testid="request-open" onclick={() => void store.openRequest(nextRequest)}>Open</button>
                 <button
                     type="button"
-                    class="open done"
-                    data-testid="request-done"
-                    title="Clear this request. The employee is not told."
-                    onclick={() => void store.clearRequest(nextRequest)}
+                    class="ask"
+                    class:pulsing
+                    data-testid="question-button"
+                    title="Open the questions for you (Ctrl+Shift+Q)"
+                    onclick={() => store.openQueue()}
                 >
-                    Done
+                    {queueButtonText(queue)}
                 </button>
             </div>
         {/if}
@@ -211,22 +193,18 @@
 
     /* ---- a question: the whole strip is amber ---- */
 
-    .strip[data-mode="question"],
-    .strip[data-mode="request"] {
+    .strip[data-mode="question"] {
         background: var(--st-question);
         border-bottom: 2px solid #b3822e;
         color: #1a1400;
     }
 
     .strip[data-mode="question"] .name,
-    .strip[data-mode="question"] .path,
-    .strip[data-mode="request"] .name,
-    .strip[data-mode="request"] .path {
+    .strip[data-mode="question"] .path {
         color: #1a1400;
     }
 
-    .strip[data-mode="question"] .path,
-    .strip[data-mode="request"] .path {
+    .strip[data-mode="question"] .path {
         opacity: 0.7;
     }
 
@@ -242,49 +220,43 @@
         color: var(--st-question);
     }
 
-    .next {
-        margin-left: 6px;
-    }
 
-    .open {
+    /* The question button (W note 1.1): amber, 12 px bold, 22 px high. A dark outline keeps it visible on the amber strip. */
+    .ask {
         flex: none;
-        background: #1a1400;
-        border-color: #1a1400;
-        color: var(--st-question);
+        height: 22px;
+        padding: 0 10px;
+        border: 1px solid #1a1400;
+        border-radius: 4px;
+        background: var(--st-question);
+        color: var(--accent-ink);
+        font-size: 12px;
         font-weight: 700;
+        letter-spacing: normal;
+        text-transform: none;
+        white-space: nowrap;
     }
 
-    .open:hover:not(:disabled) {
+    .ask:hover:not(:disabled) {
         border-color: #fff;
     }
 
-    /* "Done" is the quiet button next to "Open": the same dark outline, no fill. */
-    .open.done {
-        background: transparent;
-        color: #1a1400;
+    @media (prefers-reduced-motion: no-preference) {
+        .ask.pulsing {
+            animation: ask-pulse 1s ease-in-out 3;
+        }
     }
 
-    .open.done:hover:not(:disabled) {
-        background: rgba(26, 20, 0, 0.12);
-        border-color: #1a1400;
-    }
-
-    /* A question and a request side by side: the request takes the room that is left, and its text is cut with an ellipsis. */
-    .attention.request {
-        flex: 0 1 auto;
-    }
-
-    /* With a question beside it, the question keeps its whole text. The request is cut first, but "Open" and "Done" stay. */
-    .slot.both-kinds > .attention:not(.request) {
-        flex: none;
-    }
-
-    .slot.both-kinds > .attention.request {
-        min-width: 190px;
-    }
-
-    .attention .text strong {
-        font-weight: 700;
+    @keyframes ask-pulse {
+        0%,
+        100% {
+            background: #ffc56b;
+            box-shadow: 0 0 0 0 rgba(255, 197, 107, 0);
+        }
+        50% {
+            background: #ffe0a3;
+            box-shadow: 0 0 8px 1px rgba(255, 197, 107, 0.7);
+        }
     }
 
     /* ---- a folder that is gone: the whole strip is red ---- */

@@ -6,6 +6,7 @@
     import Office from "$lib/components/Office.svelte";
     import ResizeHandle from "$lib/components/ResizeHandle.svelte";
     import SettingsPanel from "$lib/components/SettingsPanel.svelte";
+    import QuestionDialog from "$lib/components/QuestionDialog.svelte";
     import Tabs from "$lib/components/Tabs.svelte";
     import TaskBoard from "$lib/components/TaskBoard.svelte";
     import TaskReader from "$lib/components/TaskReader.svelte";
@@ -70,6 +71,12 @@
             e.stopPropagation();
             store.setDebugVisible(!store.debugVisible);
         }
+        // Ctrl+Shift+Q opens the question dialog (W note 1.1). The capture phase keeps the key from the terminal.
+        if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "q") {
+            e.preventDefault();
+            e.stopPropagation();
+            store.openQuestionDialog();
+        }
     }
 </script>
 
@@ -107,6 +114,10 @@
 
 {#if store.reader !== null}
     <TaskReader />
+{/if}
+
+{#if store.questionDialogOpen}
+    <QuestionDialog onclose={() => store.closeQuestionDialog()} />
 {/if}
 
 {#if store.settingsOpen}
