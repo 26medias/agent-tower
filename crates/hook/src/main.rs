@@ -24,6 +24,15 @@
 //! program ends at once. It NEVER prints a decision ("allow" or "deny"): it prints nothing in
 //! each case, and the CLI shows its dialog as usual. The command text of the hook is the same
 //! for each event, so a CLI that stores the trust of a hook (Codex) asks no new review.
+//!
+//! # PostToolUse of Claude (W spec A.4, the hook path; D-7)
+//!
+//! With `TOWER_POST_TOOL_REPLY=1` in the environment (the Claude adapter sets it, the others do
+//! not), a `PostToolUse` line also has `"reply": true`. The program waits 300 ms at the most for
+//! the answer. The answer `{"additionalContext":"<text>"}` with a text that is not empty prints
+//! `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"<text>"}}`, and
+//! Claude gives the text to the model in the same turn (PROBED in P5, T-35). Any other answer, a
+//! close, or a late answer prints nothing.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -40,6 +49,11 @@ const GATE_LIMIT: Duration = Duration::from_secs(20);
 /// The tools that show a question. Their `PreToolUse` holds the gate (W spec A.5 step 1). The
 /// same list is `QUESTION_TOOLS` in `tower-core` (`status.rs`).
 const QUESTION_TOOLS: &[&str] = &["AskUserQuestion", "ExitPlanMode"];
+/// The variable that asks for an answer on `PostToolUse` (`POST_TOOL_REPLY_ENV` in the Claude
+/// adapter of `tower-core`).
+const POST_TOOL_REPLY_ENV: &str = "TOWER_POST_TOOL_REPLY";
+/// The longest wait for the answer to a `PostToolUse` (W spec A.4: at most 300 ms of wait).
+const POST_TOOL_LIMIT: Duration = Duration::from_millis(300);
 /// Write time limit on the socket. It stops a write to an app that does not read.
 const WRITE_LIMIT: Duration = Duration::from_millis(1000);
 /// The longest answer line that the program reads.
@@ -61,13 +75,17 @@ enum Kind {
     Stop,
     /// A gate event: wait while the connection lives, print nothing.
     Gate,
+    /// A `PostToolUse` of Claude: wait 300 ms at the most for `additionalContext`.
+    PostTool,
 }
 
 impl Kind {
-    fn of(event: &serde_json::Value) -> Kind {
+    /// The kind of `event`. `post_tool_reply` is true when `POST_TOOL_REPLY_ENV` is `1`.
+    fn of(event: &serde_json::Value, post_tool_reply: bool) -> Kind {
         let text = |key: &str| event.get(key).and_then(|value| value.as_str());
         match text("hook_event_name") {
             Some("Stop") => Kind::Stop,
+            Some("PostToolUse") if post_tool_reply => Kind::PostTool,
             Some("PermissionRequest") => Kind::Gate,
             Some("PreToolUse")
                 if text("tool_name").is_some_and(|tool| QUESTION_TOOLS.contains(&tool)) =>
@@ -81,7 +99,7 @@ impl Kind {
     /// The time limit of the whole run.
     fn limit(self) -> Duration {
         match self {
-            Kind::Plain => TOTAL_LIMIT,
+            Kind::Plain | Kind::PostTool => TOTAL_LIMIT,
             Kind::Stop => STOP_LIMIT,
             Kind::Gate => GATE_LIMIT,
         }
@@ -120,8 +138,9 @@ fn run(start: Instant, notes: &mpsc::Sender<Note>) -> Option<()> {
     let mut input = Vec::new();
     std::io::stdin().lock().read_to_end(&mut input).ok()?;
     let event: serde_json::Value = serde_json::from_slice(&input).ok()?;
-    let kind = Kind::of(&event);
-    if kind != Kind::Plain {
+    let post_tool_reply = std::env::var(POST_TOOL_REPLY_ENV).is_ok_and(|value| value == "1");
+    let kind = Kind::of(&event, post_tool_reply);
+    if !matches!(kind, Kind::Plain | Kind::PostTool) {
         let _ = notes.send(Note::Waits(kind.limit()));
     }
 
@@ -139,7 +158,10 @@ fn run(start: Instant, notes: &mpsc::Sender<Note>) -> Option<()> {
         return Some(());
     }
 
-    let left = kind.limit().saturating_sub(start.elapsed());
+    let mut left = kind.limit().saturating_sub(start.elapsed());
+    if kind == Kind::PostTool {
+        left = left.min(POST_TOOL_LIMIT);
+    }
     if left.is_zero() {
         return None;
     }
@@ -154,7 +176,11 @@ fn run(start: Instant, notes: &mpsc::Sender<Note>) -> Option<()> {
         // is printed, whatever the answer was.
         return Some(());
     }
-    let output = block_output(&answer)?;
+    let output = if kind == Kind::PostTool {
+        context_output(&answer)?
+    } else {
+        block_output(&answer)?
+    };
     // One write, so a stop of the process cannot leave half a line.
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(&output).ok()?;
@@ -179,13 +205,32 @@ fn block_output(answer: &[u8]) -> Option<Vec<u8>> {
     Some(output)
 }
 
+/// The text to print for an answer to a `PostToolUse`. `None` means print nothing: the answer is
+/// not exactly an `additionalContext` with a text. The program prints its own JSON.
+fn context_output(answer: &[u8]) -> Option<Vec<u8>> {
+    let value: serde_json::Value = serde_json::from_slice(answer).ok()?;
+    let context = value.get("additionalContext")?.as_str()?;
+    if context.is_empty() {
+        return None;
+    }
+    let mut output = serde_json::to_vec(&serde_json::json!({
+        "hookSpecificOutput": {
+            "hookEventName": "PostToolUse",
+            "additionalContext": context,
+        }
+    }))
+    .ok()?;
+    output.push(b'\n');
+    Some(output)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn the_gate_events_wait_twenty_seconds_and_the_others_do_not() {
-        let kind = |value: serde_json::Value| Kind::of(&value);
+        let kind = |value: serde_json::Value| Kind::of(&value, false);
         let gate = kind(serde_json::json!({"hook_event_name": "PermissionRequest"}));
         assert_eq!(gate, Kind::Gate);
         assert_eq!(gate.limit(), Duration::from_secs(20));
@@ -204,6 +249,10 @@ mod tests {
             Kind::Stop
         );
         assert_eq!(Kind::Plain.limit(), Duration::from_millis(1000));
+        // `PostToolUse` asks for an answer only with the variable of the Claude adapter.
+        let post = serde_json::json!({"hook_event_name": "PostToolUse", "tool_name": "Bash"});
+        assert_eq!(Kind::of(&post, false), Kind::Plain);
+        assert_eq!(Kind::of(&post, true), Kind::PostTool);
         assert_eq!(Kind::Stop.limit(), Duration::from_millis(2000));
     }
 

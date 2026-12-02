@@ -164,6 +164,16 @@ This is the wire between the hook program and the app. It is not a Tauri command
   (it never prints a decision). The app closes the connection after it set `question` and after
   `SETTLE` (128 ms) passed since the last write of a paste. The router of the app sets the gate
   mark of the session when such an event comes, with or without `"reply"`.
+- `PostToolUse` of Claude (W1.10, W spec A.4): the Claude adapter sets
+  `TOWER_POST_TOOL_REPLY=1` in the environment of the session (not in the hook command, so the
+  command text does not change, G-10). With it, a `PostToolUse` line also has `"reply": true`.
+  The program waits 300 ms at the most. The answer `{"additionalContext":"<text>"}` with a text
+  that is not empty prints
+  `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"<text>"}}`. Each
+  other answer, a close, or a late answer prints nothing. Codex and OpenCode get no variable.
+  Until W1.11 the app closes this connection at once.
+- The Codex hook definitions have no `timeout` key: the default of Codex is more than 90 s
+  (PROBED in P8), and the longest wait of the program is 20 s.
 - The answer line is `{"decision":"block","reason":"<text>"}`. The program prints exactly
   `{"decision":"block","reason":"<text>"}` and a newline on stdout, and the CLI continues the
   turn with the reason. The program prints nothing in each other case: a closed connection, a
