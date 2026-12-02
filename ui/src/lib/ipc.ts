@@ -401,6 +401,12 @@ export const layoutSaveAs = (newName: string, layout: LayoutFile) =>
 /** Delete a layout file and its changed copy. The active layout becomes `default` if it was this one. */
 export const layoutDelete = (name: string) => call<UiState>("layout_delete", { name });
 
+/** Open the folder of a mod, the file of a layout or a theme, or the user folder, in the program of the system. */
+export const itemOpen = (kind: "mod" | "layout" | "theme" | "user_folder", id: string) => call<null>("item_open", { kind, id });
+
+/** Read the user folder again and send one `mods-changed` event with each difference (the `Reload` button). */
+export const userFolderRescan = () => call<null>("user_folder_rescan", {});
+
 /** Items of the user folder changed (M1: layouts). Read the lists again after it. */
 export async function onModsChanged(handler: (payload: ModsChangedPayload) => void): Promise<Unlisten> {
     return (await backend()).listen<ModsChangedPayload>("mods-changed", handler);

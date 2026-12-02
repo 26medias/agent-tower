@@ -7,14 +7,21 @@
 //!   exists, the app uses it and not the source. A changed copy that is not valid is renamed to
 //!   `<name>.json.bad`, and the app uses the source (7.4).
 //!
-//! The check here is the part of contract 7.1 and 7.2 that M1.1 needs: the top fields, the node
-//! types, exactly one terminal, the depth, the count of leaves and the size of the file. The
-//! repairs of 7.2 (rules 2, 3 and 5), the `min` rules and the warnings come with M1.2.
+//! The check is contract 7.1 and 7.2: the top fields, the node types and fields, exactly one
+//! terminal, the depth, the count of leaves and the size of the file. A tree that passes gets
+//! the repairs of rules 2, 3 and 5 (`repair.rs`) before the app uses it. Rules 4, 8 and 9 are
+//! rules of the layout host (`ui/src/lib/layout-size.ts`). A file of `<USER>/layouts/` that is
+//! not valid has its reason in `<USER>/errors/layout-<name>.error` (`sync_errors`).
+
+mod repair;
+
+pub use repair::{BUILTIN_PANELS, BuiltinPanel, is_normal, normalize, panels_json};
 
 use serde::Serialize;
 use serde_json::Value;
 use std::fs;
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -52,6 +59,8 @@ pub enum LayoutError {
     Exists(String),
     #[error("BUILTIN: {0}")]
     Builtin(String),
+    #[error("BAD_ARGS: {0}")]
+    BadArgs(String),
     #[error("{0}")]
     Io(String),
 }
@@ -162,6 +171,20 @@ pub fn check(layout: &Value, name: &str) -> std::result::Result<(), String> {
     Ok(())
 }
 
+/// Check a tree, then apply the repairs of rules 2, 3 and 5. The tree that the app uses.
+pub fn checked(layout: &Value, name: &str) -> std::result::Result<Value, String> {
+    check(layout, name)?;
+    let (root, _) = repair::repair(&layout["root"]);
+    let mut tree = layout.clone();
+    tree["root"] = root.ok_or("the layout has no node.")?;
+    Ok(tree)
+}
+
+/// The repair lines of a valid tree (empty when the file needs no repair). For `check`.
+pub fn repairs(layout: &Value) -> Vec<String> {
+    repair::repair(&layout["root"]).1
+}
+
 #[derive(Default)]
 struct Count {
     terminals: usize,
@@ -173,7 +196,31 @@ fn node(value: &Value, depth: usize, count: &mut Count) -> std::result::Result<(
         return Err(format!("the tree is deeper than {MAX_DEPTH} levels."));
     }
     let object = value.as_object().ok_or("a node is not a JSON object.")?;
-    if object.get("core").and_then(Value::as_str) == Some("terminal") {
+    if let Some(size) = object.get("size") {
+        let ok = size.as_object().is_some_and(|s| {
+            s.len() == 1
+                && s.iter().all(|(key, n)| {
+                    (key == "px" || key == "weight") && n.as_f64().is_some_and(|n| n > 0.0)
+                })
+        });
+        if !ok {
+            return Err(
+                "a \"size\" must be {\"px\": n} or {\"weight\": n} with n above 0.".to_owned(),
+            );
+        }
+    }
+    for field in ["min", "max"] {
+        if object
+            .get(field)
+            .is_some_and(|v| v.as_f64().is_none_or(|n| n < 0.0))
+        {
+            return Err(format!("the field \"{field}\" must be a number of pixels."));
+        }
+    }
+    if let Some(core) = object.get("core") {
+        if core.as_str() != Some("terminal") {
+            return Err(format!("the core leaf {core} is not known."));
+        }
         count.terminals += 1;
         count.leaves += 1;
         return Ok(());
@@ -182,6 +229,14 @@ fn node(value: &Value, depth: usize, count: &mut Count) -> std::result::Result<(
         .get("type")
         .and_then(Value::as_str)
         .ok_or("a node has no \"type\".")?;
+    if kind == "stack" {
+        if object.get("active").is_some_and(|v| v.as_u64().is_none()) {
+            return Err("the field \"active\" must be an index.".to_owned());
+        }
+        if object.get("collapsed").is_some_and(|v| !v.is_boolean()) {
+            return Err("the field \"collapsed\" must be true or false.".to_owned());
+        }
+    }
     match kind {
         "row" | "column" | "stack" => {
             let children = object
@@ -199,7 +254,11 @@ fn node(value: &Value, depth: usize, count: &mut Count) -> std::result::Result<(
             Ok(())
         }
         "panel" => {
-            if !object.get("panel").is_some_and(Value::is_string) {
+            if !object
+                .get("panel")
+                .and_then(Value::as_str)
+                .is_some_and(|id| !id.is_empty())
+            {
                 return Err("a \"panel\" leaf has no \"panel\" id.".to_owned());
             }
             count.leaves += 1;
@@ -234,7 +293,7 @@ pub struct LayoutStore {
 }
 
 impl LayoutStore {
-    fn source_path(&self, name: &str) -> PathBuf {
+    pub(crate) fn source_path(&self, name: &str) -> PathBuf {
         self.user_dir.join("layouts").join(format!("{name}.json"))
     }
 
@@ -267,8 +326,7 @@ impl LayoutStore {
             )));
         }
         let tree = read_file(&path).map_err(|e| LayoutError::NotValid(format!("{name}: {e}")))?;
-        check(&tree, name).map_err(|e| LayoutError::NotValid(format!("{name}: {e}")))?;
-        Ok(tree)
+        checked(&tree, name).map_err(|e| LayoutError::NotValid(format!("{name}: {e}")))
     }
 
     /// The changed copy of a layout, when it exists and is valid. A copy that is not valid is
@@ -278,7 +336,7 @@ impl LayoutStore {
         if !path.is_file() {
             return None;
         }
-        match read_file(&path).and_then(|tree| check(&tree, name).map(|()| tree)) {
+        match read_file(&path).and_then(|tree| checked(&tree, name)) {
             Ok(tree) => Some(tree),
             Err(_) => {
                 let _ = fs::rename(&path, path.with_extension("json.bad"));
@@ -305,6 +363,147 @@ impl LayoutStore {
             .collect();
         names.sort();
         names
+    }
+
+    /// The warnings of a valid tree (contract 11): a panel of a mod that is not in
+    /// `<USER>/mods/`. The panel stays valid (rule 6); its slot shows the card "missing mod".
+    fn warnings(&self, tree: &Value) -> Vec<String> {
+        let mut ids = Vec::new();
+        repair::panel_ids(&tree["root"], &mut ids);
+        let mut out: Vec<String> = Vec::new();
+        for id in ids {
+            let Some((owner, _)) = id.split_once('/') else {
+                continue;
+            };
+            if owner == "builtin" || self.user_dir.join("mods").join(owner).is_dir() {
+                continue;
+            }
+            let line = format!(
+                "The panel \"{id}\" needs the mod \"{owner}\". It is not in {}.",
+                self.user_dir.join("mods").display()
+            );
+            if !out.contains(&line) {
+                out.push(line);
+            }
+        }
+        out
+    }
+
+    /// Write the app files of `<USER>/builtin/` (contract 1): read-only copies of the built-in
+    /// layouts and the table of the built-in panels, at each start. M2 adds the themes.
+    pub fn write_builtin(&self) -> Result<()> {
+        let folder = self.user_dir.join("builtin");
+        let mut files: Vec<(PathBuf, String)> = BUILTIN
+            .iter()
+            .filter_map(|name| {
+                builtin_text(name).map(|text| {
+                    (
+                        folder.join("layouts").join(format!("{name}.json")),
+                        text.to_owned(),
+                    )
+                })
+            })
+            .collect();
+        let panels = serde_json::to_string_pretty(&panels_json())
+            .map_err(|e| LayoutError::Io(format!("cannot write panels.json: {e}")))?;
+        files.push((folder.join("panels.json"), panels + "\n"));
+        for (path, text) in files {
+            let parent = path.parent().unwrap_or(&folder);
+            fs::create_dir_all(parent).map_err(|e| io_error("make the folder", parent, e))?;
+            // A read-only copy from the last start: remove it, then write the new one.
+            remove_if_there(&path)?;
+            fs::write(&path, text).map_err(|e| io_error("write", &path, e))?;
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o444));
+        }
+        Ok(())
+    }
+
+    /// Make `<USER>/errors/layout-<name>.error` agree with the files of `<USER>/layouts/`: the
+    /// full reason for a file that is not valid, no file for a valid one or a file that is gone.
+    pub fn sync_errors(&self) -> Result<()> {
+        let folder = self.user_dir.join("errors");
+        fs::create_dir_all(&folder).map_err(|e| io_error("make the folder", &folder, e))?;
+        let names = self.user_names();
+        for name in &names {
+            let path = self.error_path(name);
+            match self.list_reason(name) {
+                Some(reason) => {
+                    let text = format!("{reason}\n");
+                    if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+                        fs::write(&path, text).map_err(|e| io_error("write", &path, e))?;
+                    }
+                }
+                None => remove_if_there(&path)?,
+            }
+        }
+        if let Ok(read) = fs::read_dir(&folder) {
+            for entry in read.filter_map(|e| e.ok()) {
+                let file = entry.file_name();
+                let Some(name) = file
+                    .to_str()
+                    .and_then(|f| f.strip_prefix("layout-"))
+                    .and_then(|f| f.strip_suffix(".error"))
+                else {
+                    continue;
+                };
+                if !names.iter().any(|n| n == name) {
+                    remove_if_there(&entry.path())?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The reason why a file of `<USER>/layouts/` is not valid, as `list` gives it, or `None`.
+    fn list_reason(&self, name: &str) -> Option<String> {
+        if BUILTIN.contains(&name) {
+            return Some(format!(
+                "\"{name}\" is the name of a built-in layout. Use another name."
+            ));
+        }
+        if !is_name(name) {
+            return Some(format!(
+                "\"{name}\" is not a layout name: use a-z, 0-9 and \"-\", at most 40 characters."
+            ));
+        }
+        match self.source(name) {
+            Ok(_) => None,
+            Err(error) => {
+                let text = error.to_string();
+                let text = text.strip_prefix("NOT_VALID: ").unwrap_or(&text);
+                Some(
+                    text.strip_prefix(&format!("{name}: "))
+                        .unwrap_or(text)
+                        .to_owned(),
+                )
+            }
+        }
+    }
+
+    /// The names and content fingerprints of the files of `<USER>/layouts/`, for
+    /// `user_folder_rescan`. A file that cannot be read has no fingerprint.
+    pub fn fingerprints(&self) -> Vec<(String, Option<u64>)> {
+        self.user_names()
+            .into_iter()
+            .map(|name| {
+                let print = self.fingerprint(&name);
+                (name, print)
+            })
+            .collect()
+    }
+
+    /// The fingerprint of the bytes of `<USER>/layouts/<name>.json`.
+    pub fn fingerprint(&self, name: &str) -> Option<u64> {
+        use std::hash::{Hash, Hasher};
+        let bytes = fs::read(self.user_dir.join("layouts").join(format!("{name}.json"))).ok()?;
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        Some(hasher.finish())
+    }
+
+    /// The `<USER>/layouts/` folder.
+    pub fn folder(&self) -> PathBuf {
+        self.user_dir.join("layouts")
     }
 
     /// Is `name` a layout of `list`: a built-in layout or a file of `<USER>/layouts/`?
@@ -369,7 +568,7 @@ impl LayoutStore {
             requires,
             valid: error.is_none(),
             error: error.map(|e| e.lines().next().unwrap_or_default().to_owned()),
-            warnings: Vec::new(),
+            warnings: tree.as_ref().map(|t| self.warnings(t)).unwrap_or_default(),
             path,
             error_file,
         }
@@ -660,5 +859,171 @@ mod tests {
             store.get("broken", false),
             Err(LayoutError::NotValid(_))
         ));
+    }
+
+    fn file(root: Value) -> Value {
+        json!({"layout": 1, "name": "t", "root": root})
+    }
+
+    fn p(id: &str) -> Value {
+        json!({"type": "panel", "panel": id})
+    }
+
+    const T: fn() -> Value = || json!({"core": "terminal"});
+
+    /// L-1 (the Rust part): one case for each rule of contract 7.2.
+    #[test]
+    fn l1_each_rule_of_contract_7_2() {
+        // Rule 1: exactly one terminal leaf.
+        let none = file(json!({"type": "row", "children": [p("x/a"), p("x/b")]}));
+        assert_eq!(
+            checked(&none, "t").unwrap_err(),
+            "the layout has 0 terminal leaves. It must have exactly one."
+        );
+        let two = file(json!({"type": "row", "children": [T(), p("x/a"), T()]}));
+        assert!(
+            checked(&two, "t")
+                .unwrap_err()
+                .contains("2 terminal leaves")
+        );
+        // Rule 2: a row in a row merges (the app repairs).
+        let nested = file(json!({"type": "row", "children": [T(),
+            {"type": "row", "children": [p("x/a"), p("x/b")]}]}));
+        let fixed = checked(&nested, "t").unwrap();
+        assert_eq!(fixed["root"]["children"].as_array().unwrap().len(), 3);
+        assert!(is_normal(&fixed["root"], None) && !repairs(&nested).is_empty());
+        // Rule 3: a column with one child becomes the child; a stack with no child goes away.
+        let one = file(json!({"type": "row", "children": [T(),
+            {"type": "column", "children": [p("x/a")]}, {"type": "stack", "children": []}]}));
+        assert_eq!(
+            checked(&one, "t").unwrap()["root"],
+            json!({"type": "row", "children": [T(), p("x/a")]})
+        );
+        // Rule 4: a panel leaf as a direct child of a row is valid and needs no repair.
+        let bare = file(json!({"type": "row", "children": [T(), p("builtin/agents")]}));
+        assert_eq!(checked(&bare, "t").unwrap(), bare);
+        assert!(repairs(&bare).is_empty());
+        // Rule 5: a single panel one time at most; the first one stays.
+        let double = file(
+            json!({"type": "row", "children": [p("builtin/agents"), T(), p("builtin/agents")]}),
+        );
+        assert_eq!(
+            checked(&double, "t").unwrap()["root"],
+            json!({"type": "row", "children": [p("builtin/agents"), T()]})
+        );
+        // Rule 6: a panel id that the app does not know is valid.
+        assert!(
+            checked(
+                &file(json!({"type": "row", "children": [T(), p("weather/main")]})),
+                "t"
+            )
+            .is_ok()
+        );
+        // Rule 7: the depth, the leaves, the size of the file.
+        let mut deep = T();
+        for i in 0..8 {
+            let kind = if i % 2 == 0 { "row" } else { "column" };
+            deep = json!({"type": kind, "children": [deep, p("x/a")]});
+        }
+        assert_eq!(
+            checked(&file(deep), "t").unwrap_err(),
+            "the tree is deeper than 8 levels."
+        );
+        let mut many = vec![T()];
+        many.extend((0..64).map(|i| p(&format!("x/{i}"))));
+        assert_eq!(
+            checked(&file(json!({"type": "row", "children": many})), "t").unwrap_err(),
+            "the layout has 65 leaves. The limit is 64."
+        );
+        let (_root, store) = store();
+        let folder = store.user_dir.join("layouts");
+        fs::create_dir_all(&folder).unwrap();
+        let mut big = tree("big");
+        big["title"] = json!("a".repeat(MAX_BYTES as usize));
+        fs::write(folder.join("big.json"), big.to_string()).unwrap();
+        assert_eq!(
+            store.entry("big").error.as_deref(),
+            Some("the file is larger than 256 KB.")
+        );
+        // Rule 8: `collapsed` is a boolean; its effect is a rule of the host (layout-size.ts).
+        let collapsed = |v: Value| {
+            file(
+                json!({"type": "row", "children": [T(), {"type": "stack", "collapsed": v, "children": [p("x/a")]}]}),
+            )
+        };
+        assert!(checked(&collapsed(json!(true)), "t").is_ok());
+        assert!(
+            checked(&collapsed(json!("yes")), "t")
+                .unwrap_err()
+                .contains("\"collapsed\"")
+        );
+        // Rule 9: `min` and `max` are pixels; the effective minimum is a rule of the host.
+        let min = |v: Value| {
+            file(
+                json!({"type": "row", "children": [T(), {"type": "panel", "panel": "x/a", "min": v}]}),
+            )
+        };
+        assert!(checked(&min(json!(300)), "t").is_ok());
+        assert!(
+            checked(&min(json!(-1)), "t")
+                .unwrap_err()
+                .contains("\"min\"")
+        );
+        // Rule 10: a field that the app does not know stays.
+        let extra = json!({"layout": 1, "name": "t", "author": "Ada", "root": {"type": "row",
+            "note": "x", "children": [T(), {"type": "panel", "panel": "x/a", "extra": {"a": 1}}]}});
+        assert_eq!(checked(&extra, "t").unwrap(), extra);
+    }
+
+    /// L-4: `layout_save` writes the changed copy in the state folder, the source keeps its
+    /// bytes, and `layout_reset` deletes the copy.
+    #[test]
+    fn l4_save_writes_only_the_copy_and_reset_deletes_it() {
+        let (_root, store) = store();
+        let folder = store.user_dir.join("layouts");
+        fs::create_dir_all(&folder).unwrap();
+        let source = folder.join("mine.json");
+        let bytes = format!("{}\n", tree("mine"));
+        fs::write(&source, &bytes).unwrap();
+        let mut changed = tree("mine");
+        changed["title"] = json!("Changed");
+        assert!(store.save("mine", &changed).unwrap().changed);
+        let copy = store.state_dir.join("layouts/mine.json");
+        assert_eq!(
+            serde_json::from_str::<Value>(&fs::read_to_string(&copy).unwrap()).unwrap(),
+            changed
+        );
+        assert_eq!(
+            fs::read(&source).unwrap(),
+            bytes.as_bytes(),
+            "the source has the same bytes"
+        );
+        let names: Vec<_> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["mine.json"], "nothing new in the user folder");
+        assert_eq!(store.get("mine", false).unwrap(), changed);
+        assert!(!store.reset("mine").unwrap().changed);
+        assert!(!copy.exists());
+        assert_eq!(fs::read(&source).unwrap(), bytes.as_bytes());
+    }
+
+    #[test]
+    fn a_panel_of_a_mod_that_is_not_installed_gives_a_warning() {
+        let (_root, store) = store();
+        let folder = store.user_dir.join("layouts");
+        fs::create_dir_all(&folder).unwrap();
+        let mut t = tree("mine");
+        t["root"]["children"][0]["panel"] = json!("weather/main");
+        fs::write(folder.join("mine.json"), t.to_string()).unwrap();
+        let entry = store.entry("mine");
+        assert!(entry.valid);
+        assert_eq!(entry.warnings.len(), 1);
+        assert!(
+            entry.warnings[0].starts_with("The panel \"weather/main\" needs the mod \"weather\".")
+        );
+        fs::create_dir_all(store.user_dir.join("mods/weather")).unwrap();
+        assert!(store.entry("mine").warnings.is_empty());
     }
 }

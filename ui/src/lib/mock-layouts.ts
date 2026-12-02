@@ -194,6 +194,19 @@ export function createLayoutMock(emit: (event: string, payload: unknown) => void
                 changed({ kind: "layout", id: a.name, change: "removed", byApp: true, valid: false });
                 return { value: uiState() };
             }
+            case "item_open": {
+                const a = only(raw, ["kind", "id"]) as { kind: string; id: string };
+                if (!["mod", "layout", "theme", "user_folder"].includes(a.kind)) {
+                    throw `BAD_ARGS: "${a.kind}" is not a kind. Use mod, layout, theme or user_folder.`;
+                }
+                if (a.kind !== "user_folder" && !NAME.test(a.id)) throw `BAD_NAME: "${a.id}" is not a ${a.kind} name.`;
+                if (a.kind === "layout" && !exists(a.id)) throw `NOT_FOUND: ${MOCK_USER_DIR}/layouts/${a.id}.json is not there.`;
+                if (a.kind === "mod") throw `NOT_FOUND: ${MOCK_USER_DIR}/mods/${a.id} is not there.`;
+                return { value: null };
+            }
+            case "user_folder_rescan":
+                only(raw, []);
+                return { value: null };
             default:
                 return undefined;
         }

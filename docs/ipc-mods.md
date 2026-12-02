@@ -815,10 +815,36 @@ VERIFIED by the test `the_layout_commands_work_through_the_ipc_with_the_contract
 - `<USER>` is `$HOME/.config/agent-tower/`. With no `HOME`, the app uses `<STATE>/user/`, never a relative path (DECISION default, T-114).
 - `ui_state_get`: a stored layout that is gone or not valid gives `default` (7.4). A stored theme that is not a built-in theme gives `night`.
 - In M1, `safe` is always `false` (safe mode is M2), `modNetwork` is always `"open"` (the check N5 is M3), and `ui_state_set` knows only the built-in themes `night` and `pixel` (the theme files are M2).
-- `mods-changed` in M1.1 comes only from `layout_save_as` (`added`) and `layout_delete` (`removed`), with `byApp: true`. The watcher of `<USER>/layouts/` is M1.2.
+- `mods-changed` in M1.1 comes only from `layout_save_as` (`added`) and `layout_delete` (`removed`), with `byApp: true`. The watcher of `<USER>/layouts/` is M1.2 (9.6).
 - The check of a tree in M1.1: `layout: 1`, `name` equal to the file name, the types of `title`, `theme` and `requires`, the node types, the children of a stack are leaves, exactly one terminal, the depth (8), the leaves (64), the size of a file (256 KB). M1.2 adds the repairs of 7.2 (rules 2, 3 and 5), the `min` rules, `warnings` and the files of `<USER>/errors/`.
-- Not in M1.1: `user_folder_rescan` and `item_open` (M1 rows of 9.2). They come with the watcher (M1.2) and the Mods window (M1.6b).
+- Not in M1.1: `user_folder_rescan` and `item_open` (M1 rows of 9.2). M1.2 built them (9.6).
 - The test frame of the proofs L-6 and L-7: the dev server serves `ui/e2e/test-frame.html` at `/__test/frame.html` (the Vite plugin `tower-test-frame` in `ui/vite.config.js`, `apply: "serve"`). The built app does not have it. The frame posts `{source: "tower-test-frame", kind: "load", token}` at each load, `kind: "pointer"` at each `pointerdown` and `pointerup`, and answers `{source: "tower-test-host", kind: "ping"}` with `kind: "pong"`, `ticks`, `counts` and `input`.
+
+### 9.6 What M1.2 built (T-115)
+
+VERIFIED by `crates/core/tests/app_user_folder.rs`, the unit tests of `crates/core/src/layouts.rs`, `layouts/repair.rs` and `app/user_watch.rs`, and the test `item_open_and_user_folder_rescan_work_through_the_ipc` (`src-tauri/tests/ipc.rs`).
+
+- The check is all of 7.1 and 7.2 that a file can break. M1.2 adds the shape of `size` (`{"px": n}` or `{"weight": n}`, n above 0), `min` and `max` (pixels, 0 or more), `active` (an index), `collapsed` (a boolean), a `panel` id that is not empty, and a `core` leaf that is not `terminal`.
+- `layout_get` gives the tree after the repairs of 7.2 rules 2, 3 and 5. The code is `crates/core/src/layouts/repair.rs`, with the same rules as `normalize` in `ui/src/lib/layout-tree.ts`. Rule 5 keeps the first panel in the order of the tree. Rules 4, 8 and 9 are rules of the layout host (`ui/src/lib/layout-size.ts`).
+- `warnings` of a layout: one line for each mod that a panel id names and that is not a folder of `<USER>/mods/`. The text is `The panel "<id>" needs the mod "<mod-id>". It is not in <USER>/mods.` (DECISION default, T-115: `docs/guide/v1-texts.md` has no text for it).
+- The start (`Tower::user_folder_start`, called by the shell in `setup`):
+    - it makes `<USER>/layouts/` and `<USER>/errors/`;
+    - it writes `<USER>/builtin/layouts/default.json`, `focus.json` and `builtin/panels.json` (the table of 7.3: `[{"id", "single", "min": {"w", "h"}}]`) with the mode 0444. M2 adds `builtin/themes/`;
+    - it makes the error files agree with the files of `<USER>/layouts/`;
+    - it starts the watcher.
+- `<USER>/errors/layout-<name>.error` has the full reason and a line end. The app writes it at the start and after each change that the watcher or `user_folder_rescan` sees. It deletes it when the file is valid again or gone.
+- The watcher of `<USER>/layouts/` (`crates/core/src/app/user_watch.rs`):
+    - the item of a file is the text before `.json`, with no dot at the start. So `.mine.json.tmp`, `mine.json.part` and `mine.json` are the item `mine`, and the temp file and the rename of one save give one change;
+    - a change is `added`, `changed` or `removed`, by the file before and after. `sourceChanged: true` is in the item when a changed copy exists;
+    - a change that `layout_save_as` or `layout_delete` made gives no second item: the command leaves the fingerprint of the file, and the watcher skips the item when it finds the same fingerprint.
+- `item_open` builds the path from `kind` and `id` only:
+    - `mod`: the folder `<USER>/mods/<id>/`. The id has the pattern of contract 2;
+    - `layout`: `<USER>/layouts/<id>.json`, or `<USER>/builtin/layouts/<id>.json` for a built-in layout;
+    - `theme`: `<USER>/themes/<id>.css`, or `builtin/themes/` for a built-in theme (there from M2);
+    - `user_folder`: `<USER>`.
+
+  An id that is not a name gives `BAD_NAME:`, so `..` and `/` cannot reach another place. An unknown kind gives `BAD_ARGS:`, and a path that is not there gives `NOT_FOUND:`. The opener is `xdg-open` with no input and no output (DECISION default, T-115: no opener plugin; the app runs on Linux). `mod_source_open` (M3) does not use it.
+- `user_folder_rescan` compares the fingerprints of the files with the last known state. It sends one `mods-changed` event with each difference (`byApp: false`), and no event when nothing changed.
 
 ---
 
