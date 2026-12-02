@@ -98,7 +98,7 @@ pub use bus::{
     LOOP_WINDOW_MS, START_LIMIT, START_WINDOW, STOP_HOOK_HEADER, TestHooks,
 };
 pub use floor_manager::FLOOR_MANAGER_FIRST_MESSAGE;
-pub use floor_tools::{MAIN_PROJECT, PolicyRaise, Proposal};
+pub use floor_tools::{MAIN_PROJECT, ManagerChange, PolicyRaise, Proposal};
 pub use live::{SCROLLBACK_LIMIT, STOP_BLOCK_LIMIT};
 pub use mcp::{FIRST_BYTE_TIMEOUT, MAX_CONNECTIONS, McpLimits, REQUEST_DEADLINE};
 pub use merge::{MergeReport, TaskDiffView};
@@ -1959,8 +1959,19 @@ impl TowerCore {
         drop(adapter);
         // The Floor Manager runs in its file system view when `bwrap` works (W spec C.2).
         if let Some(start) = &fm_start {
-            if let Some(view) = self.floor_manager_view(employee.cli, start) {
-                plan.spec = crate::adapter::view::wrap(plan.spec, &view);
+            let programs: Vec<PathBuf> = [Some(&plan.spec.program), ctx.programs.node.as_ref()]
+                .into_iter()
+                .flatten()
+                .chain([&ctx.hook_program])
+                .cloned()
+                .collect();
+            match self.floor_manager_view(employee.cli, start, &programs) {
+                Some(view) => plan.spec = crate::adapter::view::wrap(plan.spec, &view),
+                // Codex and OpenCode have a shell: with no view they could read each file.
+                None if employee.cli != CliKind::Claude => {
+                    return Err(floor_manager::no_view_refusal(employee.cli));
+                }
+                None => {}
             }
             *locked(&self.test_hooks.floor_manager_spawn) =
                 Some((plan.spec.program.clone(), plan.spec.args.clone()));

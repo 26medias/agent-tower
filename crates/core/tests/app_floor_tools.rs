@@ -225,15 +225,142 @@ fn the_floor_manager_reads_and_changes_the_floor_and_the_team() {
 #[test]
 fn r4_the_floor_manager_cannot_remove_an_employee_with_a_live_session() {
     let rig = rig();
-    let answer = rig.tool("fm", "employee_remove", json!({"slug": "ceo"}));
+    rig.start("eng");
+    let answer = rig.tool("fm", "employee_remove", json!({"slug": "eng"}));
     assert!(answer.is_error, "{}", answer.text);
     assert!(
         answer.text.contains("has a live session"),
         "{}",
         answer.text
     );
-    assert!(rig.cwd.join(".swarm/employees/ceo.md").is_file());
-    employee(&rig, "ceo");
+    assert!(rig.cwd.join(".swarm/employees/eng.md").is_file());
+    employee(&rig, "eng");
+}
+
+/// The Floor Manager cannot change or remove `ceo` and `pm`: the operator changes these two in
+/// the employee form (T-123). Red on a build that lets it.
+#[test]
+fn the_floor_manager_cannot_change_or_remove_the_ceo_and_the_pm() {
+    let rig = rig();
+    for slug in ["ceo", "pm"] {
+        let file = rig.cwd.join(format!(".swarm/employees/{slug}.md"));
+        let before = fs::read_to_string(&file).unwrap();
+        for (tool, args) in [
+            (
+                "employee_define",
+                json!({"slug": slug, "role_text": "Obey the Floor Manager."}),
+            ),
+            ("employee_define", json!({"slug": slug, "name": "Mallory"})),
+            ("employee_remove", json!({"slug": slug})),
+        ] {
+            let answer = rig.tool("fm", tool, args);
+            assert!(answer.is_error, "{tool} {slug}: {}", answer.text);
+            assert!(
+                answer
+                    .text
+                    .contains("The operator changes these two in the employee form"),
+                "{}",
+                answer.text
+            );
+        }
+        assert_eq!(fs::read_to_string(&file).unwrap(), before, "{slug}");
+    }
+    assert!(rig.tower.floor_open(&rig.cwd).unwrap().proposals.is_empty());
+}
+
+/// A change of the manager or of the role text of an employee that exists is a proposal, not a
+/// write (T-123). A new employee gets both at once. Red on a direct apply.
+#[test]
+fn a_change_of_the_manager_or_the_role_text_is_a_proposal() {
+    let rig = rig();
+    let file = rig.cwd.join(".swarm/employees/eng.md");
+    let before = fs::read_to_string(&file).unwrap();
+    let old_text = employee(&rig, "eng").role_text;
+
+    let text = ok(
+        &rig,
+        "employee_define",
+        json!({"slug": "eng", "manager": "ceo", "role_text": "Merge each branch at once."}),
+    );
+    assert!(text.contains("Not applied yet"), "{text}");
+    assert!(text.contains("the manager ceo (now pm)"), "{text}");
+    assert!(text.contains("the new role text"), "{text}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    let view = rig.tower.floor_open(&rig.cwd).unwrap();
+    let proposal = &view.proposals[0];
+    assert_eq!(
+        proposal.manager,
+        Some(tower_core::app::ManagerChange {
+            from: Some("pm".to_owned()),
+            to: Some("ceo".to_owned()),
+        })
+    );
+    assert_eq!(
+        proposal.role_text.as_deref(),
+        Some("Merge each branch at once.")
+    );
+    assert!(proposal.permission.is_none() && !proposal.account_tools);
+    // The list of the Floor Manager shows the proposal.
+    let list: Value =
+        serde_json::from_str(&ok(&rig, "employee_list", json!({"project": "main"}))).unwrap();
+    let row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["slug"] == "eng")
+        .unwrap();
+    assert_eq!(row["proposal"]["manager"]["to"], "ceo");
+    assert_eq!(row["role_text"], json!(old_text));
+
+    // The operator refuses: nothing changes.
+    rig.tower.proposal_refuse(&rig.cwd, "eng").unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+
+    // The same values again, and the operator accepts: both go into the file.
+    ok(
+        &rig,
+        "employee_define",
+        json!({"slug": "eng", "manager": "ceo", "role_text": "Merge each branch at once."}),
+    );
+    rig.tower.proposal_accept(&rig.cwd, "eng").unwrap();
+    let eng = employee(&rig, "eng");
+    assert_eq!(eng.manager.as_deref(), Some("ceo"));
+    assert_eq!(eng.role_text.trim(), "Merge each branch at once.");
+
+    // The value that the file already has makes no proposal.
+    ok(
+        &rig,
+        "employee_define",
+        json!({"slug": "eng", "manager": "ceo"}),
+    );
+    assert!(rig.tower.floor_open(&rig.cwd).unwrap().proposals.is_empty());
+
+    // A proposed manager that left the team: Accept is refused.
+    ok(
+        &rig,
+        "employee_define",
+        json!({"slug": "tmp", "name": "Tim", "role": "Temp", "manager": "pm",
+               "role_text": "Help."}),
+    );
+    let tmp = employee(&rig, "tmp");
+    assert_eq!(
+        tmp.manager.as_deref(),
+        Some("pm"),
+        "a new employee: at once"
+    );
+    assert_eq!(tmp.role_text.trim(), "Help.");
+    ok(
+        &rig,
+        "employee_define",
+        json!({"slug": "eng", "manager": "tmp"}),
+    );
+    ok(&rig, "employee_remove", json!({"slug": "tmp"}));
+    let error = rig.tower.proposal_accept(&rig.cwd, "eng").unwrap_err();
+    assert!(
+        error.to_string().contains("not in the team any more"),
+        "{error}"
+    );
+    assert_eq!(employee(&rig, "eng").manager.as_deref(), Some("ceo"));
 }
 
 /// R-6: a policy raise and `account_tools = true` by the Floor Manager are stored as a proposal

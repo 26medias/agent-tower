@@ -77,13 +77,16 @@ export interface FloorView {
 }
 
 /**
- * A raise that the Floor Manager proposed for one employee (docs/ipc-w1.md section 5, W spec C.2). It is not applied until
- * the operator accepts it in the employee form. Memory only in the app: a restart drops it.
+ * The changes that the Floor Manager proposed for one employee (docs/ipc-w1.md section 5, W spec C.2): a raise, a new
+ * manager, a new role text. They are not applied until the operator accepts them in the employee form. Memory only in the
+ * app: a restart drops them.
  */
 export interface Proposal {
     slug: string; // the employee
     permission?: { from: Policy; to: Policy } | null; // a policy with fewer prompts. null: none
     accountTools: boolean; // true: the online tools of the account from off to on
+    manager?: { from: string | null; to: string | null } | null; // a new manager (slugs; null: no manager). null: no change
+    roleText?: string | null; // the new role text. null: no change
     at: number; // Unix ms of the last change
 }
 

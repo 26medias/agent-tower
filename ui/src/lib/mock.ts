@@ -1009,6 +1009,11 @@ export function createMockBackend(): Backend {
         if (cli === null) throw "REFUSED: pick the CLI of the Floor Manager first";
         const old = floor.sessions.find((x) => x.slug === FLOOR_MANAGER_SLUG);
         if (old && old.status !== "stopped") throw "floor-manager already has a live session. Stop it first.";
+        // Codex and OpenCode have a shell: with no working view the app refuses them (W spec C.2, T-123).
+        if (cli !== "claude" && sandboxProbe().state !== "works") {
+            const name = cli === "codex" ? "Codex" : "OpenCode";
+            throw `REFUSED: ${name} cannot be the Floor Manager on this computer: the file system view needs a working bwrap, and without it ${name} could read and change each file with its shell. Pick Claude.`;
+        }
         counter += 1;
         const s: MockSession = {
             view: {
@@ -1205,6 +1210,14 @@ export function createMockBackend(): Backend {
                 if (command === "proposal_accept") {
                     if (proposal.permission) employee.policy = proposal.permission.to;
                     if (proposal.accountTools && employee.cli !== "opencode") employee.accountTools = true;
+                    if (proposal.manager) {
+                        const boss = proposal.manager.to;
+                        if (boss !== null && !floor.employees.some((e) => e.slug === boss)) {
+                            throw `REFUSED: the proposed manager "${boss}" is not in the team any more. Refuse the proposal.`;
+                        }
+                        employee.manager = boss;
+                    }
+                    if (proposal.roleText != null) employee.roleText = proposal.roleText;
                 }
                 floor.raises = floor.raises.filter((p) => p.slug !== slug);
                 emit("floor-changed", { path });

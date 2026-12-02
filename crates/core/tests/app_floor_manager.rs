@@ -11,6 +11,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use tower_core::app::FLOOR_MANAGER_FIRST_MESSAGE;
 use tower_core::model::CliKind;
+use tower_core::status::Status;
 
 const FM: &str = "floor-manager";
 
@@ -153,20 +154,10 @@ fn real_bwrap(tools: &Path) -> Option<PathBuf> {
 /// hooks reach the app. With no working `bwrap` (the rig default) it starts with no view.
 #[test]
 fn r7_the_floor_manager_starts_in_its_bwrap_view() {
-    let tools = tempfile::TempDir::new().unwrap();
-    let Some(wrapper) = real_bwrap(tools.path()) else {
+    let Some((tools, rig)) = view_rig() else {
         return;
     };
-    let rig = Rig::new();
-    rig.tower
-        .programs_set("node", tools.path().join("node").to_str().unwrap())
-        .unwrap();
-    rig.create_floor();
-    let probe = rig.tower.codex_sandbox_probe().unwrap();
-    if probe.state != tower_core::app::SandboxState::Works {
-        eprintln!("SKIP: bwrap does not work here: {}", probe.detail);
-        return;
-    }
+    let wrapper = tools.path().join("bwrap");
     rig.tower
         .floor_manager_cli_set(&rig.cwd, CliKind::Claude)
         .unwrap();
@@ -200,12 +191,76 @@ fn r7_the_floor_manager_starts_in_its_bwrap_view() {
     assert!(fs::read_dir(&start).unwrap().count() > 1);
 }
 
+/// A rig whose sessions find a working `bwrap` (the real one of the machine). `None` (and a
+/// SKIP line) when the machine has none that works.
+fn view_rig() -> Option<(tempfile::TempDir, Rig)> {
+    let tools = tempfile::TempDir::new().unwrap();
+    real_bwrap(tools.path())?;
+    let rig = Rig::new();
+    rig.tower
+        .programs_set("node", tools.path().join("node").to_str().unwrap())
+        .unwrap();
+    rig.create_floor();
+    let probe = rig.tower.codex_sandbox_probe().unwrap();
+    if probe.state != tower_core::app::SandboxState::Works {
+        eprintln!("SKIP: bwrap does not work here: {}", probe.detail);
+        return None;
+    }
+    Some((tools, rig))
+}
+
+/// The view lives as long as its session, not as long as the thread that started it. The app
+/// starts a session on a pool thread, and an idle pool thread ends after some seconds. With
+/// `--die-with-parent`, the end of that thread killed `bwrap` and the CLI: in the real app the
+/// Floor Manager stopped 10 s after its start (T-113).
+#[test]
+fn the_view_lives_after_the_thread_that_started_it_ends() {
+    let Some((_tools, rig)) = view_rig() else {
+        return;
+    };
+    rig.tower
+        .floor_manager_cli_set(&rig.cwd, CliKind::Claude)
+        .unwrap();
+    let tower = rig.tower.clone();
+    let cwd = rig.cwd.clone();
+    // The thread lives a short time after the start, as an idle pool thread does, then ends.
+    let view = std::thread::spawn(move || {
+        let view = tower.floor_manager_start(&cwd, 24, 80).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        view
+    })
+    .join()
+    .unwrap();
+    rig.wait_first_turn(&view.session_id);
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let floor = rig.tower.floor_open(&rig.cwd).unwrap();
+    let session = floor.sessions.iter().find(|s| s.slug == FM).unwrap();
+    assert_ne!(session.status, Status::Stopped, "{session:?}");
+}
+
+/// With no working `bwrap` (the rig default), a Codex or OpenCode Floor Manager is refused: it
+/// has a shell and could read each file. Claude still starts, with no view: it has no tool.
+/// DECISION (Maya for the operator, 2026-12-02).
 #[test]
 fn with_no_working_bwrap_the_floor_manager_starts_with_no_view() {
     let rig = Rig::new();
-    rig.create_floor();
     rig.tower
-        .floor_manager_cli_set(&rig.cwd, CliKind::Codex)
+        .programs_set("opencode", app_support::bin("fake-cli").to_str().unwrap())
+        .unwrap();
+    rig.create_floor();
+    for cli in [CliKind::Codex, CliKind::Opencode] {
+        rig.tower.floor_manager_cli_set(&rig.cwd, cli).unwrap();
+        let error = rig
+            .tower
+            .floor_manager_start(&rig.cwd, 24, 80)
+            .unwrap_err()
+            .to_string();
+        assert!(error.starts_with("REFUSED:"), "{error}");
+        assert!(error.contains("Pick Claude"), "{error}");
+        assert!(rig.tower.test_floor_manager_spawn().is_none(), "{cli:?}");
+    }
+    rig.tower
+        .floor_manager_cli_set(&rig.cwd, CliKind::Claude)
         .unwrap();
     let view = rig.tower.floor_manager_start(&rig.cwd, 24, 80).unwrap();
     rig.wait_first_turn(&view.session_id);

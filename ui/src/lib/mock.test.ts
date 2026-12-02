@@ -547,4 +547,42 @@ describe("mock: the proposals of the Floor Manager (docs/ipc-w1.md section 5)", 
         expect(refused.proposals).toEqual([]);
         expect(refused.employees[1].accountTools ?? false).toBe(false);
     });
+
+    it("applies a new manager and a new role text on accept, and refuses a manager that left (T-123)", async () => {
+        const b = createMockBackend();
+        const first = await b.invoke<FloorView>("floor_open", { path: FLOOR });
+        const [boss, worker] = [first.employees[0], first.employees[1]];
+        control().proposeRaise(FLOOR, {
+            slug: worker.slug,
+            permission: null,
+            accountTools: false,
+            manager: { from: worker.manager, to: boss.slug },
+            roleText: "New text.",
+        });
+        const shown = await b.invoke<FloorView>("floor_open", { path: FLOOR });
+        expect(shown.employees[1].roleText).toBe(worker.roleText);
+        const accepted = await b.invoke<FloorView>("proposal_accept", { path: FLOOR, slug: worker.slug });
+        expect(accepted.employees[1].manager).toBe(boss.slug);
+        expect(accepted.employees[1].roleText).toBe("New text.");
+
+        control().proposeRaise(FLOOR, { slug: worker.slug, permission: null, accountTools: false, manager: { from: boss.slug, to: "gone" } });
+        expect(await rejected(b.invoke("proposal_accept", { path: FLOOR, slug: worker.slug }))).toMatch(/^REFUSED: .*not in the team any more/);
+    });
+
+    it("refuses a Codex or OpenCode Floor Manager when the view does not work, and starts Claude (T-123)", async () => {
+        const g = globalThis as Record<string, unknown>;
+        const b = createMockBackend();
+        await b.invoke<FloorView>("floor_open", { path: FLOOR });
+        try {
+            g.__towerMockConfig = { sandboxProbe: { state: "missing" } };
+            for (const cli of ["codex", "opencode"]) {
+                await b.invoke("floor_manager_cli_set", { path: FLOOR, cli });
+                expect(await rejected(b.invoke("floor_manager_start", { path: FLOOR, rows: 24, cols: 80 }))).toMatch(/^REFUSED: .*Pick Claude\.$/);
+            }
+            await b.invoke("floor_manager_cli_set", { path: FLOOR, cli: "claude" });
+            expect(await b.invoke("floor_manager_start", { path: FLOOR, rows: 24, cols: 80 })).toMatchObject({ slug: "floor-manager" });
+        } finally {
+            delete g.__towerMockConfig;
+        }
+    });
 });

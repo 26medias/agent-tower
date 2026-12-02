@@ -95,3 +95,76 @@ fn an_opencode_floor_manager_has_its_xdg_folders_in_the_start_folder() {
         Some(format!("{START}/opencode/data").as_str())
     );
 }
+
+/// The Floor Manager gets an allow-list of the parent environment: no agent socket, no session
+/// bus, no runtime folder, no token. The values of the app still come. An employee keeps the
+/// full parent environment.
+#[test]
+fn a_floor_manager_gets_only_the_allowed_parent_variables() {
+    let parent: Vec<(&str, &str)> = vec![
+        ("HOME", "/home/op"),
+        ("LANG", "C.UTF-8"),
+        ("LC_TIME", "en_GB.UTF-8"),
+        ("TERM", "xterm-256color"),
+        ("COLORTERM", "truecolor"),
+        ("TZ", "UTC"),
+        ("USER", "op"),
+        ("LOGNAME", "op"),
+        ("SHELL", "/bin/bash"),
+        ("SSH_AUTH_SOCK", "/run/user/1000/ssh-agent"),
+        ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus"),
+        ("XDG_RUNTIME_DIR", "/run/user/1000"),
+        ("GITHUB_TOKEN", "ghp_secret"),
+        ("GH_TOKEN", "ghp_secret"),
+        ("AWS_SECRET_ACCESS_KEY", "secret"),
+        ("DISPLAY", ":0"),
+    ];
+    for cli in [CliKind::Claude, CliKind::Codex, CliKind::Opencode] {
+        let mut ctx = fm_ctx(cli);
+        ctx.parent_env = parent
+            .iter()
+            .map(|(k, v)| ((*k).into(), (*v).into()))
+            .collect();
+        let plan = match cli {
+            CliKind::Claude => ClaudeAdapter.start(&ctx),
+            CliKind::Codex => CodexAdapter.start(&ctx),
+            CliKind::Opencode => OpencodeAdapter.start(&ctx),
+        }
+        .unwrap();
+        for name in [
+            "SSH_AUTH_SOCK",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_RUNTIME_DIR",
+            "GITHUB_TOKEN",
+            "GH_TOKEN",
+            "AWS_SECRET_ACCESS_KEY",
+            "DISPLAY",
+        ] {
+            assert_eq!(env_of(&plan.spec, name), None, "{cli:?} {name}");
+        }
+        for name in [
+            "HOME",
+            "LANG",
+            "LC_TIME",
+            "TERM",
+            "COLORTERM",
+            "TZ",
+            "USER",
+            "LOGNAME",
+            "SHELL",
+            "PATH",
+            "TOWER_SESSION",
+            "TOWER_SOCKET",
+        ] {
+            assert!(env_of(&plan.spec, name).is_some(), "{cli:?} {name}");
+        }
+    }
+    // An employee keeps them.
+    let mut ctx = fixed_ctx(CliKind::Claude, PermissionPolicy::ReadOnly);
+    ctx.parent_env = parent
+        .iter()
+        .map(|(k, v)| ((*k).into(), (*v).into()))
+        .collect();
+    let plan = ClaudeAdapter.start(&ctx).unwrap();
+    assert!(env_of(&plan.spec, "SSH_AUTH_SOCK").is_some());
+}

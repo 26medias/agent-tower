@@ -261,12 +261,11 @@ A click opens its tab. If it has no live session, the click starts it, or resume
 +--------------------------------------------------+
 ```
 
-- The lines under each CLI are the lines of T-31 C.2 (the table "Line in the picker"), 12 px `--dim`:
-    - Claude: "Claude: cannot read the project, and has no tool to change files."
-    - Codex: "Codex: cannot read the project files or change the rules of the app." (P6b and P6c passed for Codex, T-61, T-77: the Codex Floor Manager starts with the online tools of the ChatGPT account off; T-31 C.2.)
-    - OpenCode: "OpenCode: cannot read the project or change the rules of the app." Until P6b passes for OpenCode (NOT TRACED, T-61), only "OpenCode: cannot read the project."
-    - The shell of Codex and OpenCode can still read the other files of the home folder, read-only (T-31 risk 6). No line says that it cannot.
-- When the file system view of the app does not work on this machine (`bwrap` fails or is missing), the line of Codex and OpenCode is "<CLI>: can read and change the files of this computer, the project too." in `--st-question`, and the radio button stays active (T-31: the operator can still choose it).
+- The lines under each CLI are the lines of T-31 C.2 (the table "Line in the picker"), 12 px `--dim` (T-123: what each CLI can and cannot read):
+    - Claude: "Claude: has no tool to read or change files. It cannot read the project or your home folder."
+    - Codex: "Codex: has a shell and the network. It cannot read the project or your home folder. It can read the system folders (/usr, /etc)." (P6b and P6c passed for Codex, T-61, T-77: the Codex Floor Manager starts with the online tools of the ChatGPT account off.)
+    - OpenCode: "OpenCode: has a shell and the network. It cannot read the project or your home folder. It can read the system folders (/usr, /etc)."
+- When the file system view of the app does not work on this machine (`bwrap` fails or is missing), Codex and OpenCode are disabled with the line "Not available on this computer: it has a shell, and the file system view needs a working bwrap." in `--st-question`. DECISION (Maya for the operator, 2026-12-02): the app refuses their start too. Claude stays active.
 - A CLI that is not installed (the programs check of Settings, `ui/src/lib/components/ProgramsPanel.svelte`) is disabled, with the line "Not installed."
 - The first selection is the floor default CLI when there is one, else Claude.
 - `Start` saves the choice and starts the session. `Cancel` closes the picker and starts nothing.
@@ -285,6 +284,8 @@ It is not in the roster, not in the org chart, and not in the room.
 - A toast "The Floor Manager proposes: <name> (<project>) gets "<new policy>" (now "<old policy>")." with `Review`. It stays until a click or `×`.
 - `Review` opens the employee form of that employee, with a box at the top, border 1 px `--st-question`: "Proposed by the Floor Manager: <old policy> → <new policy>." and `Accept` and `Refuse`. `Accept` has the "Sure?" step.
 - A lower policy applies with no question and no box.
+- A change of the manager or of the role text of an employee that exists is a proposal too (T-123). The same box has one line for each part: "Proposed by the Floor Manager: manager <old name> → <new name>." ("no manager" when there is none), and "Proposed by the Floor Manager: role text changed." with a closed details block "The new role text" that shows the full new text. A new employee gets its manager and its role text at once.
+- The Floor Manager cannot change or remove `ceo` and `pm`. The tools answer: "Refused: the Floor Manager cannot change or remove "ceo" and "pm". The operator changes these two in the employee form."
 
 **States.**
 

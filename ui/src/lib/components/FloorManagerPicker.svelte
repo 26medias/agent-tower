@@ -1,6 +1,6 @@
 <script lang="ts">
     // The CLI picker of the Floor Manager (W note 3). A modal, 440 px wide. One radio button for each CLI, with the
-    // line that says how the app keeps that CLI away from the project (`pickerLine`). The operator's choice is saved
+    // line that says what that CLI can and cannot read (`pickerLine`). The operator's choice is saved
     // for the floor in the app config. Before the first start the button is `Start`. From the menu of its tab the
     // button is `Save`; with a live session there is also `Save and restart`, with the "Sure?" step.
     import { PICKER_CLIS, firstChoice, pickerLine } from "$lib/floor-manager";
@@ -15,9 +15,14 @@
     function installed(cli: CliKind): boolean {
         return store.programs === null || store.programs[cli] !== null;
     }
+    // The view of the app works when `bwrap` works. `null` until the probe answers.
+    const viewWorks = $derived(store.sandboxProbe === null ? null : store.sandboxProbe.state === "works");
+    // A CLI that the operator can choose: installed, and not disabled (Codex and OpenCode need the view).
+    function available(cli: CliKind): boolean {
+        return !pickerLine(cli, viewWorks, installed(cli)).disabled;
+    }
     // The first selection: the saved CLI, else the floor default CLI, else Claude.
-    let chosen = $state<CliKind>(firstChoice(store.fmPicker?.cli ?? null, store.floorView?.defaults.cli ?? null, installed));
-    const viewWorks = $derived(store.sandboxProbe?.state === "works");
+    let chosen = $state<CliKind>(firstChoice(store.fmPicker?.cli ?? null, store.floorView?.defaults.cli ?? null, available));
     const live = $derived(store.isLive(store.sessionOfEmployee(FLOOR_MANAGER_SLUG)));
 
     // The view of the app works when `bwrap` works: the probe of the Codex sandbox tells it.
@@ -34,9 +39,9 @@
             <h2 id="fm-picker-title">Which CLI runs the Floor Manager?</h2>
             <div class="choices" role="radiogroup" aria-labelledby="fm-picker-title">
                 {#each PICKER_CLIS as cli (cli)}
-                    {@const line = pickerLine(cli, viewWorks || cli === "claude", installed(cli))}
-                    <label class="choice" class:off={!installed(cli)} data-cli={cli}>
-                        <input type="radio" name="fm-cli" value={cli} bind:group={chosen} disabled={!installed(cli)} data-autofocus={cli === chosen ? "" : undefined} />
+                    {@const line = pickerLine(cli, viewWorks, installed(cli))}
+                    <label class="choice" class:off={line.disabled} data-cli={cli}>
+                        <input type="radio" name="fm-cli" value={cli} bind:group={chosen} disabled={line.disabled} data-autofocus={cli === chosen ? "" : undefined} />
                         <span class="texts">
                             <span class="name">{CLI_NAMES[cli]}</span>
                             <span class="line" class:warn={line.warn} data-testid="fm-line">{line.text}</span>
@@ -54,12 +59,12 @@
             <div class="actions">
                 <button type="button" class="ghost" onclick={close}>Cancel</button>
                 {#if picker.mode === "start"}
-                    <button type="button" class="primary" data-testid="fm-start" disabled={!installed(chosen)} onclick={() => store.pickFloorManagerCli(chosen, "start")}>Start</button>
+                    <button type="button" class="primary" data-testid="fm-start" disabled={!available(chosen)} onclick={() => store.pickFloorManagerCli(chosen, "start")}>Start</button>
                 {:else}
                     {#if live}
-                        <ConfirmButton label="Save and restart" onconfirm={() => store.pickFloorManagerCli(chosen, "restart")} />
+                        <ConfirmButton label="Save and restart" disabled={!available(chosen)} onconfirm={() => store.pickFloorManagerCli(chosen, "restart")} />
                     {/if}
-                    <button type="button" class="primary" data-testid="fm-save" onclick={() => store.pickFloorManagerCli(chosen, "save")}>Save</button>
+                    <button type="button" class="primary" data-testid="fm-save" disabled={!available(chosen)} onclick={() => store.pickFloorManagerCli(chosen, "save")}>Save</button>
                 {/if}
             </div>
         </div>

@@ -195,6 +195,34 @@ pub fn build_env(
     Ok(env)
 }
 
+/// The names of the parent environment that a Floor Manager gets, and each `LC_*` name (W spec
+/// C.2, T-123). No other name reaches it: not `SSH_AUTH_SOCK`, `DBUS_SESSION_BUS_ADDRESS`,
+/// `XDG_RUNTIME_DIR`, `DISPLAY`, and no token. The values of the app (`extra`: the session, the
+/// socket, the MCP token, the private home of the CLI) come after this filter.
+const FLOOR_MANAGER_NAMES: [&str; 9] = [
+    "HOME",
+    "PATH",
+    "LANG",
+    "TERM",
+    "COLORTERM",
+    "TZ",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+];
+
+/// The part of `parent` that a Floor Manager gets: the names of `FLOOR_MANAGER_NAMES` and `LC_*`.
+pub fn floor_manager_parent(parent: &EnvMap) -> EnvMap {
+    parent
+        .iter()
+        .filter(|(name, _)| {
+            let name = name.as_bytes();
+            name.starts_with(b"LC_") || FLOOR_MANAGER_NAMES.iter().any(|k| k.as_bytes() == name)
+        })
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect()
+}
+
 /// The environment of this process as a map. The app calls this once. It is the base of the
 /// parent environment of the sessions (see `login_env`). Tests do not use it, except the test
 /// that runs a real CLI.

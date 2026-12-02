@@ -103,25 +103,27 @@ Built in: W1.11.
 
 ## 5. The proposals of the Floor Manager (W spec C.2, W note 3, test R-6)
 
-The Floor Manager cannot apply a raise: a policy with fewer prompts, or `accountTools` from false to true. The app keeps the old value in the employee file and stores a proposal. The operator accepts or refuses it in the employee form. A lower value applies at once and makes no proposal. The proposals are in memory only: a restart of the app drops them, and the employee keeps its old values.
+The Floor Manager cannot apply a raise: a policy with fewer prompts, or `accountTools` from false to true. It also cannot apply a change of the manager or of the role text of an employee that exists (T-123). The app keeps the old value in the employee file and stores a proposal. The operator accepts or refuses it in the employee form. A lower policy or `accountTools` false applies at once and makes no proposal. A new employee gets its manager and its role text at once. The proposals are in memory only: a restart of the app drops them, and the employee keeps its old values. The Floor Manager cannot change or remove `ceo` and `pm` (the tools refuse); the operator changes these two in the employee form.
 
 ```ts
 interface FloorView {                    // docs/ipc-m1.md, with one new field
     // ... the fields of M1 to W1 ...
-    proposals?: Proposal[];              // the raises that wait for the operator, one for each employee at most
+    proposals?: Proposal[];              // the changes that wait for the operator, one for each employee at most
 }
 
 interface Proposal {
     slug: string;                        // the employee
     permission?: { from: PermissionPolicy; to: PermissionPolicy } | null;  // a policy raise. null: none
     accountTools: boolean;               // true: accountTools from false to true
+    manager?: { from: string | null; to: string | null } | null;  // a new manager (slugs; null: no manager). null: no change. Since T-123
+    roleText?: string | null;            // the new role text. null: no change. Since T-123
     at: number;                          // Unix ms of the last change
 }
 ```
 
 | Command | Arguments | Result | Notes |
 |---|---|---|---|
-| `proposal_accept` | `path`, `slug` | `FloorView` | Writes the proposed values into the employee file, then removes the proposal. It applies at the next start of the employee. Errors: `NO_FLOOR:`, `REFUSED:` (no proposal for that employee) |
+| `proposal_accept` | `path`, `slug` | `FloorView` | Writes the proposed values into the employee file, then removes the proposal. It applies at the next start of the employee. Errors: `NO_FLOOR:`, `REFUSED:` (no proposal for that employee; the proposed manager is not in the team any more) |
 | `proposal_refuse` | `path`, `slug` | `FloorView` | Removes the proposal. The employee file does not change. Errors: `NO_FLOOR:`, `REFUSED:` |
 
 A change of the proposals sends the event `floor-changed`.
