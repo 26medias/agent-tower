@@ -231,6 +231,56 @@ pub struct FloorView {
     pub gone: bool,
 }
 
+/// `OperatorQuestion` (`docs/ipc-w1.md` section 2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OperatorQuestion {
+    pub id: i64,
+    pub path: String,
+    pub slug: String,
+    pub name: String,
+    pub role: String,
+    pub subject: String,
+    pub context: String,
+    pub choices: Vec<String>,
+    pub allow_text: bool,
+    pub task_id: Option<i64>,
+    pub asked_at: i64,
+    /// `open`, `discussing`, `answered`, `closed` or `withdrawn`.
+    pub state: String,
+    pub answer: Option<String>,
+    pub answered_at: Option<i64>,
+}
+
+impl OperatorQuestion {
+    pub fn new(path: &std::path::Path, view: app::OperatorQuestion) -> OperatorQuestion {
+        let q = view.question;
+        OperatorQuestion {
+            id: q.id,
+            path: path.to_string_lossy().into_owned(),
+            slug: q.slug,
+            name: view.name,
+            role: view.role,
+            subject: q.subject,
+            context: q.context,
+            choices: q.choices,
+            allow_text: q.allow_text,
+            task_id: q.task_id,
+            asked_at: q.asked_at,
+            state: q.state.as_str().to_owned(),
+            answer: q.answer,
+            answered_at: q.answered_at,
+        }
+    }
+}
+
+/// Payload of the event `questions-changed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionsChanged {
+    pub path: String,
+}
+
 /// `OperatorRequest` (`docs/ipc-final.md`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

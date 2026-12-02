@@ -55,6 +55,13 @@ impl<R: Runtime> Observer for TauriObserver<R> {
         let _ = self.app.emit("tasks-changed", payload);
     }
 
+    fn questions_changed(&self, path: &Path) {
+        let payload = views::QuestionsChanged {
+            path: path.to_string_lossy().into_owned(),
+        };
+        let _ = self.app.emit("questions-changed", payload);
+    }
+
     fn notice(&self, path: &Path, kind: &str, text: &str) {
         let payload = views::Notice {
             path: path.to_string_lossy().into_owned(),
@@ -140,6 +147,10 @@ pub fn register_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Build
         commands::floor_permissions_proposed,
         commands::team_resume,
         commands::operator_request_clear,
+        commands::questions_list,
+        commands::question_answer,
+        commands::question_close,
+        commands::question_talk,
         watchdog::ui_heartbeat,
         watchdog::app_version,
     ])

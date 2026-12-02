@@ -112,6 +112,7 @@ fn the_endpoint_speaks_initialize_tools_list_tools_call_ping_and_notifications()
             "task_diff",
             "task_merge",
             "ask_operator",
+            "withdraw_question",
             "floor_look",
             "floor_logo_set",
             "floor_look_set"

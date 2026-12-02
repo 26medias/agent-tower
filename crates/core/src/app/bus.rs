@@ -661,6 +661,14 @@ pub(super) fn one_line(text: &str) -> String {
 /// is one line. The answer line (`answer_line`) is the last line. Each line of the body has `> ` before it
 /// (also an empty line), so no line of a body can look like a header or an answer line.
 pub fn format_message(from_slug: &str, sender: Option<(&str, &str)>, text: &str) -> String {
+    if from_slug == OPERATOR {
+        // An answer of the operator to a question (W1.6). The operator does not read `send`.
+        let body: Vec<String> = text.lines().map(|line| format!("> {line}")).collect();
+        return format!(
+            "[message from the operator]\n{}\nThe operator wrote this in the app. Do not answer it with send. If you need more from the operator, call ask_operator.",
+            body.join("\n")
+        );
+    }
     let (name, role) = match sender {
         Some((name, role)) => (one_line(name), one_line(role)),
         None => (one_line(from_slug), "former employee".to_owned()),
@@ -1154,13 +1162,28 @@ pub(crate) fn tool_definitions() -> Value {
         },
         {
             "name": "ask_operator",
-            "description": "Call the attention of the operator (the human) when you are blocked and cannot continue without the operator: a command that needs sudo or a password, a decision that only the operator can make, a secret or an access that you do not have, a question that a hook or a tool refused. The app shows your text in the top strip of its window and as a desktop notification, until the operator clears it. Say exactly what the operator must do, for example the full command. Then end your turn and wait. Do not use it for a status report or for a question that an employee can answer. A new call replaces your old request.",
+            "description": "Ask the operator (the human) a question when you are blocked and cannot continue without the operator: a command that needs sudo or a password, a decision that only the operator can make, a secret or an access that you do not have, a question that a hook or a tool refused. The app keeps the question, also after a restart, and shows it to the operator with a desktop notification. The answer comes to you as a message from the operator. Give a short subject, the facts in the context, and the choices when the operator can pick one. You can have 3 open questions. A call with the subject of one of your open questions changes that question. After the call, end your turn and wait. Do not use it for a status report or for a question that an employee can answer.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "text": {"type": "string", "description": "What you need from the operator, 500 characters at most. Give the exact command or the exact decision."}
+                    "subject": {"type": "string", "description": "The question in one line, 1 to 80 characters, for example \"Which database for the cache?\"."},
+                    "context": {"type": "string", "description": "Optional. The facts that the operator needs to answer, 2,000 characters at most: the exact command, the options and your recommendation."},
+                    "choices": {"type": "array", "items": {"type": "string"}, "description": "Optional. 0 to 6 answers that the operator can pick, each 1 to 80 characters."},
+                    "allow_text": {"type": "boolean", "description": "Optional. true: the operator can also write an answer. It is always true when there is no choice."},
+                    "task": {"type": "string", "description": "Optional. The task that the question is about, for example \"T-12\"."},
+                    "text": {"type": "string", "description": "The old form: use subject and context. A text here is the context, and its first 80 characters are the subject."}
+                }
+            }
+        },
+        {
+            "name": "withdraw_question",
+            "description": "Close one of your open questions for the operator, for example when you found the answer yourself. The operator does not see it any more. The ID is in the result of ask_operator.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer", "description": "The ID of your question."}
                 },
-                "required": ["text"]
+                "required": ["id"]
             }
         },
         {
@@ -1295,6 +1318,7 @@ impl TowerCore {
             "task_diff" => self.tool_task_diff(who, args),
             "task_merge" => self.tool_task_merge(who, args),
             "ask_operator" => self.tool_ask_operator(who, args),
+            "withdraw_question" => self.tool_withdraw_question(who, args),
             "floor_look" => self.tool_floor_look(who),
             "floor_logo_set" => self.tool_floor_logo_set(who, args),
             "floor_look_set" => self.tool_floor_look_set(who, args),
