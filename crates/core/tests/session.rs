@@ -407,3 +407,160 @@ fn dropping_a_running_session_does_not_hang() {
         !std::path::Path::new(&format!("/proc/{pid}")).exists()
     });
 }
+
+// ---------------------------------------------------------------------------------------------
+// G-8 (W spec A.7): a `PermissionRequest` during a paste whose write blocks. The fake CLI runs
+// `paste-stall` in the Codex order: it stops reading in the middle of the paste, sends
+// `PermissionRequest`, and draws its dialog only after the answer of the hook.
+// ---------------------------------------------------------------------------------------------
+
+/// The paste of G-8. It is larger than the buffers of the terminal, so its write blocks while
+/// the CLI does not read.
+const LONG_PASTE: usize = 200 * 1024;
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+/// The steps of the `--events` file of `fake-cli`: (step, Unix ms).
+fn fake_steps(path: &std::path::Path) -> Vec<(String, u64)> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(|line| {
+            let value: Value = serde_json::from_str(line).unwrap();
+            (
+                value["step"].as_str().unwrap().to_owned(),
+                value["ms"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn g8_a_permission_request_during_a_blocked_paste_stops_it_with_no_enter() {
+    let dir = TempDir::new().unwrap();
+    let (hookrx, messages) = HookReceiver::bind(dir.path().join("hook.sock")).unwrap();
+    let router = HookRouter::start(messages);
+    // As the app: the route with the replies, and the hook thread of the app.
+    let routed = router.subscribe_replying(SESSION);
+    let events_file = dir.path().join("events.jsonl");
+    let args: Vec<OsString> = vec![
+        os("--script"),
+        os("paste-stall"),
+        os("--kind"),
+        os("codex"),
+        os("--dialog-after-hook"),
+        os("--work-ms"),
+        os("0"),
+        os("--record"),
+        dir.path().join("record").into_os_string(),
+        os("--marker"),
+        dir.path().join("marker").into_os_string(),
+        os("--events"),
+        events_file.clone().into_os_string(),
+        os("--hook"),
+        bin("tower-hook").into_os_string(),
+        // The first prompt starts the turn.
+        os("go"),
+    ];
+    let spec = SpawnSpec {
+        program: bin("fake-cli"),
+        args,
+        env: env_with(&[
+            ("TOWER_SESSION", SESSION),
+            ("TOWER_SOCKET", hookrx.path().to_str().unwrap()),
+        ]),
+        cwd: dir.path().to_path_buf(),
+        rows: 24,
+        cols: 80,
+        log: None,
+    };
+    let (_closed, session_events) = std::sync::mpsc::channel();
+    let (handle, streams) =
+        Session::start(spec, CliKind::Codex, SESSION, session_events).expect("start");
+    let session = handle.session().clone();
+    router.set_gate(SESSION, session.gate_mark());
+    {
+        let session = session.clone();
+        std::thread::spawn(move || {
+            for message in routed {
+                session.on_hook_answered(&message.event, message.reply);
+            }
+        });
+    }
+    // The turn of the first prompt runs: the paste goes in `working` (Codex).
+    let deadline = Instant::now() + LIMIT;
+    let mut output = Vec::new();
+    while !output.windows(10).any(|w| w == b"turn 1: go") {
+        assert!(Instant::now() < deadline, "no turn: {output:?}");
+        if let Ok(chunk) = streams.output.recv_timeout(Duration::from_millis(20)) {
+            output.extend_from_slice(&chunk.bytes);
+        }
+    }
+    assert_eq!(session.status(), Status::Working);
+
+    let text = "y".repeat(LONG_PASTE);
+    let started = Instant::now();
+    let result = session.paste(&text);
+    let stopped_at = unix_ms();
+    let took = started.elapsed();
+    assert_eq!(result, Err(PasteRefused::Interrupted));
+    // The paste held the session mutex all the time. It stopped before the time limit of a
+    // part, so the mark came from outside the mutex.
+    assert!(
+        took < Duration::from_millis(1500),
+        "the paste stopped after {took:?}: not by the mark"
+    );
+    assert!(session.draft(), "the stopped paste leaves a draft");
+    assert!(session.message_waiting());
+    // No second paste.
+    assert!(session.paste("second").is_err());
+
+    // The CLI drew its dialog after the answer, and the answer came after the paste stopped.
+    let deadline = Instant::now() + LIMIT;
+    while !fake_steps(&events_file)
+        .iter()
+        .any(|(step, _)| step == "resume")
+    {
+        assert!(
+            Instant::now() < deadline,
+            "no dialog: {:?}",
+            fake_steps(&events_file)
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let steps = fake_steps(&events_file);
+    let names: Vec<&str> = steps.iter().map(|(step, _)| step.as_str()).collect();
+    assert_eq!(names, ["stall", "hook_reply", "dialog", "resume"]);
+    let reply_at = steps[1].1;
+    assert!(
+        reply_at >= stopped_at + 100,
+        "the hook answer came at {reply_at}, the paste stopped at {stopped_at}: no SETTLE"
+    );
+    assert_eq!(session.status(), Status::Question);
+
+    // The CLI reads the rest that was written: no `\r`, the end mark last, and not the whole
+    // paste. The dialog stays open.
+    std::thread::sleep(QUIET);
+    let record = std::fs::read(dir.path().join("record")).unwrap();
+    assert!(
+        !record.contains(&b'\r'),
+        "a \\r of the paste reached the CLI"
+    );
+    assert!(record.ends_with(b"\x1b[201~"), "the paste is not closed");
+    assert!(
+        record.len() < LONG_PASTE,
+        "the whole paste went in: {} bytes",
+        record.len()
+    );
+    assert!(
+        !dir.path().join("marker").exists(),
+        "the paste answered the dialog"
+    );
+    drop(handle);
+    drop(hookrx);
+}

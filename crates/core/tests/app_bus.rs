@@ -2827,12 +2827,22 @@ fn rig_with_raw_codex() -> (Rig, String) {
     (rig, id)
 }
 
+/// The operator types text in the terminal of a raw session and does not send it. A working
+/// Codex then gets no paste (W spec A.6): its messages go by the Stop block.
+fn type_draft(rig: &Rig, id: &str) {
+    rig.tower.pty_write(id, b"half a sentence").unwrap();
+    rig.events
+        .wait("the draft flag", |e| e.latest(id).unwrap().draft);
+}
+
 /// Spec item N14 (closed on 2026-11-21): a Codex agent acts on the text of a blocked stop, so a
 /// Codex employee gets messages at its `Stop` like a Claude employee. Probe evidence:
-/// `/tmp/agent-tower-review/gaps/stop-probe/` (3 of 3 acted).
+/// `/tmp/agent-tower-review/gaps/stop-probe/` (3 of 3 acted). Since W1.9 a working Codex gets a
+/// paste at once, so the Stop block is the path when the paste waits: here, for a draft.
 #[test]
 fn a_codex_stop_with_a_waiting_message_returns_the_block_answer_and_keeps_working() {
     let (rig, eng) = rig_with_raw_codex();
+    type_draft(&rig, &eng);
     rig.tool(
         "ceo",
         "send",
@@ -2865,6 +2875,8 @@ fn a_codex_stop_with_a_waiting_message_returns_the_block_answer_and_keeps_workin
 #[test]
 fn a_codex_stop_is_blocked_five_times_in_a_row_then_the_paste_path_delivers() {
     let (rig, eng) = rig_with_raw_codex();
+    // A draft keeps the paste out during the turn (W1.9), so the messages wait for the stops.
+    type_draft(&rig, &eng);
     // Codex sends `stop_hook_active` (PROBED: false at the first stop, true at the stop after a
     // block). The first four stops after the first carry it, and a new message still blocks; the
     // counter of the app (`STOP_BLOCK_LIMIT`) is the guard that ends the row.
@@ -2890,8 +2902,10 @@ fn a_codex_stop_is_blocked_five_times_in_a_row_then_the_paste_path_delivers() {
         rig.stop_request(&eng, true).is_none(),
         "the sixth stop in a row is not blocked"
     );
-    // The turn ends, and the paste path delivers the sixth message to the Codex terminal.
+    // The turn ends. The operator clears the draft, and the paste path delivers the sixth
+    // message to the Codex terminal.
     rig.events.wait_status(&eng, Status::Idle);
+    rig.tower.clear_draft(&eng).unwrap();
     wait_for("the paste of the sixth message", || {
         echoed(&rig, &eng).contains("message 6")
     });
@@ -2910,47 +2924,38 @@ fn a_codex_stop_is_blocked_five_times_in_a_row_then_the_paste_path_delivers() {
     );
 }
 
-/// The whole path with the real programs and the Codex flavour of the fake CLI: `fake-cli --kind
-/// codex` runs the real `tower-hook`, the hook asks the app, the answer blocks the stop, and the
-/// fake goes on with the reason. The status never shows `idle` in between, and no paste is written.
+/// The acceptance test of W1.9 (W spec A.4, G7 and D5), with the real programs and the Codex
+/// flavour of the fake CLI: a message for a working Codex goes in at once, by the paste, while
+/// the turn runs. No `Stop` block is needed for it. (Before W1.9 this message waited for the
+/// `Stop` block; that path is now for a Codex with a draft, see the tests above.)
 #[test]
-fn the_real_hook_delivers_to_a_codex_session_at_the_end_of_the_turn() {
+fn a_message_for_a_working_codex_is_pasted_at_once() {
     let rig = Rig::new();
     rig.create_floor();
     rig.add_employee("eng", Some("ceo"));
     rig.make_codex("eng");
     rig.start("ceo");
     rig.live_idle("ceo");
-    lock(&rig.shared.extra_args).extend(["--work-ms".into(), "1500".into()]);
+    // A long turn: 5 s of work after the prompt.
+    lock(&rig.shared.extra_args).extend(["--work-ms".into(), "5000".into()]);
     let eng = rig.start("eng").session_id;
-    rig.events.wait_status(&eng, Status::Working);
+    // The turn of the first prompt runs (after its `UserPromptSubmit`).
+    wait_for("the first turn", || echoed(&rig, &eng).contains("you said"));
+    let sent_at = Instant::now();
     rig.tool(
         "ceo",
         "send",
         json!({"to": "eng", "text": "please also do this"}),
     );
-    rig.events.wait("the turn ends", |e| {
-        e.statuses(&eng).last() == Some(&Status::Idle)
-            && e.statuses(&eng).contains(&Status::Working)
+    wait_for("the paste reached the CLI", || {
+        String::from_utf8_lossy(&rig.record(&eng)).contains("please also do this")
     });
-    wait_for("the hook text reached the CLI", || {
-        rig.hook_text(&eng).is_some()
-    });
-    assert_eq!(
-        rig.hook_texts(&eng),
-        [delivered("Ada", "CEO", "ceo", "please also do this")]
-    );
-    // Codex has no `idle` before its first prompt, so the statuses are shorter than for Claude.
-    assert_eq!(
-        rig.events.statuses(&eng),
-        [Status::Starting, Status::Working, Status::Idle]
-    );
-    assert!(
-        rig.record(&eng).is_empty(),
-        "no paste: the CLI got no typed byte"
-    );
     let rows = rig.db().all_messages().unwrap();
     assert!(rows[0].delivered_at.is_some(), "the row is delivered");
+    // It went in during the turn, long before its end.
+    assert!(sent_at.elapsed() < Duration::from_secs(3));
+    assert_eq!(rig.events.latest(&eng).unwrap().status, Status::Working);
+    assert!(rig.hook_texts(&eng).is_empty(), "no Stop block was needed");
 }
 
 #[test]
