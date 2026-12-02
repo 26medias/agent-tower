@@ -17,7 +17,7 @@ import {
 } from "./activity";
 import { mayFocusTerminal } from "./focus";
 import * as ipc from "./ipc";
-import { blockedTaskId, describeError, isPathError, noticePlan, tidyError, type ErrorAction } from "./messages";
+import { blockedTaskId, describeError, isPathError, noticePlan, talkWaitText, tidyError, type ErrorAction } from "./messages";
 import { modalOpen, onModalChange } from "./modal";
 import { orderEmployees } from "./order";
 import { askedItems, buildQueue, newQuestions, type PromptItem, type QueueItem } from "./question-queue";
@@ -835,7 +835,9 @@ class Store {
     }
 
     /** `Talk about it` (W note 1.3): the dialog closes, the tab of the employee opens, the state becomes `discussing`. */
-    async talkAboutQuestion(path: string, id: number, slug: string): Promise<string | null> {
+    async talkAboutQuestion(path: string, id: number, slug: string, name: string): Promise<string | null> {
+        // The state before the call says if the text waits (W note 1.3): the core delivers at once or holds it.
+        const waits = talkWaitText(sessionOf(this.sessionState, path, slug), name);
         try {
             await ipc.questionTalk(path, id);
         } catch (e) {
@@ -844,6 +846,7 @@ class Store {
         this.closeQuestionDialog();
         await this.loadQuestions(path);
         await this.openEmployeeTab(path, slug);
+        if (waits !== null) this.toast(`Your message to ${name}: ${waits}`, "info");
         return null;
     }
 

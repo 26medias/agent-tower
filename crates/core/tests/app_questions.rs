@@ -3,9 +3,12 @@
 
 mod app_support;
 
-use app_support::{Rig, Shared, wait_for};
+use app_support::{Rig, Shared, lock, wait_for};
 use serde_json::json;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
+use tower_core::status::Status;
 use tower_core::store::QuestionState;
 
 /// Ask a question as `slug`. Returns the ID that the result text gives.
@@ -195,4 +198,124 @@ fn withdraw_closes_only_an_own_open_question() {
     let again = rig.tool("ceo", "withdraw_question", json!({"id": id}));
     assert!(again.is_error, "not open any more");
     assert!(rig.tower.floor_open(&rig.cwd).unwrap().requests.is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------
+// Q-1: "Talk about it" uses the delivery of Part A (W spec C.3, task W1.12)
+// ---------------------------------------------------------------------------------------------
+
+/// The text of "Talk about it" for the subject "Colour".
+const TALK: &str = "Let's talk about \"Colour\". Explain it to me.";
+
+/// A short wait to check that something does NOT happen.
+const QUIET: Duration = Duration::from_millis(500);
+
+/// A rig with a live `ceo` and a raw `eng` session (a process that reads nothing and sends no
+/// hook: the test sends the hook events). The terminal echoes what the app writes. `eng` has
+/// started its first turn (`working`).
+fn raw_rig(codex: bool) -> (Rig, String) {
+    let rig = Rig::new();
+    rig.create_floor();
+    rig.add_employee("eng", Some("ceo"));
+    if codex {
+        rig.make_codex("eng");
+    }
+    rig.start("ceo");
+    rig.live_idle("ceo");
+    *lock(&rig.shared.program) = Some((
+        PathBuf::from("/bin/sh"),
+        vec!["-c".to_owned(), "exec sleep 120".to_owned()],
+    ));
+    let id = rig.start("eng").session_id;
+    rig.send_hook(&id, "UserPromptSubmit");
+    rig.events.wait_status(&id, Status::Working);
+    (rig, id)
+}
+
+fn echoed(rig: &Rig, id: &str) -> String {
+    String::from_utf8_lossy(&rig.log_bytes(id)).into_owned()
+}
+
+/// `eng` asks "Colour", and the operator clicks "Talk about it". The state is `discussing`.
+fn talk(rig: &Rig) {
+    let id = ask(rig, "eng", json!({"subject": "Colour"}));
+    let question = rig.tower.question_talk(&rig.cwd, id).expect("talk");
+    assert_eq!(question.question.state, QuestionState::Discussing);
+}
+
+/// A working Claude: no write into its terminal; the text goes at its next tool call.
+#[test]
+fn q_1_talk_to_a_working_claude_goes_by_the_hook_path_and_never_into_the_terminal() {
+    let (rig, eng) = raw_rig(false);
+    talk(&rig);
+    std::thread::sleep(QUIET);
+    assert!(
+        !echoed(&rig, &eng).contains("talk about"),
+        "no paste into a working Claude"
+    );
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 1);
+    let answer = rig.post_tool_request(&eng).expect("the hook path answers");
+    let context = answer["additionalContext"].as_str().unwrap();
+    assert!(context.contains(TALK), "{context}");
+    wait_for("delivered", || {
+        rig.db().count_pending_messages("eng").unwrap() == 0
+    });
+    assert!(!echoed(&rig, &eng).contains("talk about"));
+}
+
+/// A permission prompt (`question`): nothing is written; the text goes after the answer.
+#[test]
+fn q_1_talk_waits_in_question_and_goes_after_the_answer() {
+    let (rig, eng) = raw_rig(false);
+    rig.send_hook(&eng, "PermissionRequest");
+    rig.events.wait_status(&eng, Status::Question);
+    talk(&rig);
+    std::thread::sleep(QUIET);
+    assert!(
+        !echoed(&rig, &eng).contains("talk about"),
+        "no write in question"
+    );
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 1);
+    // The operator answers the prompt; the tool runs, and its `PostToolUse` gives the text.
+    let answer = rig.post_tool_request(&eng).expect("the hook path answers");
+    assert!(answer["additionalContext"].as_str().unwrap().contains(TALK));
+}
+
+/// A draft of the operator in an idle terminal: the text waits, and the typed text stays. After
+/// the operator sends the draft and the turn ends, the text is pasted.
+#[test]
+fn q_1_talk_waits_for_a_draft_and_is_pasted_after_it() {
+    let (rig, eng) = raw_rig(false);
+    rig.send_hook(&eng, "Stop");
+    rig.events.wait_status(&eng, Status::Idle);
+    rig.tower.pty_write(&eng, b"half a sentence").unwrap();
+    rig.events
+        .wait("the draft flag", |e| e.latest(&eng).unwrap().draft);
+    talk(&rig);
+    std::thread::sleep(QUIET);
+    assert!(
+        !echoed(&rig, &eng).contains("talk about"),
+        "no paste with a draft"
+    );
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 1);
+    rig.send_hook(&eng, "UserPromptSubmit");
+    rig.events.wait_status(&eng, Status::Working);
+    rig.send_hook(&eng, "Stop");
+    wait_for("the paste after the draft", || {
+        echoed(&rig, &eng).contains(TALK)
+    });
+    wait_for("delivered", || {
+        rig.db().count_pending_messages("eng").unwrap() == 0
+    });
+}
+
+/// A working Codex: the text is pasted at once (W1.9).
+#[test]
+fn q_1_talk_to_a_working_codex_is_pasted_at_once() {
+    let (rig, eng) = raw_rig(true);
+    talk(&rig);
+    wait_for("the paste", || echoed(&rig, &eng).contains(TALK));
+    wait_for("delivered", || {
+        rig.db().count_pending_messages("eng").unwrap() == 0
+    });
 }

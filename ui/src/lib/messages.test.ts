@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockedTaskId, describeError, isFloorGone, isPathError, messageWaitText, noticePlan, programProblem, sandboxDown, splitFileError, tidyError } from "./messages";
+import { blockedTaskId, describeError, isFloorGone, isPathError, messageWaitText, noticePlan, talkWaitText, programProblem, sandboxDown, splitFileError, tidyError } from "./messages";
 
 describe("tidyError", () => {
     it("removes the code prefix and starts with a capital letter", () => {
@@ -160,5 +160,24 @@ describe("messageWaitText (W note 1.2, W1.11)", () => {
     });
     it("shows loop_suspected as an information toast that stays", () => {
         expect(noticePlan("loop_suspected")).toEqual({ tone: "info", stay: true });
+    });
+});
+
+describe("talkWaitText (W note 1.3, W1.12)", () => {
+    const base = { status: "idle", cli: "claude", draft: false, messageInInputBox: false };
+    it("gives no toast when the text goes in at once", () => {
+        expect(talkWaitText({ ...base }, "Ada")).toBeNull();
+        expect(talkWaitText({ ...base, status: "done" }, "Ada")).toBeNull();
+        expect(talkWaitText({ ...base, cli: "codex", status: "working" }, "Ada")).toBeNull();
+        expect(talkWaitText(undefined, "Ada")).toBeNull();
+        expect(talkWaitText({ ...base, status: "stopped" }, "Ada")).toBeNull();
+    });
+    it("says why the text waits: a working Claude, a draft, a prompt, a start, OpenCode at work", () => {
+        expect(talkWaitText({ ...base, status: "working" }, "Ada")).toBe("Waits for its next tool call.");
+        expect(talkWaitText({ ...base, draft: true }, "Ada")).toBe("Waits: you have unsent text here.");
+        expect(talkWaitText({ ...base, cli: "codex", status: "working", draft: true }, "Ada")).toBe("Waits: you have unsent text here.");
+        expect(talkWaitText({ ...base, status: "question" }, "Ada")).toBe("Waits: Ada shows a dialog.");
+        expect(talkWaitText({ ...base, status: "starting" }, "Ada")).toBe("Waits: Ada is starting.");
+        expect(talkWaitText({ ...base, cli: "opencode", status: "working" }, "Ada")).toBe("Waits for the end of the turn.");
     });
 });

@@ -114,7 +114,7 @@
         if (selected?.kind !== "asked" || busy) return;
         busy = true;
         error = null;
-        const reason = await store.talkAboutQuestion(selected.path, selected.question.id, selected.question.slug);
+        const reason = await store.talkAboutQuestion(selected.path, selected.question.id, selected.question.slug, selected.question.name);
         busy = false;
         if (reason !== null) error = `The message did not go: ${reason}`;
     }
