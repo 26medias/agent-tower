@@ -1,6 +1,6 @@
 # Agent Tower — product spec (draft 1)
 
-Status: draft 3, after gate 1 and one check of the repairs (probes in `probes/`). Working name: "Agent Tower".
+Status: accepted. The V1 build starts (order of the operator, 2026-12-01; the plan is `docs/plan-v1.md`). Earlier: draft 3, after gate 1 and one check of the repairs (probes in `probes/`). Working name: "Agent Tower".
 Date: 2026-11-19.
 
 Labels in this document:
@@ -942,7 +942,7 @@ Test levels: "unit" = `vitest` in `ui/` or `cargo test`; "mock e2e" = the mock p
 
 ### 11.10 Probes that are still necessary
 
-The tech lead describes them. The project manager gives them to `senior-engineer` or `frontend-engineer`.
+The project manager gives them to `senior-engineer`.
 
 **P1b — navigation of a frame, and the CSP of the main window. Before V1-M3.** Use the harness of P1 (`probes/p1/` in the worktree of T-5; the real binary under Xvfb; the frame with `sandbox="allow-scripts"` and the strict mod CSP of the contract 6.2; a listener that is not listed).
 

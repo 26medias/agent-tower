@@ -1,6 +1,6 @@
 # IPC contract — mods, layouts and themes (V1.0)
 
-Status: gate 1 passed (T-24). `senior-engineer` owns this file since task T-40, as he owns the other `docs/ipc-*.md` files. The tech lead decides each rule that changes the model or a frozen name.
+Status: accepted (gate 1, T-24; section 9 by T-40). The build starts (order of the operator, 2026-12-01; `docs/plan-v1.md`). `senior-engineer` owns this file, as he owns the other `docs/ipc-*.md` files. A rule that changes the model or a frozen name needs a decision of the operator, through Maya.
 
 This file is the public contract of V1.0. The decisions and their reasons are in `docs/spec.md`, section 11. The screens are in `docs/design/v1-layout-mods-theme.md` (the design note of Ines).
 
@@ -809,7 +809,7 @@ The watcher (PROBED, `.swarm/reports/T-7.md`):
 
 ## 10. `AGENTS.md` (outline)
 
-The app writes `<USER>/AGENTS.md` at each start. The final wording is for the technical writer. The content:
+The app writes `<USER>/AGENTS.md` at each start. The final wording is in `docs/guide/agents-md.md` (T-44). The content:
 
 1. **What this folder is.** `<NAME>` reads its mods, layouts and themes from this folder. The files that the app writes (section 1). Do not edit them. Do not write in `<STATE>`.
 2. **The rules for an agent.**
