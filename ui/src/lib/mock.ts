@@ -34,7 +34,7 @@ import type {
     TaskStatus,
     TaskView,
 } from "./types";
-import { SETUP_SLUG } from "./types";
+import { FLOOR_MANAGER_SLUG, SETUP_SLUG } from "./types";
 
 interface MockFloor {
     path: string;
@@ -1002,6 +1002,48 @@ export function createMockBackend(): Backend {
         return { ...s.view };
     }
 
+    /** The Floor Manager: one session for the floor with the picked CLI (W spec C.2). It resumes after a turn. */
+    function startFloorManager(path: string): SessionView {
+        const floor = floorOf(path);
+        const cli = floor.floorManagerCli;
+        if (cli === null) throw "REFUSED: pick the CLI of the Floor Manager first";
+        const old = floor.sessions.find((x) => x.slug === FLOOR_MANAGER_SLUG);
+        if (old && old.status !== "stopped") throw "floor-manager already has a live session. Stop it first.";
+        counter += 1;
+        const s: MockSession = {
+            view: {
+                sessionId: `s-${counter}`,
+                slug: FLOOR_MANAGER_SLUG,
+                status: "starting",
+                draft: false,
+                messageWaiting: false,
+                canResume: false,
+                cli,
+                model: null,
+                effort: null,
+                reportedModel: null,
+                accountTools: false,
+                messageInInputBox: false,
+            },
+            path,
+            log: [],
+            logSize: 0,
+            channel: null,
+            line: [],
+            timer: null,
+            onReady: [],
+        };
+        sessions.set(s.view.sessionId, s);
+        s.onReady.push(() => {
+            text(s, `\x1b[1;35mAgent Tower mock Floor Manager\x1b[0m (${cli}) of \x1b[1m${floor.name}\x1b[0m\r\n`);
+            text(s, "I can change the look of the floor and the team. Ask me.\r\n");
+            showPrompt(s);
+        });
+        changed(s);
+        schedule(s);
+        return { ...s.view };
+    }
+
     // ---- operator input: an echo terminal ----
 
     function echoInput(s: MockSession, bytes: Uint8Array): void {
@@ -1661,6 +1703,11 @@ export function createMockBackend(): Backend {
                 q.state = "discussing";
                 emit("questions-changed", { path: a.path });
                 return structuredClone(q);
+            }
+            case "floor_manager_start": {
+                const a = args<{ path: string; rows: number; cols: number }>(raw, ["path", "rows", "cols"]);
+                await sleep(config().startCallMs ?? 0);
+                return startFloorManager(a.path);
             }
             case "floor_manager_cli_get": {
                 const a = args<{ path: string }>(raw, ["path"]);

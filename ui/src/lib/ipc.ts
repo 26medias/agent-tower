@@ -320,6 +320,10 @@ export const floorManagerCliGet = (path: string) => call<CliKind | null>("floor_
 /** Store the CLI of the Floor Manager. It applies at its next start. */
 export const floorManagerCliSet = (path: string, cli: CliKind) => call<CliKind>("floor_manager_cli_set", { path, cli });
 
+/** Start the Floor Manager with its picked CLI, or resume its last session. `REFUSED:` with no CLI picked. */
+export const floorManagerStart = (path: string, rows: number, cols: number) =>
+    call<SessionView>("floor_manager_start", { path, rows, cols });
+
 /** The version of the app build, for example "0.1.51 (4debe1a)". */
 export const appVersion = () => call<string>("app_version", {});
 

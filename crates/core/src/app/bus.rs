@@ -359,6 +359,8 @@ pub struct TestHooks {
     /// A session of this slug that starts after it was set gets the scope "floor", as the Floor
     /// Manager (W spec C.2). The tests use it until the start of the Floor Manager exists (W1.15).
     pub floor_scope_slug: Mutex<Option<String>>,
+    /// The program and the arguments of the last Floor Manager start, after the view (test R-7).
+    pub floor_manager_spawn: Mutex<Option<(std::path::PathBuf, Vec<std::ffi::OsString>)>>,
 }
 
 /// See `TestHooks::before_status`.

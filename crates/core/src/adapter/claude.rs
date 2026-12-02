@@ -254,6 +254,12 @@ fn build_args(ctx: &StartContext, session_args: &[&str]) -> Result<Vec<OsString>
     }
     args.push("--settings".into());
     args.push(settings_json(&hook_command, ctx).into());
+    if ctx.floor_manager.is_some() {
+        // The Floor Manager (W spec C.2, control 3, PROBED): no built-in tool, and no MCP server
+        // but the server of the app (no claude.ai connector, no server of the operator).
+        args.push("--strict-mcp-config".into());
+        args.push("--tools=".into());
+    }
     args.push("--permission-mode".into());
     args.push(session_permission_mode(ctx).into());
     if let Some(model) = non_empty(&ctx.employee.model) {

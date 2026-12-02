@@ -87,6 +87,9 @@ Built in: W1.6 (the store, the commands in `src-tauri`), W1.7 (the dialog), W1.1
 |---|---|---|---|
 | `floor_manager_cli_get` | `path` | `CliKind` or null | The CLI that the operator picked for this floor (`programs.toml`, one key for each floor path). null: not picked yet; the UI shows the picker |
 | `floor_manager_cli_set` | `path`, `cli` | `CliKind` | Stores the choice. It applies at the next start of the Floor Manager. Errors: `NO_FLOOR:`, `BAD_ARGS:` (not `claude`, `codex` or `opencode`) |
+| `floor_manager_start` | `path`, `rows`, `cols` | `SessionView` | Starts the Floor Manager (slug `floor-manager`) with the picked CLI, in its `bwrap` view when `bwrap` works. It resumes its last session when that session had a turn and has the same CLI; else it starts fresh. Errors: `NO_FLOOR:`, `REFUSED:` (no CLI picked), "already has a live session" |
+
+The session of the Floor Manager is in `FloorView.sessions` with the slug `floor-manager`, as the setup session (`canResume` is true after a turn). It is not in `FloorView.employees`. The events of its session are the events of each session (`session-changed`). The picker of the UI uses `codex_sandbox_probe` (`docs/ipc-final.md`) to know if the view works: with `works`, each CLI starts in the view; with `fails` or `missing`, the Floor Manager starts with no view.
 
 Built in: W1.15.
 

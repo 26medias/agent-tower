@@ -835,10 +835,14 @@ try {
         setupStops.length === 1 && typeof setupStops[0].args.sessionId === "string" && setupTab === 1,
         JSON.stringify(setupStops.map((c) => c.args)),
     );
-    await page.waitForSelector("button.setup:not(.stop-setup)");
+    // W note 3: after the setup (the floor has a description now), the main button is `Floor manager`, and the setup
+    // agent is in the menu "More".
+    await page.waitForSelector('[data-testid="floor-manager"]');
     check(
-        "after the stop the button offers Run the setup agent again",
-        (await page.locator("button.setup").innerText()) === "Run the setup agent" && (await page.locator("button.stop-setup").count()) === 0,
+        "after the stop the main button is Floor manager, and More offers Run the setup agent again",
+        (await page.locator('[data-testid="floor-manager"]').innerText()).trim() === "Floor manager" &&
+            (await page.locator('[data-testid="more-menu"] button.setup').innerText()).trim() === "Run the setup agent" &&
+            (await page.locator("button.stop-setup").count()) === 0,
     );
 
     // 14. A floor can be forgotten from the floor list, also a missing one.
@@ -1605,7 +1609,9 @@ try {
 
     // 17f. The setup agent button.
     await setMock({ startCallMs: 700, startingMs: 600_000 });
-    await page.click("button.setup:not(.stop-setup)");
+    // After the setup the setup agent is in the menu "More" (W note 3).
+    await page.click('[data-testid="more"]');
+    await page.click('[data-testid="more-menu"] button.setup');
     await page.click("button.cli-codex");
     await page.waitForSelector("button.setup[aria-busy=true]");
     check(
@@ -1623,7 +1629,7 @@ try {
     await page.evaluate((id) => window.__towerMock.leaveStarting(id), await sid());
     await page.waitForSelector("[data-starting]", { state: "detached" });
     await page.click("button.setup");
-    await page.waitForSelector("button.setup:not(.stop-setup)");
+    await page.waitForSelector('[data-testid="floor-manager"]');
 
     // 17g. The slow hint after 10 s and the "still starting" line after 90 s, with a fake clock.
     await setMock({ startCallMs: 0, startingMs: 600_000 });

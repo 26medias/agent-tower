@@ -7,6 +7,7 @@
     import ResizeHandle from "$lib/components/ResizeHandle.svelte";
     import SettingsPanel from "$lib/components/SettingsPanel.svelte";
     import QuestionDialog from "$lib/components/QuestionDialog.svelte";
+    import FloorManagerPicker from "$lib/components/FloorManagerPicker.svelte";
     import Tabs from "$lib/components/Tabs.svelte";
     import TaskBoard from "$lib/components/TaskBoard.svelte";
     import TaskReader from "$lib/components/TaskReader.svelte";
@@ -77,6 +78,12 @@
             e.stopPropagation();
             store.openQuestionDialog();
         }
+        // Ctrl+Shift+M opens the tab of the Floor Manager, or starts it (W note 3).
+        if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "m") {
+            e.preventDefault();
+            e.stopPropagation();
+            if (store.floorView && store.floorView.description) void store.openFloorManager();
+        }
     }
 </script>
 
@@ -114,6 +121,10 @@
 
 {#if store.reader !== null}
     <TaskReader />
+{/if}
+
+{#if store.fmPicker !== null}
+    <FloorManagerPicker />
 {/if}
 
 {#if store.questionDialogOpen}

@@ -2,7 +2,7 @@
     import { messageWaitText } from "$lib/messages";
     import { CLI_NAMES, sessionLine } from "$lib/models";
     import { store } from "$lib/store.svelte";
-    import { SETUP_SLUG } from "$lib/types";
+    import { FLOOR_MANAGER_SLUG, SETUP_SLUG } from "$lib/types";
     import StatusDot from "./StatusDot.svelte";
 
     // Two employees with the same name get their role in the tab, so that the tabs differ.
@@ -19,6 +19,7 @@
 
     function nameOf(slug: string): string {
         if (slug === SETUP_SLUG) return "Setup";
+        if (slug === FLOOR_MANAGER_SLUG) return "Floor manager";
         const emp = store.floorView?.employees.find((e) => e.slug === slug);
         if (!emp) return slug;
         return doubles.has(emp.name.trim().toLowerCase()) ? `${emp.name} (${emp.role})` : emp.name;
@@ -39,14 +40,24 @@
             class:stopped={tab.status === "stopped"}
             class:asking={tab.status === "question"}
             class:needs={request !== undefined}
+            class:fm={tab.slug === FLOOR_MANAGER_SLUG}
             data-session={tab.sessionId}
             data-status={tab.status}
+            data-slug={tab.slug}
+            role="presentation"
+            oncontextmenu={(e) => {
+                // The menu of the tab of the Floor Manager: "Change the CLI…" (W note 3).
+                if (tab.slug !== FLOOR_MANAGER_SLUG) return;
+                e.preventDefault();
+                void store.changeFloorManagerCli();
+            }}
         >
             <button
                 type="button"
                 class="main"
                 role="tab"
                 aria-selected={tab.sessionId === store.activeId}
+                title={tab.slug === FLOOR_MANAGER_SLUG ? "Right-click: Change the CLI…" : undefined}
                 onclick={() => store.openTab(tab.sessionId)}
             >
                 <StatusDot status={tab.status} spin />
@@ -135,6 +146,21 @@
         border-bottom: 0;
         border-radius: 6px 6px 0 0;
         margin-bottom: -2px;
+    }
+
+    /* The tab of the Floor Manager: first in the row, then a gap of 8 px and a line of 1 px (W note 3). */
+    .tab.fm {
+        position: relative;
+        margin-right: 8px;
+    }
+
+    .tab.fm::after {
+        content: "";
+        position: absolute;
+        top: 4px;
+        right: -5px;
+        bottom: 4px;
+        border-right: 1px solid var(--line);
     }
 
     .tab.active {

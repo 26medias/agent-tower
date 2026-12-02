@@ -6,7 +6,7 @@
     import { splitFileError, tidyError } from "$lib/messages";
     import { resumeButton, resumeWho } from "$lib/resume";
     import { store } from "$lib/store.svelte";
-    import { SETUP_SLUG, type CliKind } from "$lib/types";
+    import { FLOOR_MANAGER_SLUG, SETUP_SLUG, type CliKind } from "$lib/types";
     import Spinner from "./Spinner.svelte";
 
     const view = $derived(store.floorView);
@@ -21,6 +21,8 @@
     // True from the click on a CLI button ("claude", "codex" or "OpenCode") until the command returns (see store.launch).
     const setupBusy = $derived(store.isBusy(SETUP_SLUG));
     const needsSetup = $derived(view !== null && !view.description && !setupRunning);
+    // After the setup, the main button is `Floor manager` (W note 3). It opens its tab, or starts it.
+    const fmBusy = $derived(store.isBusy(FLOOR_MANAGER_SLUG));
 
     // The button "Resume the last team (N)" (docs/ipc-m3.md). The app resumes one employee at a time.
     const resume = $derived(resumeButton(view?.resumable ?? [], view?.resumeProgress ?? null));
@@ -184,6 +186,19 @@
                 {#if resume.busy || resumeBusy}<Spinner size={11} />{/if}
                 {resume.text}
             </button>
+        {:else if !needsSetup}
+            <button
+                type="button"
+                class="fm main ghost"
+                data-testid="floor-manager"
+                disabled={store.gone || fmBusy}
+                aria-busy={fmBusy}
+                title={store.goneTitle("The Floor Manager changes the look of the floor and the team. It does not touch the project files. Ctrl+Shift+M")}
+                onclick={() => store.openFloorManager()}
+            >
+                {#if fmBusy}<Spinner size={11} />{/if}
+                Floor manager
+            </button>
         {:else}
             <button
                 type="button"
@@ -211,7 +226,22 @@
                 </button>
                 <!-- Always in the page, hidden while the menu is closed. -->
                 <div class="menu" role="menu" hidden={!moreOpen} data-testid="more-menu">
-                    {#if resume.visible && !setupRunning && !setupBusy}
+                    {#if resume.visible && !needsSetup}
+                        <button
+                            type="button"
+                            role="menuitem"
+                            class="fm-item"
+                            disabled={store.gone}
+                            title={store.goneTitle()}
+                            onclick={() => {
+                                moreOpen = false;
+                                void store.openFloorManager();
+                            }}
+                        >
+                            Floor manager…
+                        </button>
+                    {/if}
+                    {#if (resume.visible || !needsSetup) && !setupRunning && !setupBusy}
                         <button
                             type="button"
                             role="menuitem"

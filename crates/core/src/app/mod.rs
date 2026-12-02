@@ -36,6 +36,7 @@
 mod attention;
 mod bus;
 mod efficiency;
+mod floor_manager;
 mod floor_tools;
 mod floors_watch;
 mod folder;
@@ -96,6 +97,7 @@ pub use bus::{
     EFFICIENCY_OFFICER, EXCHANGE_LIMIT, EXCHANGE_NOTE_AT, EXCHANGE_WINDOW, HOOK_CONTEXT_MAX_CHARS,
     LOOP_WINDOW_MS, START_LIMIT, START_WINDOW, STOP_HOOK_HEADER, TestHooks,
 };
+pub use floor_manager::FLOOR_MANAGER_FIRST_MESSAGE;
 pub use floor_tools::{MAIN_PROJECT, PolicyRaise, Proposal};
 pub use live::{SCROLLBACK_LIMIT, STOP_BLOCK_LIMIT};
 pub use mcp::{FIRST_BYTE_TIMEOUT, MAX_CONNECTIONS, McpLimits, REQUEST_DEADLINE};
@@ -643,6 +645,8 @@ enum Target<'a> {
     Employee(&'a str),
     /// The setup session (the slug is `SETUP_SLUG`), with this CLI.
     Setup(CliKind),
+    /// The Floor Manager (the slug is `FLOOR_MANAGER_SLUG`), with this CLI.
+    FloorManager(CliKind),
 }
 
 /// Removes the reservation of an employee when it goes out of scope.
@@ -841,6 +845,13 @@ impl TowerCore {
         &self.socket
     }
 
+    /// The program and the arguments of the last start of a Floor Manager, after the view
+    /// (test R-7). `None` before the first start.
+    #[doc(hidden)]
+    pub fn test_floor_manager_spawn(&self) -> Option<(PathBuf, Vec<std::ffi::OsString>)> {
+        locked(&self.test_hooks.floor_manager_spawn).clone()
+    }
+
     /// The URL of the MCP endpoint of the app, for example `http://127.0.0.1:41234/mcp`. It is
     /// not secret: a call needs the token of a session.
     pub fn mcp_url(&self) -> &str {
@@ -930,9 +941,12 @@ impl TowerCore {
         }
         // The rules of the operator for this floor go too. A new floor at the same path starts
         // with no rule.
-        if settings::has_floor_rules(&self.logo_env.config_file, &key) {
+        if settings::has_floor_rules(&self.logo_env.config_file, &key)
+            || settings::floor_manager_cli(&self.logo_env.config_file, &key).is_some()
+        {
             settings::update(&self.logo_env.config_file, |table| {
                 settings::forget_floor_rules(table, &key);
+                settings::forget_floor_manager_cli(table, &key);
             })
             .map_err(|e| io_message("cannot write the app config", e))?;
         }
@@ -1166,7 +1180,7 @@ impl TowerCore {
     }
 
     fn floor_view(&self, floor: &FloorHandle) -> Result<FloorView> {
-        let (name, brand, defaults, loaded, records, setup_record, marks) = {
+        let (name, brand, defaults, loaded, records, setup_record, fm_record, marks) = {
             let store = locked(&floor.store);
             let mut loaded = store.read_employees()?;
             // The slug `setup` is reserved. A file with that slug is an error, not an employee.
@@ -1191,7 +1205,21 @@ impl TowerCore {
                 };
                 records.push(record);
             }
-            let setup_record = store.db().last_session(SETUP_SLUG)?;
+            let setup_record = store
+                .db()
+                .last_session(SETUP_SLUG)?
+                .map(|record| (record, false));
+            let fm_record = match store.db().last_session(FLOOR_MANAGER_SLUG)? {
+                Some(record) => {
+                    let cli = settings::floor_manager_cli(&self.logo_env.config_file, &floor.path)
+                        .or(record.cli)
+                        .unwrap_or(CliKind::Claude);
+                    let resumable =
+                        matches!(resume_check(store.db(), &record, cli)?, ResumeCheck::Yes(_));
+                    Some((record, resumable))
+                }
+                None => None,
+            };
             let marks = store.db().resume_marks()?;
             (
                 store.floor().name.clone(),
@@ -1200,6 +1228,7 @@ impl TowerCore {
                 loaded,
                 records,
                 setup_record,
+                fm_record,
                 marks,
             )
         };
@@ -1245,36 +1274,41 @@ impl TowerCore {
                     });
                 }
             }
-            // The setup session: the live one, or the last one. It never resumes.
-            let live = registry
-                .live
-                .values()
-                .find(|l| l.path == floor.path && l.slug == SETUP_SLUG && !l.exited());
-            if let Some(live) = live {
-                setup_session_id = Some(live.id.clone());
-                sessions.push(live.view());
-            } else if let Some(record) = setup_record {
-                let starting = registry
-                    .reserved
-                    .contains(&(floor.path.clone(), SETUP_SLUG.to_owned()));
-                sessions.push(SessionView {
-                    session_id: record.app_session_id,
-                    slug: SETUP_SLUG.to_owned(),
-                    status: if starting {
-                        Status::Starting
-                    } else {
-                        Status::Stopped
-                    },
-                    draft: false,
-                    message_waiting: false,
-                    can_resume: false,
-                    account_tools: None,
-                    cli: record.cli,
-                    model: record.model,
-                    effort: record.effort,
-                    reported_model: None,
-                    message_in_input_box: false,
-                });
+            // The setup session and the Floor Manager: the live one, or the last one. The setup
+            // session never resumes; the Floor Manager resumes a session that had a turn.
+            for (slug, record) in [(SETUP_SLUG, setup_record), (FLOOR_MANAGER_SLUG, fm_record)] {
+                let live = registry
+                    .live
+                    .values()
+                    .find(|l| l.path == floor.path && l.slug == slug && !l.exited());
+                if let Some(live) = live {
+                    if slug == SETUP_SLUG {
+                        setup_session_id = Some(live.id.clone());
+                    }
+                    sessions.push(live.view());
+                } else if let Some((record, resumable)) = record {
+                    let starting = registry
+                        .reserved
+                        .contains(&(floor.path.clone(), slug.to_owned()));
+                    sessions.push(SessionView {
+                        session_id: record.app_session_id,
+                        slug: slug.to_owned(),
+                        status: if starting {
+                            Status::Starting
+                        } else {
+                            Status::Stopped
+                        },
+                        draft: false,
+                        message_waiting: false,
+                        can_resume: !starting && resumable,
+                        account_tools: None,
+                        cli: record.cli,
+                        model: record.model,
+                        effort: record.effort,
+                        reported_model: None,
+                        message_in_input_box: false,
+                    });
+                }
             }
         }
         let (logo_busy, logo_error) = {
@@ -1681,13 +1715,22 @@ impl TowerCore {
         if self.closed.load(Ordering::SeqCst) {
             return Err(TowerError::Closing);
         }
-        let (slug, setup_cli) = match target {
-            Target::Employee(slug) => (slug, None),
-            Target::Setup(cli) => (SETUP_SLUG, Some(cli)),
+        let (slug, setup_cli, fm_cli) = match target {
+            Target::Employee(slug) => (slug, None, None),
+            Target::Setup(cli) => (SETUP_SLUG, Some(cli), None),
+            Target::FloorManager(cli) => (FLOOR_MANAGER_SLUG, None, Some(cli)),
         };
+        // The setup session and the Floor Manager are not employees: no team, no worktree, no
+        // rules of the floor, no restore mark.
+        let special = setup_cli.is_some() || fm_cli.is_some();
         if setup_cli.is_none() && slug == SETUP_SLUG {
             return Err(other(format!(
                 "the slug \"{SETUP_SLUG}\" is the setup session. Use setup_start."
+            )));
+        }
+        if fm_cli.is_none() && slug == FLOOR_MANAGER_SLUG {
+            return Err(other(format!(
+                "the slug \"{FLOOR_MANAGER_SLUG}\" is the Floor Manager. Use floor_manager_start."
             )));
         }
         let floor = self.floor_handle(path)?;
@@ -1698,14 +1741,15 @@ impl TowerCore {
         let (employee, previous, other_cli, team, floor_allow) = {
             let store = locked(&floor.store);
             // The team goes into the instructions. The setup session has none.
-            let team = if setup_cli.is_some() {
+            let team = if special {
                 Vec::new()
             } else {
                 store.read_employees()?.employees
             };
-            let mut employee = match setup_cli {
-                Some(cli) => setup_employee(cli, &floor.path),
-                None => team
+            let mut employee = match (setup_cli, fm_cli) {
+                (Some(cli), _) => setup_employee(cli, &floor.path),
+                (None, Some(cli)) => floor_manager::floor_manager_employee(cli),
+                (None, None) => team
                     .iter()
                     .find(|e| e.slug == slug)
                     .cloned()
@@ -1759,7 +1803,7 @@ impl TowerCore {
             // The rules of the operator for this floor, from the app config (never from
             // `floor.toml`: an agent can write that file). A rule that does not pass the check
             // is dropped here and never reaches the CLI.
-            let floor_allow = if setup_cli.is_some() {
+            let floor_allow = if special {
                 Vec::new()
             } else {
                 valid_allow_rules(
@@ -1771,7 +1815,7 @@ impl TowerCore {
         };
         // Worktrees: only a floor that is the top of a git repository with a commit, on a
         // branch, gets them. The setup session never does (it writes `.swarm/` files).
-        let worktrees = setup_cli.is_none()
+        let worktrees = !special
             && matches!(
                 gitwork::repo_state(&floor.path),
                 gitwork::RepoState::Ready { .. }
@@ -1781,7 +1825,7 @@ impl TowerCore {
         // `codex_sandbox` is the EFFECTIVE state of this start. The instructions and the adapter
         // follow it. "Always" needs a sandbox that works now (D1 of the review) and refuses the
         // start otherwise. "Automatic" falls back to full access (decision of 2026-11-21).
-        let codex_sandbox = if setup_cli.is_none() && employee.cli == CliKind::Codex {
+        let codex_sandbox = if !special && employee.cli == CliKind::Codex {
             match settings::codex_sandbox_mode(&self.logo_env.config_file) {
                 CodexSandboxMode::Off => false,
                 CodexSandboxMode::On => {
@@ -1840,6 +1884,11 @@ impl TowerCore {
                     .map_err(|e| io_message("cannot write the OpenCode plugin", e))?;
             }
         }
+        // The start folder of the Floor Manager: its working folder and the private home of its CLI.
+        let fm_start = match fm_cli {
+            Some(cli) => Some(self.make_floor_manager_folder(&floor, cli)?),
+            None => None,
+        };
         let id = Uuid::new_v4().to_string();
         let log_path = floor.log_path(&id);
         // The token of this session. It leaves the map when the session ends (`status_hook`).
@@ -1874,7 +1923,7 @@ impl TowerCore {
             floor_allow,
             codex_sandbox,
             claude_auto: settings::claude_auto_mode(&self.logo_env.config_file),
-            instructions: Some(if setup_cli.is_some() {
+            instructions: Some(if special {
                 instructions(&employee, None, &floor.path, false, false)
             } else {
                 instructions(
@@ -1886,7 +1935,7 @@ impl TowerCore {
                 )
             }),
             employee: employee.clone(),
-            cwd: floor.path.clone(),
+            cwd: fm_start.clone().unwrap_or_else(|| floor.path.clone()),
             app_session_id: id.clone(),
             socket: self.socket.clone(),
             hook_program,
@@ -1899,14 +1948,23 @@ impl TowerCore {
                 path: log_path.clone(),
                 max_bytes: self.log_limit,
             }),
+            floor_manager: fm_start.clone(),
         };
         let adapter = (self.adapters)(employee.cli);
-        let plan = match &previous {
+        let mut plan = match &previous {
             Some(cli_id) => adapter.resume(&ctx, cli_id),
             None => adapter.start(&ctx),
         }
         .map_err(|e| other(e.to_string()))?;
         drop(adapter);
+        // The Floor Manager runs in its file system view when `bwrap` works (W spec C.2).
+        if let Some(start) = &fm_start {
+            if let Some(view) = self.floor_manager_view(employee.cli, start) {
+                plan.spec = crate::adapter::view::wrap(plan.spec, &view);
+            }
+            *locked(&self.test_hooks.floor_manager_spawn) =
+                Some((plan.spec.program.clone(), plan.spec.args.clone()));
+        }
 
         // The row is in the database BEFORE the process starts. If the CLI session ID is known
         // (Claude, and every resume), it is in the row at once.
@@ -1972,7 +2030,14 @@ impl TowerCore {
             cli: employee.cli,
             model: non_empty(employee.model.as_deref()),
             effort: non_empty(employee.effort.as_deref()),
-            on_question: Some(self.question_hook(&floor, setup_cli.is_some())),
+            on_question: Some(self.question_hook(
+                &floor,
+                match (setup_cli, fm_cli) {
+                    (Some(_), _) => Some(("Setup agent", "Setup")),
+                    (None, Some(_)) => Some(("Floor Manager", "Floor Manager")),
+                    (None, None) => None,
+                },
+            )),
             // The Stop hook delivers messages to Claude and Codex employees (spec 4.5, item N14,
             // closed), and the `PostToolUse` hook to a working Claude (W spec A.4). The setup
             // session has no token, so it has no hook.
@@ -1984,7 +2049,7 @@ impl TowerCore {
             .live
             .insert(id.clone(), Arc::clone(&live));
         // The restore list: this employee has a live session now. A crash of the app keeps it.
-        if setup_cli.is_none() {
+        if !special {
             self.add_resume_mark(&floor, slug);
         }
         // From here the status thread removes the token when the session ends.
@@ -2007,7 +2072,7 @@ impl TowerCore {
             learn_id,
         ) {
             live.kill();
-            if setup_cli.is_none() {
+            if !special {
                 self.clear_resume_mark(&floor.path, slug);
             }
             if let Some(token) = &token_text {
@@ -2022,15 +2087,21 @@ impl TowerCore {
     /// What the status thread of a session runs when the status changes to `question`: tell the
     /// observer, with the name and the role of the employee and the name of the floor, so the
     /// shell can show a desktop notification (`notify`).
-    fn question_hook(&self, floor: &Arc<FloorHandle>, is_setup: bool) -> live::QuestionHook {
+    /// `who`: the name and the role of a session that is not an employee (the setup agent, the
+    /// Floor Manager). `None`: the employee of the session, from its file.
+    fn question_hook(
+        &self,
+        floor: &Arc<FloorHandle>,
+        who: Option<(&'static str, &'static str)>,
+    ) -> live::QuestionHook {
         let floor = Arc::clone(floor);
         let notifier = Arc::clone(&self.notifier);
         let config_file = self.logo_env.config_file.clone();
         Arc::new(move |live, old| {
             let (floor_name, who) = {
                 let store = locked(&floor.store);
-                let who = if is_setup {
-                    Some(("Setup agent".to_owned(), "Setup".to_owned()))
+                let who = if let Some((name, role)) = who {
+                    Some((name.to_owned(), role.to_owned()))
                 } else {
                     store.read_employees().ok().and_then(|loaded| {
                         loaded
@@ -2454,7 +2525,7 @@ fn repair_orphans(store: &FloorStore) {
         .employees
         .iter()
         .map(|employee| employee.slug.as_str())
-        .chain([SETUP_SLUG]);
+        .chain([SETUP_SLUG, FLOOR_MANAGER_SLUG]);
     for slug in slugs {
         if let Ok(Some(record)) = store.db().last_session(slug)
             && record.ended_at.is_none()

@@ -611,6 +611,71 @@ fn the_logo_settings_and_setup_commands_work_through_the_ipc_with_the_contract_s
 }
 
 #[test]
+fn the_floor_manager_commands_work_through_the_ipc_with_the_contract_names() {
+    let app = app();
+    let path = app.path();
+    app.call("floor_create", json!({ "path": path, "name": "Acme" }))
+        .unwrap();
+    assert_eq!(
+        app.call("floor_manager_cli_get", json!({ "path": path }))
+            .unwrap(),
+        Value::Null
+    );
+    let refused = app
+        .call(
+            "floor_manager_start",
+            json!({ "path": path, "rows": 24, "cols": 80 }),
+        )
+        .unwrap_err();
+    assert!(refused.starts_with("REFUSED:"), "{refused}");
+    let bad = app
+        .call(
+            "floor_manager_cli_set",
+            json!({ "path": path, "cli": "gemini" }),
+        )
+        .unwrap_err();
+    assert!(bad.starts_with("BAD_ARGS:"), "{bad}");
+    assert_eq!(
+        app.call(
+            "floor_manager_cli_set",
+            json!({ "path": path, "cli": "claude" })
+        )
+        .unwrap(),
+        json!("claude")
+    );
+    assert_eq!(
+        app.call("floor_manager_cli_get", json!({ "path": path }))
+            .unwrap(),
+        json!("claude")
+    );
+    let session = app
+        .call(
+            "floor_manager_start",
+            json!({ "path": path, "rows": 24, "cols": 80 }),
+        )
+        .unwrap();
+    let id = session["sessionId"].as_str().unwrap().to_owned();
+    assert_eq!(session["slug"], "floor-manager");
+    app.wait_event("idle after the first turn", |e| {
+        e["session"]["sessionId"] == json!(id) && e["session"]["status"] == "idle"
+    });
+    let floor = app.call("floor_open", json!({ "path": path })).unwrap();
+    assert!(
+        floor["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["slug"] == "floor-manager" && s["sessionId"] == json!(id))
+    );
+    app.call("session_stop", json!({ "sessionId": id }))
+        .unwrap();
+    app.wait_event("stopped", |e| {
+        e["session"]["sessionId"] == json!(id) && e["session"]["status"] == "stopped"
+    });
+    let _ = &app.dir;
+}
+
+#[test]
 fn the_model_and_defaults_commands_work_through_the_ipc_with_the_contract_shapes() {
     let app = app();
     let path = app.path();

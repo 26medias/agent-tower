@@ -309,6 +309,9 @@ impl TestAdapter {
                 "forced test failure".to_owned(),
             ));
         }
+        // `fake-cli` writes its files in `<cwd>/.swarm/state`. The Floor Manager starts in its
+        // own start folder, which has no such folder.
+        std::fs::create_dir_all(ctx.cwd.join(".swarm/state")).expect("make the state folder");
         let cli_id = match (resume, self.kind) {
             (Some(resume), _) => resume.to_owned(),
             (None, CliKind::Claude) => format!("claude-{}", &id[..8]),
