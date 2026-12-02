@@ -140,6 +140,7 @@ Other dialogs:
 Pass for a CLI: steps 1, 2 and 4 (gate ON) pass.
 
 **The record of P8 (T-60, 2026-11-25).** Codex 0.171.0: PASS, `SETTLE` 128 ms. Claude 2.1.332: FAIL at step 1 (it waits for `PreToolUse`, not for `PermissionRequest`); its `SETTLE` would be 368 ms. OpenCode: NOT TRACED (the run waits for the reset of the Z.AI plan). The time between `PreToolUse` and a Claude dialog also depends on the hooks of the operator, which run in each session (an `rtk` hook rewrote `ls`).
+**T-110 (2026-12-02), after the review of the delivery part:** the paste in `working` for Codex is behind the setting `[codex] paste_in_working`, default OFF (decision of Maya); `request_user_input` is a question tool; a dialog counts as open until the `PostToolUse` with its `tool_use_id` or the turn end (parallel tool calls). The check of Codex 0.172.0: `.swarm/reports/T-110.md`.
 
 **Acceptance (a person).**
 1. Give the CEO a long task. While it works, the PM sends it a correction. For a Codex CEO the correction shows in its terminal at once. For a Claude CEO it reaches the turn at its next tool call (no terminal write). The CEO acts on it before its turn ends.

@@ -2821,6 +2821,34 @@ fn the_setup_session_never_gets_a_block() {
 /// A rig with a live `ceo` (fake-cli) and a raw CODEX `eng` session that the test drives. Codex
 /// stays `starting` until its first hook event, so the session is `working` after the prompt.
 fn rig_with_raw_codex() -> (Rig, String) {
+    raw_codex_with(true, "exec sleep 120")
+}
+
+/// A raw Codex session in `working`, with the setting `codex_paste_in_working` and a shell line.
+fn raw_codex_with(paste_in_working: bool, line: &str) -> (Rig, String) {
+    let rig = Rig::new();
+    rig.create_floor();
+    rig.add_employee("eng", Some("ceo"));
+    rig.make_codex("eng");
+    rig.tower
+        .settings_set_codex_paste_in_working(paste_in_working)
+        .unwrap();
+    rig.start("ceo");
+    rig.live_idle("ceo");
+    *lock(&rig.shared.program) = Some((
+        PathBuf::from("/bin/sh"),
+        vec!["-c".to_owned(), line.to_owned()],
+    ));
+    let id = rig.start("eng").session_id;
+    raw_work(&rig, &id);
+    (rig, id)
+}
+
+/// T-110 item 2c, acceptance: with the default settings (`codex_paste_in_working` off), a
+/// message for a working Codex is not pasted. It goes in at the end of the turn, by the Stop
+/// block.
+#[test]
+fn t110_with_the_default_setting_a_working_codex_gets_its_message_at_the_end_of_the_turn() {
     let rig = Rig::new();
     rig.create_floor();
     rig.add_employee("eng", Some("ceo"));
@@ -2828,9 +2856,138 @@ fn rig_with_raw_codex() -> (Rig, String) {
     rig.start("ceo");
     rig.live_idle("ceo");
     raw_program(&rig);
-    let id = rig.start("eng").session_id;
-    raw_work(&rig, &id);
-    (rig, id)
+    let eng = rig.start("eng").session_id;
+    raw_work(&rig, &eng);
+    let sent = rig.tool(
+        "ceo",
+        "send",
+        json!({"to": "eng", "text": "use the blue one"}),
+    );
+    assert!(!sent.is_error, "{sent:?}");
+    std::thread::sleep(QUIET);
+    assert!(!echoed(&rig, &eng).contains("blue"), "no paste in working");
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 1);
+    let answer = rig.stop_request(&eng, false).expect("a block answer");
+    assert_eq!(answer["decision"], "block");
+    assert!(
+        answer["reason"]
+            .as_str()
+            .unwrap()
+            .contains("use the blue one")
+    );
+    wait_for("the row is delivered", || {
+        rig.db().count_pending_messages("eng").unwrap() == 0
+    });
+}
+
+/// T-110 item 1 at the app level: parallel tool calls of a working Codex (setting on). B shows
+/// its dialog; the `PostToolUse` of A gives `working`. A message must not be pasted.
+#[test]
+fn t110_no_paste_into_a_working_codex_while_a_parallel_dialog_shows() {
+    let (rig, eng) = rig_with_raw_codex();
+    for event in [
+        json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "a"}),
+        json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "b"}),
+        json!({"hook_event_name": "PermissionRequest", "tool_name": "Bash"}),
+    ] {
+        rig.send_hook_json(&eng, event);
+    }
+    rig.events.wait_status(&eng, Status::Question);
+    rig.send_hook_json(
+        &eng,
+        json!({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_use_id": "a"}),
+    );
+    rig.events.wait("working again", |e| {
+        e.latest(&eng).unwrap().status == Status::Working
+    });
+    let sent = rig.tool(
+        "ceo",
+        "send",
+        json!({"to": "eng", "text": "use the blue one"}),
+    );
+    assert!(!sent.is_error, "{sent:?}");
+    std::thread::sleep(QUIET);
+    assert!(
+        !echoed(&rig, &eng).contains("blue"),
+        "no paste into the dialog"
+    );
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 1);
+    // The turn ends: the Stop block gives it.
+    let answer = rig.stop_request(&eng, false).expect("a block answer");
+    assert!(
+        answer["reason"]
+            .as_str()
+            .unwrap()
+            .contains("use the blue one")
+    );
+}
+
+/// T-110 item 7: the paste of a long message stops (the CLI does not read), and its text is in
+/// the input box. The Stop block gives the other messages, not that one. When the operator
+/// sends the text (`UserPromptSubmit`), it is delivered, and no path gives it again.
+#[test]
+fn t110_a_message_in_the_input_box_is_not_given_again_and_is_delivered_when_sent() {
+    // A raw terminal that does not read takes about 14 KB, so the paste stops.
+    let (rig, eng) = raw_codex_with(true, "stty raw -echo; exec sleep 120");
+    let long = format!("LONG{}", "z".repeat(19_000));
+    let sent = rig.tool("ceo", "send", json!({"to": "eng", "text": long}));
+    assert!(!sent.is_error, "{sent:?}");
+    rig.events.wait("the text is in the input box", |e| {
+        e.latest(&eng).unwrap().message_in_input_box
+    });
+    let sent = rig.tool("ceo", "send", json!({"to": "eng", "text": "short one"}));
+    assert!(!sent.is_error, "{sent:?}");
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 2);
+
+    let answer = rig.stop_request(&eng, false).expect("a block answer");
+    let reason = answer["reason"].as_str().unwrap();
+    assert!(reason.contains("short one"), "{reason}");
+    assert!(
+        !reason.contains("LONGzzz"),
+        "the text in the input box went again"
+    );
+    wait_for("only the long one waits", || {
+        rig.db().count_pending_messages("eng").unwrap() == 1
+    });
+
+    // The operator sends the text of the input box.
+    rig.send_hook(&eng, "UserPromptSubmit");
+    std::thread::sleep(QUIET);
+    assert!(rig.stop_request(&eng, true).is_none(), "nothing to give");
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 0);
+}
+
+/// T-110 item 6: the answer of the hook path is late (after the limit of the hook program).
+/// It is not written, and the message is not marked delivered.
+#[test]
+fn t110_a_late_post_tool_answer_is_not_sent_and_marks_nothing() {
+    let hooks = Arc::new(TestHooks::default());
+    let rig = Rig::with({
+        let hooks = Arc::clone(&hooks);
+        move |config| config.test_hooks = hooks
+    });
+    rig.create_floor();
+    rig.add_employee("eng", Some("ceo"));
+    rig.start("ceo");
+    rig.live_idle("ceo");
+    raw_program(&rig);
+    let eng = rig.start("eng").session_id;
+    rig.send_hook(&eng, "SessionStart");
+    rig.events.wait_status(&eng, Status::Idle);
+    raw_work(&rig, &eng);
+    let sent = rig.tool(
+        "ceo",
+        "send",
+        json!({"to": "eng", "text": "use the blue one"}),
+    );
+    assert!(!sent.is_error, "{sent:?}");
+    *lock(&hooks.before_post_tool_send) = Some(Arc::new(|| {
+        std::thread::sleep(Duration::from_millis(400));
+    }));
+    assert!(rig.post_tool_request(&eng).is_none(), "a late answer");
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 1);
+    *lock(&hooks.before_post_tool_send) = None;
+    assert!(rig.post_tool_request(&eng).is_some(), "in time");
 }
 
 /// The operator types text in the terminal of a raw session and does not send it. A working
@@ -2933,13 +3090,15 @@ fn a_codex_stop_is_blocked_five_times_in_a_row_then_the_paste_path_delivers() {
 /// The acceptance test of W1.9 (W spec A.4, G7 and D5), with the real programs and the Codex
 /// flavour of the fake CLI: a message for a working Codex goes in at once, by the paste, while
 /// the turn runs. No `Stop` block is needed for it. (Before W1.9 this message waited for the
-/// `Stop` block; that path is now for a Codex with a draft, see the tests above.)
+/// `Stop` block; that path is now for a Codex with a draft, see the tests above.) Only with the
+/// setting `codex_paste_in_working` on (T-110 item 2c).
 #[test]
 fn a_message_for_a_working_codex_is_pasted_at_once() {
     let rig = Rig::new();
     rig.create_floor();
     rig.add_employee("eng", Some("ceo"));
     rig.make_codex("eng");
+    rig.tower.settings_set_codex_paste_in_working(true).unwrap();
     rig.start("ceo");
     rig.live_idle("ceo");
     // A long turn: 5 s of work after the prompt.

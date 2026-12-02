@@ -83,7 +83,7 @@ use super::{
 use crate::hookrx::HookReply;
 use crate::model::Employee;
 use crate::model::PermissionPolicy;
-use crate::session::{PasteRefused, pastes_in_working};
+use crate::session::{InputBoxEnd, PasteRefused};
 use crate::status::{HookEvent, HookKind, Status};
 use crate::store::{
     KIND_TASK_ASSIGN, KIND_TASK_STATUS, MessageRecord, StoreError, TaskRecord, TaskStatus,
@@ -309,6 +309,9 @@ pub struct TestHooks {
     pub before_status: Mutex<Option<StatusPause>>,
     /// The retry wait of `start_open_work` in place of `AUTO_START_RETRY` (a short one).
     pub auto_start_retry: Mutex<Option<Duration>>,
+    /// Runs in `deliver_at_post_tool` after the answer is made and before its last age check,
+    /// with the delivery lock held. A test uses it to make the answer late (T-110 item 6).
+    pub before_post_tool_send: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 /// See `TestHooks::before_status`.
@@ -1781,6 +1784,40 @@ impl TowerCore {
         Ok(messages)
     }
 
+    /// The waiting messages of a live session, for its delivery paths (T-110 item 7). The
+    /// messages of a stopped paste whose text is still in the input box are held: the operator
+    /// can send that text, and then the agent would get them two times. When the box ended:
+    /// the text was sent (`UserPromptSubmit`), so they are marked delivered; or the text was
+    /// cleared, so they wait again. Call it under the delivery lock.
+    fn waiting_for_live(
+        &self,
+        floor: &FloorHandle,
+        slug: &str,
+        live: &Live,
+    ) -> Result<Vec<MessageRecord>, StoreError> {
+        let mut messages = self.waiting_messages(floor, slug)?;
+        let mut in_box = locked(&live.in_input_box);
+        if in_box.is_empty() {
+            return Ok(messages);
+        }
+        match live.session.take_input_box_end() {
+            None => messages.retain(|m| !in_box.contains(&m.id)),
+            Some(InputBoxEnd::Dropped) => in_box.clear(),
+            Some(InputBoxEnd::Sent) => {
+                let (sent, rest): (Vec<_>, Vec<_>) =
+                    messages.into_iter().partition(|m| in_box.contains(&m.id));
+                in_box.clear();
+                if !sent.is_empty() {
+                    let ids: Vec<i64> = sent.iter().map(|m| m.id).collect();
+                    self.mark_delivered(floor, &ids);
+                    self.announce_delivered(&floor.path, &sent, &self.team_or_empty(floor));
+                }
+                messages = rest;
+            }
+        }
+        Ok(messages)
+    }
+
     /// The employees of the floor, for the sender data of a message. Empty if the file is not
     /// readable.
     fn team_or_empty(&self, floor: &FloorHandle) -> Vec<Employee> {
@@ -1833,7 +1870,7 @@ impl TowerCore {
         let Some(live) = self.live_of(&floor.path, slug) else {
             return Delivery::NotLive;
         };
-        let Ok(messages) = self.waiting_messages(&floor, slug) else {
+        let Ok(messages) = self.waiting_for_live(&floor, slug, &live) else {
             return Delivery::Waiting("the message store is not readable".to_owned());
         };
         let team = self.team_or_empty(&floor);
@@ -1874,6 +1911,8 @@ impl TowerCore {
                 PasteRefused::Stopped => format!("the session of {name} has stopped"),
                 PasteRefused::Gate => format!("{name} is about to show a prompt"),
                 PasteRefused::Interrupted => {
+                    // Their text is in the input box: hold them (T-110 item 7).
+                    *locked(&live.in_input_box) = messages.iter().map(|m| m.id).collect();
                     "A message is in the input box; it was not sent.".to_owned()
                 }
                 PasteRefused::Write(_) => {
@@ -1918,7 +1957,7 @@ impl TowerCore {
         if !live.session.turn_may_run() || !live.worked() {
             return false;
         }
-        let Ok(waiting) = self.waiting_messages(&floor, slug) else {
+        let Ok(waiting) = self.waiting_for_live(&floor, slug, live) else {
             return false;
         };
         let team = self.team_or_empty(&floor);
@@ -1976,7 +2015,7 @@ impl TowerCore {
         if !live.session.turn_may_run() || !live.worked() {
             return false;
         }
-        let Ok(waiting) = self.waiting_messages(&floor, slug) else {
+        let Ok(waiting) = self.waiting_for_live(&floor, slug, live) else {
             return false;
         };
         if waiting.is_empty() || reply.age() > POST_TOOL_REPLY_LIMIT {
@@ -1987,7 +2026,13 @@ impl TowerCore {
         let answer = json!({
             "additionalContext": format!("{STOP_HOOK_HEADER}\n\n{}", format_waiting(&chosen, &team)),
         });
-        if reply.send(&answer.to_string()).is_err() {
+        let hook = locked(&self.test_hooks.before_post_tool_send).clone();
+        if let Some(hook) = hook {
+            hook();
+        }
+        // The answer took time to make: check the age again (T-110 item 6). An answer that the
+        // hook program does not read any more must not mark the messages delivered.
+        if reply.age() > POST_TOOL_REPLY_LIMIT || reply.send(&answer.to_string()).is_err() {
             return false;
         }
         let ids: Vec<i64> = chosen.iter().map(|m| m.id).collect();
@@ -2154,7 +2199,7 @@ impl TowerCore {
                 // (W spec A.4): also after the answer to a prompt (`question` to `working`).
                 Status::Working => {
                     core.settle_first_message(live, true);
-                    if pastes_in_working(live.session.cli()) {
+                    if live.session.pastes_in_working() {
                         core.deliver_pending(&path, &slug);
                     }
                 }

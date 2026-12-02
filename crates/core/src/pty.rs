@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -35,10 +36,20 @@ const EXIT_GRACE: Duration = Duration::from_millis(500);
 /// How long `Drop` waits for the process to end after the first signal, before `SIGKILL`.
 const KILL_GRACE: Duration = Duration::from_secs(1);
 
+/// A check that another thread can call: `true` when a write of one byte goes in now, with no
+/// wait (T-110 item 4).
+pub type WriteProbe = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// Write to a PTY. A trait, so that tests (and `Session` tests) can record the writes.
 pub trait PtyWriter {
     /// Write all bytes. One call is one `write_all`: a paste must be one call.
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()>;
+
+    /// A probe of "a write of one byte goes in now". `None`: the writer cannot tell, and the
+    /// caller takes `true`.
+    fn ready_probe(&self) -> Option<WriteProbe> {
+        None
+    }
 }
 
 /// The real writer, over the master side of the PTY.
@@ -47,6 +58,8 @@ pub trait PtyWriter {
 /// PTY. For a live child in raw mode this is two stray bytes. Drop it after the child ended.
 pub struct PtyMasterWriter {
     inner: Box<dyn Write + Send>,
+    /// A copy of the master fd, for the probe (`poll`). `None` if the system gives no fd.
+    probe_fd: Option<Arc<OwnedFd>>,
 }
 
 impl PtyWriter for PtyMasterWriter {
@@ -54,6 +67,40 @@ impl PtyWriter for PtyMasterWriter {
         self.inner.write_all(bytes)?;
         self.inner.flush()
     }
+
+    fn ready_probe(&self) -> Option<WriteProbe> {
+        let fd = Arc::clone(self.probe_fd.as_ref()?);
+        Some(Arc::new(move || writable_now(fd.as_fd())))
+    }
+}
+
+/// `poll(POLLOUT)` with no wait: `true` when the fd takes a write now. An error gives `false`
+/// (the caller then does not write). For a PTY master, Linux gives `POLLOUT` only when the input
+/// buffer of the terminal has room.
+pub fn writable_now(fd: BorrowedFd<'_>) -> bool {
+    let mut entry = libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events: libc::POLLOUT,
+        revents: 0,
+    };
+    loop {
+        // SAFETY: one valid `pollfd`, and the count is 1.
+        let ready = unsafe { libc::poll(&mut entry, 1, 0) };
+        if ready < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+            continue;
+        }
+        return ready == 1
+            && entry.revents & libc::POLLOUT != 0
+            && entry.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) == 0;
+    }
+}
+
+/// A copy of a raw fd, owned. `None` on an error.
+fn dup_fd(raw: RawFd) -> Option<OwnedFd> {
+    // SAFETY: `dup` of a fd that the caller holds open; the result is a new fd that we own.
+    let copy = unsafe { libc::dup(raw) };
+    // SAFETY: `copy` is a new open fd, and nothing else owns it.
+    (copy >= 0).then(|| unsafe { OwnedFd::from_raw_fd(copy) })
 }
 
 /// A writer that records each call. Clones share the record, so a test can give one clone to a
@@ -61,6 +108,8 @@ impl PtyWriter for PtyMasterWriter {
 #[derive(Debug, Clone, Default)]
 pub struct RecordingWriter {
     writes: Arc<Mutex<Vec<Vec<u8>>>>,
+    /// The probe says "a write would wait" (T-110 item 4).
+    full: Arc<AtomicBool>,
 }
 
 impl RecordingWriter {
@@ -88,6 +137,11 @@ impl RecordingWriter {
     pub fn all_bytes(&self) -> Vec<u8> {
         self.writes().concat()
     }
+
+    /// Make the probe say "a write would wait" (`true`) or "a write goes in now" (`false`).
+    pub fn set_full(&self, full: bool) {
+        self.full.store(full, Ordering::SeqCst);
+    }
 }
 
 impl PtyWriter for RecordingWriter {
@@ -97,6 +151,11 @@ impl PtyWriter for RecordingWriter {
             .unwrap_or_else(PoisonError::into_inner)
             .push(bytes.to_vec());
         Ok(())
+    }
+
+    fn ready_probe(&self) -> Option<WriteProbe> {
+        let full = Arc::clone(&self.full);
+        Some(Arc::new(move || !full.load(Ordering::SeqCst)))
     }
 }
 
@@ -270,6 +329,7 @@ pub fn spawn(spec: SpawnSpec) -> Result<PtyProcess, PtyError> {
     let writer = master
         .take_writer()
         .map_err(|error| PtyError::Open(format!("{error:#}")))?;
+    let probe_fd = master.as_raw_fd().and_then(dup_fd).map(Arc::new);
     let killer = child.clone_killer();
     let pid = child.process_id();
 
@@ -315,7 +375,10 @@ pub fn spawn(spec: SpawnSpec) -> Result<PtyProcess, PtyError> {
         master,
         killer,
         pid,
-        writer: Some(Box::new(PtyMasterWriter { inner: writer })),
+        writer: Some(Box::new(PtyMasterWriter {
+            inner: writer,
+            probe_fd,
+        })),
         events: Some(receiver),
         exited,
         closing,
@@ -490,6 +553,35 @@ impl LogFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T-110 item 4: `writable_now` on a real fd. A pipe with room takes a write; a full pipe
+    /// does not, and the check does not wait.
+    #[test]
+    fn t110_writable_now_is_false_for_a_full_pipe_and_does_not_wait() {
+        let mut fds = [0; 2];
+        // SAFETY: two valid ints for the fds.
+        assert_eq!(
+            unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK) },
+            0
+        );
+        // SAFETY: new fds that nothing else owns.
+        let (read_end, write_end) =
+            unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+        assert!(writable_now(write_end.as_fd()));
+        let chunk = [b'x'; 4096];
+        loop {
+            // SAFETY: a valid buffer and its length.
+            let wrote = unsafe { libc::write(fds[1], chunk.as_ptr().cast(), chunk.len()) };
+            if wrote < 0 {
+                assert_eq!(io::Error::last_os_error().kind(), io::ErrorKind::WouldBlock);
+                break;
+            }
+        }
+        let started = Instant::now();
+        assert!(!writable_now(write_end.as_fd()));
+        assert!(started.elapsed() < Duration::from_millis(50));
+        drop(read_end);
+    }
 
     #[test]
     fn debug_text_of_a_spec_hides_the_values_of_the_environment() {

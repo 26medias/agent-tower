@@ -48,7 +48,7 @@ const STOP_LIMIT: Duration = Duration::from_millis(2000);
 const GATE_LIMIT: Duration = Duration::from_secs(20);
 /// The tools that show a question. Their `PreToolUse` holds the gate (W spec A.5 step 1). The
 /// same list is `QUESTION_TOOLS` in `tower-core` (`status.rs`).
-const QUESTION_TOOLS: &[&str] = &["AskUserQuestion", "ExitPlanMode"];
+const QUESTION_TOOLS: &[&str] = &["AskUserQuestion", "ExitPlanMode", "request_user_input"];
 /// The variable that asks for an answer on `PostToolUse` (`POST_TOOL_REPLY_ENV` in the Claude
 /// adapter of `tower-core`).
 const POST_TOOL_REPLY_ENV: &str = "TOWER_POST_TOOL_REPLY";

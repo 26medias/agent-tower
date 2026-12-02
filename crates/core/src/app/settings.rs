@@ -228,6 +228,42 @@ pub(crate) fn notify_on_question(file: &Path) -> bool {
         .unwrap_or(true)
 }
 
+/// `[codex] paste_in_working` (T-110 item 2c): a working Codex gets a message at once by the paste
+/// and the prompt gate (W spec A.4, A.5). Off: it gets it at the end of its turn by the Stop
+/// block. A missing file, a missing key or a value that is not a boolean gives the default:
+/// `false` (decision of the project manager, 2026-12-02: safety first; see
+/// `.swarm/reports/T-110.md`).
+pub(crate) fn codex_paste_in_working(file: &Path) -> bool {
+    read_table(file)
+        .get("codex")
+        .and_then(toml::Value::as_table)
+        .and_then(|section| section.get("paste_in_working"))
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// Set `[codex] paste_in_working`. The default value (`false`) removes the key, and an empty
+/// table goes too.
+pub(crate) fn set_codex_paste_in_working(table: &mut toml::Table, on: bool) {
+    let section = table
+        .entry("codex")
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    let now_empty = match section.as_table_mut() {
+        Some(section) => {
+            if on {
+                section.insert("paste_in_working".to_owned(), toml::Value::Boolean(true));
+            } else {
+                section.remove("paste_in_working");
+            }
+            section.is_empty()
+        }
+        None => false,
+    };
+    if now_empty {
+        table.remove("codex");
+    }
+}
+
 /// `[claude] auto_mode`. A missing file, a missing key or a value that is not a boolean gives
 /// the default: `true`.
 pub(crate) fn claude_auto_mode(file: &Path) -> bool {

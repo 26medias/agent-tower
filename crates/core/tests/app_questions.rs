@@ -219,6 +219,8 @@ fn raw_rig(codex: bool) -> (Rig, String) {
     rig.add_employee("eng", Some("ceo"));
     if codex {
         rig.make_codex("eng");
+        // The paste in `working` is off by default (T-110 item 2c).
+        rig.tower.settings_set_codex_paste_in_working(true).unwrap();
     }
     rig.start("ceo");
     rig.live_idle("ceo");

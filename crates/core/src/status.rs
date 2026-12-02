@@ -132,7 +132,7 @@ impl HookKind {
 /// shows, so it holds the prompt gate and gives `question` (W spec A.5 step 1). Claude:
 /// `AskUserQuestion` and `ExitPlanMode`. The question tool of OpenCode comes as a
 /// `PermissionRequest` from the plugin of the app.
-pub const QUESTION_TOOLS: &[&str] = &["AskUserQuestion", "ExitPlanMode"];
+pub const QUESTION_TOOLS: &[&str] = &["AskUserQuestion", "ExitPlanMode", "request_user_input"];
 
 /// The fields of a hook payload that the rules need.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,6 +147,9 @@ pub struct HookEvent {
     pub has_prompt: bool,
     /// `tool_name` of a tool event.
     pub tool_name: Option<String>,
+    /// `tool_use_id` of a tool event. Claude and Codex send it with `PreToolUse` and
+    /// `PostToolUse`, NOT with `PermissionRequest` (probe logs `probes/logs/*-hooks.jsonl`).
+    pub tool_use_id: Option<String>,
 }
 
 impl HookEvent {
@@ -159,6 +162,7 @@ impl HookEvent {
             source: None,
             has_prompt: false,
             tool_name: None,
+            tool_use_id: None,
         }
     }
 
@@ -208,6 +212,7 @@ impl HookEvent {
             source: text("source"),
             has_prompt: value.get("prompt").is_some_and(|prompt| !prompt.is_null()),
             tool_name: text("tool_name"),
+            tool_use_id: text("tool_use_id"),
         }
     }
 }
@@ -291,6 +296,16 @@ pub struct Machine {
     prompt_seen: bool,
     /// `question` came from the start limit. A key then answers a startup dialog, not a prompt.
     startup_question: bool,
+    /// The dialogs of the CLI that can be open now (T-110 item 1): one entry for each gate
+    /// event (`HookEvent::holds_gate`), with its `tool_use_id`. A `PostToolUse` with the same ID
+    /// removes its entry. An entry with no ID (each `PermissionRequest`) stays until the turn
+    /// ends. All entries go at `Stop` and when the status becomes `idle`, `done` or `stopped`
+    /// (an `Interrupt`, the Esc or Ctrl-C rule, `SessionEnd`). NOT at `UserPromptSubmit`: Codex
+    /// takes a paste as a steer of the turn and sends `UserPromptSubmit` while its permission
+    /// dialog still shows (probe of T-110, Codex 0.172.0). While one
+    /// entry stays, no paste goes out, also when a `PostToolUse` of another tool call (parallel
+    /// tool calls) gives `working`.
+    open_dialogs: Vec<Option<String>>,
 }
 
 impl Machine {
@@ -312,7 +327,13 @@ impl Machine {
             tool_since_stop: false,
             prompt_seen: false,
             startup_question: false,
+            open_dialogs: Vec::new(),
         }
+    }
+
+    /// A dialog of the CLI can be open now (see `open_dialogs`). The session pastes nothing then.
+    pub fn dialog_may_be_open(&self) -> bool {
+        !self.open_dialogs.is_empty()
     }
 
     pub fn status(&self) -> Status {
@@ -396,6 +417,10 @@ impl Machine {
             self.expire(now);
             self.handle(input, now);
         }
+        // A turn end or a stop closes each dialog of the CLI.
+        if matches!(self.status, Status::Idle | Status::Done | Status::Stopped) {
+            self.open_dialogs.clear();
+        }
         (self.status != before).then_some(self.status)
     }
 
@@ -439,8 +464,10 @@ impl Machine {
         }
         // Approval of a long tool. 2000 ms after an answer key, if the output still comes (the last
         // output is less than APPROVAL_ACTIVE_MS old at key + 2000 ms), the operator approved and
-        // the tool runs with no hook: `working`. A false `working` is safe, because the app pastes
-        // only in `idle` and `done`. A prompt that stays and redraws (an option that asks for
+        // the tool runs with no hook: `working`. A false `working` is safe: the app pastes in
+        // `working` only for a CLI that passed probe P8 (Codex, with the setting
+        // `codex_paste_in_working`), and never while a dialog may be open (`open_dialogs`, which
+        // this rule does not clear). A prompt that stays and redraws (an option that asks for
         // text) also gives `working`: accepted. The next hook event or Esc rule corrects it.
         if let Some(deadline) = self.approval_deadline()
             && now >= deadline
@@ -527,6 +554,7 @@ impl Machine {
             ),
             HookKind::UserPromptSubmit => {
                 self.prompt_seen = true;
+                // It does NOT close a dialog: a steer of Codex comes while its dialog shows.
                 if self.status == Status::Working {
                     // Claude can start a queued turn after the next Stop, with no event at its
                     // start. It can also put the prompt into the turn that runs (a report of a
@@ -543,19 +571,32 @@ impl Machine {
                 self.tool_since_stop = true;
                 // A question tool shows its question now (W spec A.5 step 2).
                 let status = if event.is_question_tool() {
+                    self.open_dialogs.push(event.tool_use_id.clone());
                     Status::Question
                 } else {
                     Status::Working
                 };
                 (MappedEvent::PreToolUse, status)
             }
-            HookKind::PostToolUse => (MappedEvent::PostToolUse, Status::Working),
+            HookKind::PostToolUse => {
+                // The tool of a dialog ended, so its dialog is closed. Another tool call does not
+                // close it (T-110 item 1).
+                if let Some(id) = &event.tool_use_id {
+                    self.open_dialogs
+                        .retain(|open| open.as_deref() != Some(id.as_str()));
+                }
+                (MappedEvent::PostToolUse, Status::Working)
+            }
             HookKind::PermissionRequest => {
                 self.tool_since_stop = true;
+                self.open_dialogs.push(event.tool_use_id.clone());
                 (MappedEvent::PermissionRequest, Status::Question)
             }
             HookKind::Stop => {
                 self.tool_since_stop = false;
+                // The turn ended, so no dialog of it is open (also when the queued mark or a
+                // block keeps `working`).
+                self.open_dialogs.clear();
                 // This Stop uses the queued mark. See the quiet watch below.
                 watch_queued_turn = claude && self.queued_turn && !self.stop_blocked;
                 (MappedEvent::Stop, self.status_after_stop(claude))
@@ -572,6 +613,7 @@ impl Machine {
                     && event.notification_type.as_deref() == Some("permission_prompt")
                     && self.last_event == Some(MappedEvent::PreToolUse) =>
             {
+                self.open_dialogs.push(None);
                 (MappedEvent::PermissionNotification, Status::Question)
             }
             // Ignored: SubagentStop, idle_prompt, a late permission_prompt, Interrupt for Claude,
@@ -1919,6 +1961,124 @@ mod tests {
             assert_eq!(rig.at(at + 2_000, Input::Tick), Some(Status::Idle));
             assert!(rig.machine.paste_allowed(), "{key:?}");
         }
+    }
+
+    /// A tool event with a `tool_use_id` (T-110).
+    fn tool_event(kind: HookKind, tool: &str, id: Option<&str>) -> Input {
+        Input::Hook(HookEvent {
+            tool_name: Some(tool.to_owned()),
+            tool_use_id: id.map(str::to_owned),
+            ..HookEvent::new(kind)
+        })
+    }
+
+    /// T-110 item 1: parallel tool calls A and B. B shows a dialog (`PermissionRequest`, which
+    /// has no `tool_use_id`). The `PostToolUse` of A gives `working`, but the dialog of B can
+    /// still be open: it stays open until the turn ends.
+    #[test]
+    fn t110_a_post_tool_use_of_another_tool_call_does_not_close_a_dialog() {
+        for end in [HookKind::Stop, HookKind::Interrupt] {
+            let mut rig = Rig::codex();
+            rig.hook(HookKind::UserPromptSubmit);
+            rig.after(10, tool_event(HookKind::PreToolUse, "Bash", Some("a")));
+            rig.after(10, tool_event(HookKind::PreToolUse, "Bash", Some("b")));
+            assert!(!rig.machine.dialog_may_be_open(), "no dialog yet");
+            rig.after(10, tool_event(HookKind::PermissionRequest, "Bash", None));
+            assert!(rig.machine.dialog_may_be_open());
+            assert_eq!(
+                rig.after(10, tool_event(HookKind::PostToolUse, "Bash", Some("a"))),
+                Some(Status::Working)
+            );
+            assert!(
+                rig.machine.dialog_may_be_open(),
+                "A ended, B shows its dialog"
+            );
+            rig.after(10, tool_event(HookKind::PostToolUse, "Bash", Some("b")));
+            assert!(
+                rig.machine.dialog_may_be_open(),
+                "a PermissionRequest has no ID: closed only at the turn end"
+            );
+            rig.hook(end.clone());
+            assert!(!rig.machine.dialog_may_be_open(), "{end:?}");
+        }
+    }
+
+    /// T-110 probe (Codex 0.172.0): a paste just before the `PermissionRequest` became a steer,
+    /// and its `UserPromptSubmit` came while the dialog showed. It must not close the dialog.
+    #[test]
+    fn t110_a_steer_during_a_dialog_does_not_close_it() {
+        let mut rig = Rig::codex();
+        rig.hook(HookKind::UserPromptSubmit);
+        rig.after(10, tool_event(HookKind::PreToolUse, "Bash", Some("a")));
+        rig.after(10, tool_event(HookKind::PermissionRequest, "Bash", None));
+        assert_eq!(rig.hook(HookKind::UserPromptSubmit), Some(Status::Working));
+        assert!(
+            rig.machine.dialog_may_be_open(),
+            "the steer closed the dialog"
+        );
+        rig.after(10, tool_event(HookKind::PostToolUse, "Bash", Some("a")));
+        assert!(rig.machine.dialog_may_be_open());
+        rig.hook(HookKind::Stop);
+        assert!(!rig.machine.dialog_may_be_open());
+    }
+
+    /// T-110 item 1: a question tool has a `tool_use_id` in its `PreToolUse`. Only the
+    /// `PostToolUse` of that tool call closes its dialog.
+    #[test]
+    fn t110_only_the_post_tool_use_of_the_question_tool_closes_its_dialog() {
+        for tool in QUESTION_TOOLS {
+            let mut rig = Rig::claude_working();
+            rig.after(10, tool_event(HookKind::PreToolUse, "Read", Some("a")));
+            assert_eq!(
+                rig.after(10, tool_event(HookKind::PreToolUse, tool, Some("q"))),
+                Some(Status::Question),
+                "{tool}"
+            );
+            rig.after(10, tool_event(HookKind::PostToolUse, "Read", Some("a")));
+            assert_eq!(rig.status(), Status::Working);
+            assert!(rig.machine.dialog_may_be_open(), "{tool}");
+            rig.after(10, tool_event(HookKind::PostToolUse, "Read", None));
+            assert!(
+                rig.machine.dialog_may_be_open(),
+                "{tool}: no ID closes nothing"
+            );
+            rig.after(10, tool_event(HookKind::PostToolUse, tool, Some("q")));
+            assert!(!rig.machine.dialog_may_be_open(), "{tool}");
+        }
+    }
+
+    /// T-110 item 2a: the question tool of Codex 0.172.0 is a question tool.
+    #[test]
+    fn t110_request_user_input_is_a_question_tool() {
+        let mut rig = Rig::codex();
+        rig.hook(HookKind::UserPromptSubmit);
+        assert_eq!(
+            rig.after(
+                10,
+                tool_event(HookKind::PreToolUse, "request_user_input", Some("r"))
+            ),
+            Some(Status::Question)
+        );
+        assert!(HookEvent::pre_tool_use("request_user_input").holds_gate());
+    }
+
+    /// T-110 item 1: the Esc or Ctrl-C rule gives `idle`, and that closes each dialog. The
+    /// approval check of Claude gives `working` with no hook, and that closes nothing.
+    #[test]
+    fn t110_a_dialog_ends_with_an_idle_but_not_with_the_approval_check() {
+        let mut rig = Rig::claude_question();
+        assert!(rig.machine.dialog_may_be_open());
+        let at = rig.now + 1_000;
+        rig.at(at, Input::OperatorKey(KeyKind::Enter));
+        for step in 1..20 {
+            rig.at(at + step * 100, Input::PtyOutput);
+        }
+        assert_eq!(rig.at(at + 2_000, Input::Tick), Some(Status::Working));
+        assert!(rig.machine.dialog_may_be_open(), "the approval check");
+        let at = rig.now + 1_000;
+        rig.at(at, Input::OperatorKey(KeyKind::Esc));
+        assert_eq!(rig.at(at + 2_000, Input::Tick), Some(Status::Idle));
+        assert!(!rig.machine.dialog_may_be_open());
     }
 
     #[test]
