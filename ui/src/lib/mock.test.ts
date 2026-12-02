@@ -416,3 +416,22 @@ describe("mock: requests for the operator", () => {
         expect(changes).toBe(2);
     });
 });
+
+describe("mock: the option Code Mode (T-90)", () => {
+    it("keeps codeMode for a Claude employee and stores it as off for another CLI", async () => {
+        const b = createMockBackend();
+        const view = (await b.invoke("floor_open", { path: FLOOR })) as FloorView;
+        const ceo = view.employees.find((e) => e.slug === "ceo");
+        expect(ceo?.codeMode).toBe(false);
+        const on = (await b.invoke("employee_save", {
+            path: FLOOR,
+            employee: { ...ceo, cli: "claude", codeMode: true },
+        })) as FloorView;
+        expect(on.employees.find((e) => e.slug === "ceo")?.codeMode).toBe(true);
+        const codex = (await b.invoke("employee_save", {
+            path: FLOOR,
+            employee: { ...ceo, cli: "codex", model: null, codeMode: true },
+        })) as FloorView;
+        expect(codex.employees.find((e) => e.slug === "ceo")?.codeMode).toBe(false);
+    });
+});

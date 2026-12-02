@@ -104,6 +104,9 @@ pub struct Employee {
     pub cli: Cli,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Claude only (task T-90). A client that does not send it gives `false`.
+    #[serde(default)]
+    pub code_mode: bool,
     pub policy: Policy,
     pub role_text: String,
 }
@@ -118,6 +121,7 @@ impl From<CoreEmployee> for Employee {
             cli: e.cli.into(),
             model: e.model,
             effort: e.effort,
+            code_mode: e.code_mode,
             policy: e.permission.into(),
             role_text: e.role_text,
         }
@@ -134,6 +138,7 @@ impl From<Employee> for CoreEmployee {
             cli: e.cli.into(),
             model: e.model,
             effort: e.effort,
+            code_mode: e.code_mode,
             permission: e.policy.into(),
             role_text: e.role_text,
         }
@@ -792,6 +797,7 @@ mod tests {
             cli: Cli::Codex,
             model: None,
             effort: Some("high".into()),
+            code_mode: false,
             policy: Policy::EditInWorktree,
             role_text: "Write code.".into(),
         }
@@ -800,7 +806,7 @@ mod tests {
     fn employee_json() -> Value {
         json!({
             "slug": "eng-1", "name": "Eli", "role": "Engineer", "manager": "pm",
-            "cli": "codex", "model": null, "effort": "high",
+            "cli": "codex", "model": null, "effort": "high", "codeMode": false,
             "policy": "edit_in_worktree", "roleText": "Write code."
         })
     }
@@ -836,6 +842,8 @@ mod tests {
         .unwrap();
         assert_eq!(sparse.manager, None);
         assert_eq!(sparse.model, None);
+        // T-90: a client with no `codeMode` gives off.
+        assert!(!sparse.code_mode);
     }
 
     #[test]

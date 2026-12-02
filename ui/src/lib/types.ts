@@ -21,6 +21,9 @@ export interface Employee {
     cli: CliKind;
     model: string | null;
     effort: string | null;
+    /** Claude only: start the CLI with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 (T-90). The app always
+     *  sends it; it is optional so that older test data and a client with no field read as off. */
+    codeMode?: boolean;
     policy: Policy;
     roleText: string;
 }

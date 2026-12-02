@@ -203,7 +203,14 @@ struct FrontMatter {
     model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     effort: Option<String>,
+    /// Absent in a file that the app wrote before T-90: off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    code_mode: bool,
     permission: PermissionPolicy,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// A slug is a file name: lowercase letters, digits and `-`, and it starts with a letter or digit.
@@ -250,6 +257,7 @@ fn parse_employee(path: &Path, slug: &str, text: &str) -> Result<Employee, Store
         cli: front.cli,
         model: front.model,
         effort: front.effort,
+        code_mode: front.code_mode,
         permission: front.permission,
         role_text: body.to_owned(),
     })
@@ -263,6 +271,7 @@ fn render_employee(path: &Path, employee: &Employee) -> Result<String, StoreErro
         cli: employee.cli,
         model: employee.model.clone(),
         effort: employee.effort.clone(),
+        code_mode: employee.code_mode,
         permission: employee.permission,
     };
     let front = toml::to_string(&front).map_err(|e| invalid(path, e))?;
@@ -1740,6 +1749,7 @@ mod tests {
             cli: CliKind::Codex,
             model: Some("gpt-test".to_owned()),
             effort: Some("high".to_owned()),
+            code_mode: false,
             permission: PermissionPolicy::EditInWorktree,
             role_text: "You write code.\n\n+++\nA line after a fence, \"quoted\", with ünïcode.\n"
                 .to_owned(),
@@ -1805,6 +1815,30 @@ mod tests {
         let loaded = reopened.read_employees().unwrap();
         assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
         assert_eq!(loaded.employees, vec![a, b, c]);
+    }
+
+    /// T-90: "Code Mode" is stored in the employee file as `code_mode = true`. Off writes no key,
+    /// and a file with no key (an old file) reads as off.
+    #[test]
+    fn code_mode_round_trips_and_an_old_file_reads_as_off() {
+        let dir = TempDir::new().unwrap();
+        let store = FloorStore::create(dir.path(), "F").unwrap();
+        let mut on = employee("ceo", None);
+        on.cli = CliKind::Claude;
+        on.code_mode = true;
+        let off = employee("eng", Some("ceo"));
+        assert!(!off.code_mode);
+        store.write_employee(&on).unwrap();
+        store.write_employee(&off).unwrap();
+        let on_text = fs::read_to_string(store.employees_dir().join("ceo.md")).unwrap();
+        assert!(on_text.contains("code_mode = true"), "{on_text}");
+        let off_text = fs::read_to_string(store.employees_dir().join("eng.md")).unwrap();
+        assert!(!off_text.contains("code_mode"), "{off_text}");
+        let loaded = FloorStore::open(dir.path())
+            .unwrap()
+            .read_employees()
+            .unwrap();
+        assert_eq!(loaded.employees, vec![on, off]);
     }
 
     #[test]

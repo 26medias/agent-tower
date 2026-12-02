@@ -166,6 +166,44 @@ fn claude_resume_argv_and_env_are_exact() {
     assert_eq!(plan.spec.env, expected_env("app-session-A"));
 }
 
+/// T-90, the option "Code Mode". On: the start and the resume of a Claude employee have
+/// `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the environment of the child (not in the argv). Off:
+/// the variable is absent, also when the app itself got it from its parent. Codex never gets it.
+#[test]
+fn code_mode_sets_the_variable_for_claude_only() {
+    let name = os("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE");
+    let mut on = claude_ctx(PermissionPolicy::EditInWorktree);
+    on.employee.code_mode = true;
+    let start = ClaudeAdapter.start_with_id(&on, UUID_A).expect("plan");
+    let resume = ClaudeAdapter.resume(&on, UUID_A).expect("plan");
+    for plan in [&start, &resume] {
+        assert_eq!(plan.spec.env.get(&name), Some(&os("1")));
+        assert!(
+            !text(plan).iter().any(|a| a.contains("CODE_MODE")),
+            "not an argument"
+        );
+        // The rest of the environment is the same as with the option off.
+        let mut rest = plan.spec.env.clone();
+        rest.remove(&name);
+        assert_eq!(rest, expected_env("app-session-A"));
+    }
+
+    let mut off = claude_ctx(PermissionPolicy::EditInWorktree);
+    off.parent_env.insert(name.clone(), os("1"));
+    assert!(!off.employee.code_mode);
+    for plan in [
+        ClaudeAdapter.start_with_id(&off, UUID_A).expect("plan"),
+        ClaudeAdapter.resume(&off, UUID_A).expect("plan"),
+    ] {
+        assert_eq!(plan.spec.env.get(&name), None, "off: no variable");
+    }
+
+    let mut codex = codex_ctx(PermissionPolicy::EditInWorktree);
+    codex.employee.code_mode = true;
+    let plan = CodexAdapter.start(&codex).expect("plan");
+    assert_eq!(plan.spec.env.get(&name), None, "Codex never gets it");
+}
+
 #[test]
 fn claude_start_makes_a_fresh_uuid_each_time() {
     let ctx = claude_ctx(PermissionPolicy::EditInWorktree);

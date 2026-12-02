@@ -231,6 +231,7 @@ fn a_token_of_floor_a_cannot_reach_floor_b() {
         cli: CliKind::Claude,
         model: None,
         effort: None,
+        code_mode: false,
         permission: tower_core::model::PermissionPolicy::ReadOnly,
         role_text: String::new(),
     };

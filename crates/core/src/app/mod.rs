@@ -859,7 +859,11 @@ impl TowerCore {
     }
 
     /// Create or update an employee.
-    pub fn employee_save(&self, path: &Path, employee: Employee) -> Result<FloorView> {
+    pub fn employee_save(&self, path: &Path, mut employee: Employee) -> Result<FloorView> {
+        // "Code Mode" is a Claude option (T-90). Another CLI stores it as off.
+        if employee.cli != CliKind::Claude {
+            employee.code_mode = false;
+        }
         if employee.name.trim().is_empty() {
             return Err(other("the employee name is empty"));
         }
@@ -2377,6 +2381,7 @@ fn setup_employee(cli: CliKind, cwd: &Path) -> Employee {
         cli,
         model: None,
         effort: None,
+        code_mode: false,
         permission: PermissionPolicy::EditInWorktree,
         role_text: format!(
             "{}\n\n{}",
@@ -2397,6 +2402,7 @@ fn default_employees() -> Vec<Employee> {
             cli: CliKind::Claude,
             model: None,
             effort: None,
+            code_mode: false,
             permission: PermissionPolicy::ReadOnly,
             role_text: "You lead this floor. You talk to the operator. You pass each request to the right employee. You do not write code yourself. For a feature request, give the work to the pm. When the pm reports that the work is done, tell the operator the result.\n".to_owned(),
         },
@@ -2408,6 +2414,7 @@ fn default_employees() -> Vec<Employee> {
             cli: CliKind::Claude,
             model: None,
             effort: None,
+            code_mode: false,
             permission: PermissionPolicy::ReadOnly,
             role_text: "You plan the work. You break each request into small tasks with task_create, you give each task to an employee with task_assign, and you follow the tasks until they are done. You do not write code yourself.\n".to_owned(),
         },

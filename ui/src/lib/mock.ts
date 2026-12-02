@@ -261,6 +261,7 @@ function employee(slug: string, name: string, role: string, manager: string | nu
         cli,
         model: cli === "claude" ? "haiku" : cli === "codex" ? "gpt-6-luna" : "zai-coding-plan/glm-5.4",
         effort: null,
+        codeMode: false,
         policy: "read_only",
         roleText: `You are ${name}, the ${role}.`,
     };
@@ -1018,9 +1019,11 @@ export function createMockBackend(): Backend {
                 if (emp.slug === SETUP_SLUG) throw `the file name "${SETUP_SLUG}" is reserved for the setup agent. Use another name for the employee.`;
                 if (!/^[a-z0-9][a-z0-9-]*$/.test(emp.slug)) throw `bad slug "${emp.slug}"`;
                 checkModelAndEffort(`employee ${emp.slug}`, emp.model, emp.effort);
+                // Like the Rust side (T-90): "Code Mode" is a Claude option, off for another CLI.
+                const saved: Employee = { ...structuredClone(emp), codeMode: emp.cli === "claude" && emp.codeMode === true };
                 const i = floor.employees.findIndex((e) => e.slug === emp.slug);
-                if (i >= 0) floor.employees[i] = structuredClone(emp);
-                else floor.employees.push(structuredClone(emp));
+                if (i >= 0) floor.employees[i] = saved;
+                else floor.employees.push(saved);
                 emit("floor-changed", { path });
                 return viewOf(floor);
             }

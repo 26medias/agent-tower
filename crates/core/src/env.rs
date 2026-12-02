@@ -79,6 +79,11 @@ pub enum EnvError {
 }
 
 /// True for the names that a CLI process must never inherit or get.
+/// The one `CLAUDE_CODE_*` name that the caller may set in `extra`: the option "Code Mode" of a
+/// Claude employee (task T-90). It is still never copied from the parent, so it is set only when
+/// the option is on.
+pub const CODE_MODE_ENV: &str = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
+
 pub fn is_forbidden_name(name: &OsStr) -> bool {
     let bytes = name.as_bytes();
     bytes == b"CLAUDECODE" || bytes.starts_with(b"CLAUDE_CODE_")
@@ -119,8 +124,9 @@ fn is_invalid_name(name: &OsStr) -> bool {
 ///   `TOWER_SOCKET` and the values of the adapter.
 ///
 /// Errors (and no partial result): a name in `extra` that is `CLAUDECODE` or starts with
-/// `CLAUDE_CODE_`; `PATH` in `extra`; an invalid name or value in `extra`; a bad folder in
-/// `path_dirs`. An error is better than a silent drop: such a value is a bug of the caller.
+/// `CLAUDE_CODE_` (except `CODE_MODE_ENV`); `PATH` in `extra`; an invalid name or value in
+/// `extra`; a bad folder in `path_dirs`. An error is better than a silent drop: such a value is
+/// a bug of the caller.
 pub fn build_env(
     parent: &EnvMap,
     extra: &[(OsString, OsString)],
@@ -175,7 +181,7 @@ pub fn build_env(
         if is_invalid_name(name) {
             return Err(EnvError::InvalidName(name.clone()));
         }
-        if is_forbidden_name(name) {
+        if is_forbidden_name(name) && name.as_bytes() != CODE_MODE_ENV.as_bytes() {
             return Err(EnvError::ForbiddenName(name.clone()));
         }
         if bytes == b"PATH" {

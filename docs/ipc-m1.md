@@ -23,6 +23,10 @@ interface Employee {
     cli: CliKind;
     model: string | null;
     effort: string | null;
+    codeMode: boolean;       // Claude only (T-90): the app starts and resumes the CLI with
+                             // CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 in its environment. Stored in the
+                             // employee file as `code_mode = true`; an old file with no key reads as false.
+                             // employee_save sets it to false for another CLI. A client may leave it out: false.
     policy: Policy;
     roleText: string;
 }

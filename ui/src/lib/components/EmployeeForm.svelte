@@ -31,6 +31,7 @@
     let cli = $state<CliKind>(initial?.cli ?? "claude");
     let model = $state(initial?.model ?? "");
     let effort = $state(initial?.effort ?? "");
+    let codeMode = $state(initial?.codeMode ?? false);
     let policy = $state<Policy>(initial?.policy ?? "read_only");
     let roleText = $state(initial?.roleText ?? "");
     let busy = $state(false);
@@ -53,6 +54,8 @@
 
     function changeCli(value: CliKind): void {
         cli = value;
+        // "Code Mode" is a Claude option. Another CLI has it off.
+        if (value !== "claude") codeMode = false;
         const next = defaultModelFor(defaults, value);
         const fixed = afterCliChange(listFor(store.models, value), model, effort, next, value);
         model = fixed.model;
@@ -93,6 +96,7 @@
             cli,
             model: model === "" ? null : model,
             effort: effort === "" ? null : effort,
+            codeMode: cli === "claude" && codeMode,
             policy,
             roleText,
         });
@@ -192,6 +196,14 @@
             </label>
         </div>
 
+        {#if cli === "claude"}
+            <label class="check" data-testid="code-mode">
+                <input type="checkbox" name="codeMode" bind:checked={codeMode} />
+                <span>Code Mode</span>
+            </label>
+            <p class="help">Starts Claude with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1. It applies at the next start or resume.</p>
+        {/if}
+
         <label>
             <span>Role text (instructions)</span>
             <textarea name="roleText" rows="6" placeholder="You are the engineer. You write small, tested changes." bind:value={roleText}></textarea>
@@ -253,6 +265,14 @@
         color: var(--dim);
         text-transform: uppercase;
         letter-spacing: 0.1em;
+    }
+
+    /* A checkbox and its label on one line (the pattern of SettingsPanel.svelte). */
+    label.check {
+        flex-direction: row;
+        align-items: center;
+        gap: 8px;
+        flex: none;
     }
 
     .two {
