@@ -152,6 +152,8 @@ fn app_full(watch: Option<Duration>, tools: Option<&Path>) -> App {
         Arc::new(move |kind| Box::new(FakeAdapter(kind, Arc::clone(&adapter_tokens))));
     // The Codex home is a folder of the test, never the real one.
     config.codex_home = Some(base.join("codex-home"));
+    // The user folder of the layouts is a folder of the test, never the real one.
+    config.user_dir = Some(base.join("user"));
     // No test reaches the real image API, also not by mistake.
     config.image_api_base = "http://127.0.0.1:1".to_owned();
     let tower = Arc::new(Tower::new(config).unwrap());
@@ -181,6 +183,7 @@ fn app_full(watch: Option<Duration>, tools: Option<&Path>) -> App {
         "notice",
         "message-delivered",
         "questions-changed",
+        "mods-changed",
     ] {
         let events = Arc::clone(&events);
         app.listen(name, move |event| {
@@ -1745,4 +1748,156 @@ fn the_question_commands_work_through_the_ipc_with_the_contract_shapes() {
     );
     let count = app.events_named("questions-changed").len();
     assert!(count >= 3, "each change sends the event: {count}");
+}
+
+/// The M1 commands of `docs/ipc-mods.md` 9.2 and the event `mods-changed` (kind `layout`),
+/// through the real IPC path: the argument names (`newName`, `source`), the camelCase fields,
+/// the error codes, and the files in the user folder and the app config folder.
+#[test]
+fn the_layout_commands_work_through_the_ipc_with_the_contract_names() {
+    let app = app();
+    let base = std::fs::canonicalize(app.dir.path()).unwrap();
+    let user = base.join("user");
+    let config = base.join("config");
+
+    // ui_state_get: the defaults of M1.
+    let state = app.call("ui_state_get", json!({})).unwrap();
+    assert_eq!(
+        state,
+        json!({"layout": "default", "theme": "night", "safe": false, "modNetwork": "open"})
+    );
+
+    // layouts_list: the built-in layouts first, with each field of LayoutEntry.
+    let list = app.call("layouts_list", json!({})).unwrap();
+    assert_eq!(
+        list[0],
+        json!({"name": "default", "title": "Default", "origin": "builtin", "changed": false,
+            "sourceChanged": false, "theme": "night", "requires": [], "valid": true,
+            "error": null, "warnings": [], "path": null, "errorFile": null})
+    );
+    assert_eq!(list[1]["name"], "focus");
+    assert_eq!(list.as_array().unwrap().len(), 2);
+
+    // layout_get, then layout_save of a changed tree: the copy wins, `source: true` does not.
+    let source = app.call("layout_get", json!({"name": "default"})).unwrap();
+    assert_eq!(source["layout"], 1);
+    assert_eq!(source["root"]["type"], "row");
+    let mut changed = source.clone();
+    changed["root"]["children"][2]["size"] = json!({"px": 300});
+    let entry = app
+        .call("layout_save", json!({"name": "default", "layout": changed}))
+        .unwrap();
+    assert_eq!(entry["changed"], true);
+    assert!(config.join("layouts/default.json").is_file());
+    assert_eq!(
+        app.call("layout_get", json!({"name": "default"})).unwrap(),
+        changed
+    );
+    assert_eq!(
+        app.call("layout_get", json!({"name": "default", "source": true}))
+            .unwrap(),
+        source
+    );
+
+    // Errors with their codes, and nothing is stored.
+    let mut two = changed.clone();
+    two["root"]["children"][2]["children"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"core": "terminal"}));
+    let error = app
+        .call("layout_save", json!({"name": "default", "layout": two}))
+        .unwrap_err();
+    assert!(
+        error.starts_with("NOT_VALID: ") && error.contains("2 terminal leaves"),
+        "{error}"
+    );
+    let error = app.call("layout_get", json!({"name": "nope"})).unwrap_err();
+    assert!(error.starts_with("NOT_FOUND: "), "{error}");
+    let error = app
+        .call("ui_state_set", json!({"layout": "nope"}))
+        .unwrap_err();
+    assert!(error.starts_with("NOT_FOUND: "), "{error}");
+
+    // layout_save_as: a new source in <USER>/layouts/, the copy of the active layout is gone,
+    // the new layout is active, and one mods-changed item with byApp: true.
+    let mut mine = changed.clone();
+    mine["title"] = json!("Mine");
+    let state = app
+        .call("layout_save_as", json!({"newName": "mine", "layout": mine}))
+        .unwrap();
+    assert_eq!(state["layout"], "mine");
+    assert!(user.join("layouts/mine.json").is_file());
+    assert!(!config.join("layouts/default.json").exists());
+    let saved = app.call("layout_get", json!({"name": "mine"})).unwrap();
+    assert_eq!(
+        (saved["name"].as_str(), saved["title"].as_str()),
+        (Some("mine"), Some("Mine"))
+    );
+    app.wait_named("mods-changed", "the added layout", |payload| {
+        payload
+            == &json!({"items": [{"kind": "layout", "id": "mine", "change": "added",
+                "byApp": true, "valid": true}]})
+    });
+    let list = app.call("layouts_list", json!({})).unwrap();
+    let row = &list[2];
+    assert_eq!(
+        (row["name"].as_str(), row["origin"].as_str()),
+        (Some("mine"), Some("user"))
+    );
+    assert_eq!(row["title"], "Mine");
+    assert_eq!(
+        row["path"].as_str(),
+        Some(user.join("layouts/mine.json").to_str().unwrap())
+    );
+    for (args, code) in [
+        (json!({"newName": "mine", "layout": mine}), "EXISTS: "),
+        (json!({"newName": "focus", "layout": mine}), "BAD_NAME: "),
+        (json!({"newName": "Mine 2", "layout": mine}), "BAD_NAME: "),
+    ] {
+        let error = app.call("layout_save_as", args).unwrap_err();
+        assert!(error.starts_with(code), "{code}: {error}");
+    }
+
+    // layout_reset: a copy of "mine", then reset.
+    app.call("layout_save", json!({"name": "mine", "layout": saved}))
+        .unwrap();
+    let entry = app.call("layout_reset", json!({"name": "mine"})).unwrap();
+    assert_eq!(entry["changed"], false);
+    let entry = app.call("layout_reset", json!({"name": "mine"})).unwrap();
+    assert_eq!(
+        entry["changed"], false,
+        "a reset with no copy is not an error"
+    );
+
+    // ui_state_set: the theme and the layout are stored in the app config.
+    let state = app
+        .call("ui_state_set", json!({"layout": "focus", "theme": "pixel"}))
+        .unwrap();
+    assert_eq!(
+        (state["layout"].as_str(), state["theme"].as_str()),
+        (Some("focus"), Some("pixel"))
+    );
+    assert_eq!(app.call("ui_state_get", json!({})).unwrap(), state);
+    app.call("ui_state_set", json!({"layout": "mine"})).unwrap();
+
+    // layout_delete: the active layout becomes "default", one removed item.
+    let state = app.call("layout_delete", json!({"name": "mine"})).unwrap();
+    assert_eq!(state["layout"], "default");
+    assert!(!user.join("layouts/mine.json").exists());
+    app.wait_named("mods-changed", "the removed layout", |payload| {
+        payload
+            == &json!({"items": [{"kind": "layout", "id": "mine", "change": "removed",
+                "byApp": true, "valid": false}]})
+    });
+    for (name, code) in [
+        ("default", "BUILTIN: "),
+        ("mine", "NOT_FOUND: "),
+        ("../x", "BAD_NAME: "),
+    ] {
+        let error = app
+            .call("layout_delete", json!({"name": name}))
+            .unwrap_err();
+        assert!(error.starts_with(code), "{name}: {error}");
+    }
 }

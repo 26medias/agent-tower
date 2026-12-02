@@ -88,7 +88,7 @@ fn error_text(error: TowerError) -> String {
 }
 
 /// Run a Tower call on a thread of the blocking pool.
-async fn blocking<T, F>(tower: &Shared, work: F) -> Result<T, String>
+pub(crate) async fn blocking<T, F>(tower: &Shared, work: F) -> Result<T, String>
 where
     T: Send + 'static,
     F: FnOnce(&Tower) -> Result<T, TowerError> + Send + 'static,

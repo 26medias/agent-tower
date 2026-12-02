@@ -1,0 +1,18 @@
+{
+    "layout": 1,
+    "name": "focus",
+    "title": "Focus",
+    "root": {
+        "type": "row",
+        "children": [
+            { "type": "column", "size": { "px": 280 }, "min": 200, "children": [
+                { "type": "panel", "panel": "builtin/agents", "size": { "weight": 3 } },
+                { "type": "panel", "panel": "builtin/team-activity", "size": { "weight": 2 } } ] },
+            { "core": "terminal", "size": { "weight": 1 }, "min": 480 },
+            { "type": "stack", "size": { "px": 320 }, "active": 0, "children": [
+                { "type": "panel", "panel": "builtin/task-board" },
+                { "type": "panel", "panel": "builtin/office-room" },
+                { "type": "panel", "panel": "builtin/hierarchy" } ] }
+        ]
+    }
+}

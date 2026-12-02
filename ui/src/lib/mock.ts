@@ -4,7 +4,9 @@
 import { base64ToBytes, bytesToBase64, concatBytes } from "./codec";
 import type { Backend, Unlisten } from "./ipc";
 import { STANDARD_EFFORTS, isValidEffort, isValidModelName } from "./models";
+import { createLayoutMock } from "./mock-layouts";
 import { ALLOW_RULES_MAX, checkAllowRule, ruleWarning } from "./permissions";
+import type { LayoutFile } from "./types";
 import type {
     AttachResult,
     CliKind,
@@ -227,6 +229,8 @@ export interface MockControl {
     withdrawQuestion(path: string, id: number): void;
     /** Change the defaults or one employee of a floor. A floor event follows. */
     patchFloor(path: string, change: { defaults?: Partial<FloorDefaults>; employee?: { slug: string; patch: Partial<Employee> } }): void;
+    /** A layout file that an agent puts in the user folder: it sends `mods-changed` with `byApp: false`. */
+    addLayout(layout: LayoutFile): void;
 }
 
 /** The result of `codex_sandbox_probe`, from the config of the mock. */
@@ -730,6 +734,9 @@ export function createMockBackend(): Backend {
     // waits, and two events of the same moment keep their order (as the events of the real app do).
     const outbox: Array<() => void> = [];
     let draining = false;
+
+    // The UI state and the layouts (docs/ipc-mods.md section 9, M1): see ./mock-layouts.ts.
+    const layouts = createLayoutMock(emit);
 
     function emit(event: string, payload: unknown): void {
         const copy = payload === undefined ? payload : structuredClone(payload);
@@ -1727,8 +1734,11 @@ export function createMockBackend(): Backend {
                 if (t.reportText === null) throw `cannot read the report file ${t.view.report}: No such file or directory (os error 2)`;
                 return t.reportText;
             }
-            default:
+            default: {
+                const result = layouts.handle(command, raw);
+                if (result) return result.value;
                 throw `unknown command ${command}`;
+            }
         }
     }
 
@@ -1946,6 +1956,9 @@ export function createMockBackend(): Backend {
                 if (e) Object.assign(e, change.employee.patch);
             }
             emit("floor-changed", { path });
+        },
+        addLayout(layout) {
+            layouts.addSource(layout);
         },
     } satisfies MockControl;
 

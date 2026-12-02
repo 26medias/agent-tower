@@ -4,6 +4,7 @@
 
 mod commands;
 mod instance;
+mod mods;
 #[doc(hidden)]
 pub mod notifications;
 mod signals;
@@ -101,9 +102,13 @@ impl<R: Runtime> Observer for TauriObserver<R> {
             views::MessageDelivered::new(path, event),
         );
     }
+
+    fn mods_changed(&self, items: &[tower_core::layouts::ModsChangedItem]) {
+        let _ = self.app.emit("mods-changed", mods::ModsChanged::new(items));
+    }
 }
 
-/// Register the commands of `docs/ipc-m1.md`, `docs/ipc-visuals-init.md`, `docs/ipc-settings.md`, `docs/ipc-m2.md` and `docs/ipc-m3.md` on a builder. Public for the tests of the shell.
+/// Register the commands of `docs/ipc-m1.md`, `docs/ipc-visuals-init.md`, `docs/ipc-settings.md`, `docs/ipc-m2.md`, `docs/ipc-m3.md` and `docs/ipc-mods.md` (the M1 part) on a builder. Public for the tests of the shell.
 #[doc(hidden)]
 pub fn register_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
@@ -156,6 +161,14 @@ pub fn register_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Build
         commands::question_answer,
         commands::question_close,
         commands::question_talk,
+        mods::ui_state_get,
+        mods::ui_state_set,
+        mods::layouts_list,
+        mods::layout_get,
+        mods::layout_save,
+        mods::layout_reset,
+        mods::layout_save_as,
+        mods::layout_delete,
         watchdog::ui_heartbeat,
         watchdog::app_version,
     ])
