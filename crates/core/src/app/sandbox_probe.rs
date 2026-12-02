@@ -63,7 +63,7 @@ pub struct SandboxProbe {
 }
 
 /// The first `bwrap` in the PATH of `env`. A folder that is not an absolute path is skipped.
-fn find_bwrap(env: &EnvMap) -> Option<PathBuf> {
+pub(super) fn find_bwrap(env: &EnvMap) -> Option<PathBuf> {
     let path = env.get(OsStr::new("PATH"))?;
     std::env::split_paths(path)
         .filter(|dir| dir.is_absolute())

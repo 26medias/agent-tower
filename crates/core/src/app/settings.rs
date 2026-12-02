@@ -456,3 +456,59 @@ pub(crate) fn forget_floor_rules(table: &mut toml::Table, floor: &Path) {
 pub(crate) fn has_floor_rules(file: &Path, floor: &Path) -> bool {
     floor_rules(file, floor).is_some()
 }
+
+/// The table of the CLI of the Floor Manager of each floor (W spec C.2, DECISION C2): one key
+/// for each floor path, in the app config, so that an agent cannot change it.
+const FLOOR_MANAGER_CLI: &str = "floor_manager_cli";
+
+/// The CLI that the operator picked for the Floor Manager of a floor. `None`: not picked yet,
+/// or a value that is not a CLI.
+pub(crate) fn floor_manager_cli(file: &Path, floor: &Path) -> Option<crate::model::CliKind> {
+    let table = read_table(file);
+    let name = table
+        .get(FLOOR_MANAGER_CLI)?
+        .as_table()?
+        .get(floor_key(floor)?)?
+        .as_str()?
+        .to_owned();
+    crate::model::CliKind::parse(&name)
+}
+
+/// Store the CLI of the Floor Manager of a floor. `false` when the path has no text form.
+pub(crate) fn set_floor_manager_cli(
+    table: &mut toml::Table,
+    floor: &Path,
+    cli: crate::model::CliKind,
+) -> bool {
+    let Some(key) = floor_key(floor) else {
+        return false;
+    };
+    let section = table
+        .entry(FLOOR_MANAGER_CLI)
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    if !section.is_table() {
+        *section = toml::Value::Table(toml::Table::new());
+    }
+    if let Some(section) = section.as_table_mut() {
+        section.insert(key.to_owned(), toml::Value::String(cli.as_str().to_owned()));
+    }
+    true
+}
+
+/// Remove the CLI of the Floor Manager of a floor (the floor is forgotten).
+pub(crate) fn forget_floor_manager_cli(table: &mut toml::Table, floor: &Path) {
+    let Some(key) = floor_key(floor) else { return };
+    let now_empty = match table
+        .get_mut(FLOOR_MANAGER_CLI)
+        .and_then(toml::Value::as_table_mut)
+    {
+        Some(section) => {
+            section.remove(key);
+            section.is_empty()
+        }
+        None => false,
+    };
+    if now_empty {
+        table.remove(FLOOR_MANAGER_CLI);
+    }
+}

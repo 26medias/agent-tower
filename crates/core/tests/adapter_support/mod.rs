@@ -81,6 +81,7 @@ pub fn fixed_ctx(cli: CliKind, policy: PermissionPolicy) -> StartContext {
         floor_allow: Vec::new(),
         codex_sandbox: false,
         claude_auto: false,
+        floor_manager: None,
     }
 }
 

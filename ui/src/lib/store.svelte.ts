@@ -43,6 +43,7 @@ import {
     type SessionState,
 } from "./reducers";
 import {
+    FLOOR_MANAGER_SLUG,
     SETUP_SLUG,
     type CliKind,
     type Employee,
@@ -166,6 +167,10 @@ class Store {
     /** A `program_test` runs now for this program. */
     programTesting = $state.raw<Record<ProgramName, boolean>>({ claude: false, codex: false, node: false, opencode: false });
     settings = $state.raw<Settings | null>(null);
+    /** The CLI picker of the Floor Manager: `start` before its first start, `change` from the menu of its tab. Null: closed. */
+    fmPicker = $state<{ path: string; mode: "start" | "change"; cli: CliKind | null } | null>(null);
+    /** The sessions of a Floor Manager that had a turn (a `working`) in this run of the UI. */
+    fmTurned = $state.raw<Record<string, true>>({});
     /** The last `codex_sandbox_probe` result. Null until the first test ends. */
     sandboxProbe = $state.raw<SandboxProbe | null>(null);
     /** A `codex_sandbox_probe` runs now (it takes 5 s at most). */
@@ -301,6 +306,8 @@ class Store {
     });
 
     private employeeIndex(slug: string): number {
+        // The tab of the Floor Manager is the first tab of the row (W note 3).
+        if (slug === FLOOR_MANAGER_SLUG) return -1;
         const i = this.orderedEmployees.findIndex((e) => e.slug === slug);
         return i < 0 ? Number.MAX_SAFE_INTEGER : i;
     }
@@ -320,6 +327,9 @@ class Store {
         try {
             this.unlisten.push(
                 await ipc.onSessionChanged((payload) => {
+                    if (payload.session.slug === FLOOR_MANAGER_SLUG && payload.session.status === "working") {
+                        this.fmTurned = { ...this.fmTurned, [payload.session.sessionId]: true };
+                    }
                     this.commitSessions(applySessionChanged(this.sessionState, payload), true);
                 }),
                 // The tab and the status of the new session come from `session-changed`, as for a
@@ -743,6 +753,7 @@ class Store {
     /** "Eli (Engineer)", or "Setup agent". Works for a session of any floor that the UI opened. */
     sessionLabel(s: { path: string; slug: string }): string {
         if (s.slug === SETUP_SLUG) return "Setup agent";
+        if (s.slug === FLOOR_MANAGER_SLUG) return "Floor Manager";
         return employeeLabel(this.employeesByPath[s.path], s.slug);
     }
 
@@ -1336,6 +1347,72 @@ class Store {
         return true;
     }
 
+    // ---- the Floor Manager (W spec C.2, W note 3) ----
+
+    /**
+     * The button `Floor manager`: open its tab when it has a live session. Else start or resume it with the saved CLI,
+     * or open the CLI picker when the operator did not pick one yet.
+     */
+    async openFloorManager(): Promise<void> {
+        const path = this.openPath;
+        if (!path) return;
+        const live = this.sessionOfEmployee(FLOOR_MANAGER_SLUG);
+        if (live && this.isLive(live)) {
+            this.openTab(live.sessionId);
+            return;
+        }
+        try {
+            const cli = await ipc.floorManagerCliGet(path);
+            if (cli === null) this.fmPicker = { path, mode: "start", cli: null };
+            else await this.startFloorManager(cli);
+        } catch (e) {
+            this.fail(e);
+        }
+    }
+
+    /** "Change the CLI…" in the menu of its tab. */
+    async changeFloorManagerCli(): Promise<void> {
+        const path = this.openPath;
+        if (!path) return;
+        try {
+            this.fmPicker = { path, mode: "change", cli: await ipc.floorManagerCliGet(path) };
+        } catch (e) {
+            this.fail(e);
+        }
+    }
+
+    /**
+     * The button of the picker. It saves the CLI of the floor. `Start` starts the Floor Manager; `Save and restart` stops
+     * the live session first. `Save` only saves: the CLI applies at the next start.
+     */
+    async pickFloorManagerCli(cli: CliKind, then: "start" | "save" | "restart"): Promise<void> {
+        const picker = this.fmPicker;
+        if (!picker) return;
+        this.fmPicker = null;
+        try {
+            await ipc.floorManagerCliSet(picker.path, cli);
+        } catch (e) {
+            this.fail(e);
+            return;
+        }
+        if (then === "save" || picker.path !== this.openPath) return;
+        const live = this.sessionOfEmployee(FLOOR_MANAGER_SLUG);
+        if (then === "restart" && live && this.isLive(live)) {
+            await this.stopSession(live.sessionId);
+            // The core refuses a second live session: wait for the `stopped` of the old one (10 s at most).
+            for (let i = 0; i < 100 && this.isLive(this.sessionOfEmployee(FLOOR_MANAGER_SLUG)); i++) {
+                await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+        }
+        await this.startFloorManager(cli);
+    }
+
+    startFloorManager(cli: CliKind): Promise<void> {
+        return this.launch(FLOOR_MANAGER_SLUG, "start", { cli, name: "Floor manager" }, (path, rows, cols) =>
+            ipc.floorManagerStart(path, rows, cols),
+        );
+    }
+
     /** Start the setup agent of the open floor. */
     startSetup(cli: CliKind): Promise<void> {
         return this.launch(SETUP_SLUG, "setup", { cli, name: "Setup" }, (path, rows, cols) =>
@@ -1496,6 +1573,7 @@ class Store {
     describeSession(session: { path: string; slug: string }): { cli: CliKind | null; name: string } {
         const known = this.launched[`${session.path}\u0000${session.slug}`];
         if (session.slug === SETUP_SLUG) return { cli: known?.cli ?? null, name: "Setup" };
+        if (session.slug === FLOOR_MANAGER_SLUG) return { cli: known?.cli ?? null, name: "Floor manager" };
         const emp = session.path === this.openPath ? this.orderedEmployees.find((e) => e.slug === session.slug) : undefined;
         return { cli: emp?.cli ?? known?.cli ?? null, name: emp?.name ?? known?.name ?? session.slug };
     }

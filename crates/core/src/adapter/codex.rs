@@ -173,7 +173,12 @@ fn build_args(ctx: &StartContext) -> Result<Vec<OsString>> {
     // The online tools of the account (W spec C.6, PROBED in P6d, T-85). Off: no app of the
     // ChatGPT account and no plugin of the account. Not `features.plugins=false`: that also turns
     // off the operator's own plugins.
-    if !ctx.employee.account_tools {
+    if ctx.floor_manager.is_some() {
+        // The Floor Manager (W spec C.2, PROBED in P6c, T-77): no plugin and no app of the
+        // ChatGPT account, so `/mcp` lists only `codex_tui` and the server of the app.
+        push_config(&mut args, "features.plugins=false".to_owned());
+        push_config(&mut args, "features.apps=false".to_owned());
+    } else if !ctx.employee.account_tools {
         push_config(&mut args, "features.apps=false".to_owned());
         push_config(&mut args, "plugins._default.enabled=false".to_owned());
     }

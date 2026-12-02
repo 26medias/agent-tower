@@ -112,6 +112,9 @@ export interface ResumeProgress {
 /** `SessionView.slug` of the setup session. The slug is reserved: `employee_save` refuses it. */
 export const SETUP_SLUG = "setup";
 
+/** `SessionView.slug` of the Floor Manager (W spec C.2). Reserved: `employee_save` refuses it. */
+export const FLOOR_MANAGER_SLUG = "floor-manager";
+
 /** The stored state of the setting "Codex sandbox". */
 export type CodexSandboxMode = "auto" | "on" | "off";
 

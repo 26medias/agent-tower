@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tauri::State;
 use tauri::ipc::Channel;
 use tower_core::app::{CodexSandboxMode, OutputSink, Tower, TowerError};
+use tower_core::model::CliKind;
 
 /// The Tower in the managed state of Tauri.
 pub type Shared = Arc<Tower>;
@@ -227,6 +228,54 @@ pub async fn setup_start(
 ) -> Result<SessionView, String> {
     blocking(&tower, move |t| {
         t.setup_start(&path_of(&path), cli.into(), rows, cols)
+            .map(SessionView::from)
+    })
+    .await
+}
+
+/// The CLI of the Floor Manager of a floor (`docs/ipc-w1.md` section 3). `null`: not picked.
+#[tauri::command]
+pub async fn floor_manager_cli_get(
+    tower: State<'_, Shared>,
+    path: String,
+) -> Result<Option<Cli>, String> {
+    blocking(&tower, move |t| {
+        t.floor_manager_cli_get(&path_of(&path))
+            .map(|cli| cli.map(Cli::from))
+    })
+    .await
+}
+
+/// Store the CLI of the Floor Manager of a floor. `BAD_ARGS:` for a name that is not a CLI.
+#[tauri::command]
+pub async fn floor_manager_cli_set(
+    tower: State<'_, Shared>,
+    path: String,
+    cli: String,
+) -> Result<Cli, String> {
+    let Some(kind) = CliKind::parse(&cli) else {
+        return Err(format!(
+            "BAD_ARGS: \"{cli}\" is not a CLI. Use claude, codex or opencode."
+        ));
+    };
+    blocking(&tower, move |t| {
+        t.floor_manager_cli_set(&path_of(&path), kind)
+            .map(Cli::from)
+    })
+    .await
+}
+
+/// Start the Floor Manager with its CLI, or resume its last session (`docs/ipc-w1.md` section
+/// 3). `REFUSED:` when no CLI is picked.
+#[tauri::command]
+pub async fn floor_manager_start(
+    tower: State<'_, Shared>,
+    path: String,
+    rows: u16,
+    cols: u16,
+) -> Result<SessionView, String> {
+    blocking(&tower, move |t| {
+        t.floor_manager_start(&path_of(&path), rows, cols)
             .map(SessionView::from)
     })
     .await

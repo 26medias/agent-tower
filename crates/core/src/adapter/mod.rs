@@ -17,6 +17,7 @@
 mod claude;
 mod codex;
 mod opencode;
+pub mod view;
 
 use crate::env::{EnvError, EnvMap, build_env};
 use crate::model::{CliKind, Employee};
@@ -144,6 +145,25 @@ pub struct StartContext {
     /// mode" in Settings, on by default). The policy `ask-always` keeps the mode `manual`. The
     /// allow rules and the deny rules of the session stay. Codex ignores this field.
     pub claude_auto: bool,
+    /// The Floor Manager (W spec C.2): its start folder, which holds the private home of the CLI.
+    /// `None` for each other session. With it, Claude gets `--tools=` and `--strict-mcp-config`,
+    /// Codex gets `features.plugins=false` and `features.apps=false`, and each CLI gets its
+    /// private home in the environment (`floor_manager_home`). The file system view (`view.rs`)
+    /// is the job of the caller.
+    pub floor_manager: Option<PathBuf>,
+}
+
+/// The private home of the CLI of the Floor Manager, inside its start folder `start` (W spec
+/// C.2, PROBED in P6b, T-61): `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or the XDG folders of OpenCode.
+pub fn floor_manager_home(cli: CliKind, start: &Path) -> Vec<(&'static str, PathBuf)> {
+    match cli {
+        CliKind::Claude => vec![("CLAUDE_CONFIG_DIR", start.join("claude"))],
+        CliKind::Codex => vec![("CODEX_HOME", start.join("codex"))],
+        CliKind::Opencode => vec![
+            ("XDG_CONFIG_HOME", start.join("opencode").join("config")),
+            ("XDG_DATA_HOME", start.join("opencode").join("data")),
+        ],
+    }
 }
 
 /// What to start, and what the app learns at once.
@@ -307,6 +327,13 @@ fn make_spec_with(
         extra.push((OsString::from(MCP_TOKEN_ENV), OsString::from(&mcp.token)));
     }
     extra.extend(more_env);
+    if let Some(start) = &ctx.floor_manager {
+        require_absolute("the start folder of the Floor Manager", start)?;
+        for (name, folder) in floor_manager_home(ctx.employee.cli, start) {
+            extra.retain(|(have, _)| have != name);
+            extra.push((OsString::from(name), folder.into_os_string()));
+        }
+    }
     let env = build_env(&ctx.parent_env, &extra, &path_dirs)?;
     Ok(SpawnSpec {
         program: program.to_path_buf(),
