@@ -686,6 +686,9 @@ pub struct Employee {
     pub cli: CliKind,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Claude only: start the CLI with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in its environment
+    /// (the option "Code Mode", task T-90). The other CLIs ignore it. Default: off.
+    pub code_mode: bool,
     pub permission: PermissionPolicy,
     pub role_text: String,
 }

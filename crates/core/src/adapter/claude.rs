@@ -31,8 +31,9 @@
 
 use super::{
     AdapterError, CliAdapter, MCP_SERVER_NAME, MCP_TOKEN_ENV, McpAccess, Result, SpawnPlan,
-    StartContext, check_cli_session_id, check_no_nul, hook_command_text, make_spec, non_empty,
+    StartContext, check_cli_session_id, check_no_nul, hook_command_text, make_spec_with, non_empty,
 };
+use crate::env::CODE_MODE_ENV;
 use crate::model::PermissionPolicy;
 use std::ffi::OsString;
 use std::path::Path;
@@ -182,6 +183,16 @@ fn settings_json(hook_command: &str, ctx: &StartContext) -> String {
     format!(r#"{{"hooks":{{{}}}{permissions}}}"#, entries.join(","))
 }
 
+/// The option "Code Mode" (task T-90): the variable in the environment of the child, never a
+/// shell string. Off: no variable (`build_env` never copies it from the parent).
+fn code_mode_env(ctx: &StartContext) -> Vec<(OsString, OsString)> {
+    if ctx.employee.code_mode {
+        vec![(OsString::from(CODE_MODE_ENV), OsString::from("1"))]
+    } else {
+        Vec::new()
+    }
+}
+
 impl ClaudeAdapter {
     /// Start with a session ID that the caller chose. `start` uses a new random UUID.
     pub fn start_with_id(&self, ctx: &StartContext, session_id: &str) -> Result<SpawnPlan> {
@@ -190,7 +201,7 @@ impl ClaudeAdapter {
         let id = uuid.hyphenated().to_string();
         let args = build_args(ctx, &["--session-id", &id])?;
         Ok(SpawnPlan {
-            spec: make_spec(ctx, &ctx.programs.claude, args)?,
+            spec: make_spec_with(ctx, &ctx.programs.claude, args, code_mode_env(ctx))?,
             cli_session_id: Some(id),
         })
     }
@@ -205,7 +216,7 @@ impl CliAdapter for ClaudeAdapter {
         check_cli_session_id(cli_session_id)?;
         let args = build_args(ctx, &["--resume", cli_session_id])?;
         Ok(SpawnPlan {
-            spec: make_spec(ctx, &ctx.programs.claude, args)?,
+            spec: make_spec_with(ctx, &ctx.programs.claude, args, code_mode_env(ctx))?,
             cli_session_id: Some(cli_session_id.to_owned()),
         })
     }

@@ -2433,6 +2433,7 @@ mod tests {
             cli: CliKind::Claude,
             model: None,
             effort: None,
+            code_mode: false,
             permission: PermissionPolicy::ReadOnly,
             role_text: String::new(),
         }
