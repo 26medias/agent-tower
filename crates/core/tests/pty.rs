@@ -650,3 +650,235 @@ fn queued_turn_order() {
     fake.live.expect("turn 2: second");
     fake.assert_no_hook();
 }
+
+// ---------------------------------------------------------------------------------------------
+// fake-cli `paste-stall` (W1.8): the test tool of G-8. The CLI stops reading in the middle of a
+// paste and sends `PermissionRequest`. Codex order: the dialog after the hook reply. Claude
+// order: the dialog at once.
+// ---------------------------------------------------------------------------------------------
+
+/// The paste of these tests. It is larger than the buffers of the terminal, so the write
+/// blocks while the CLI does not read.
+const STALL_PASTE: usize = 256 * 1024;
+
+/// How long the `PermissionRequest` hook of these tests takes.
+const SLOW_HOOK_MS: u64 = 1000;
+
+/// A writer that takes the place of the real one while the real one is in a thread.
+struct NoWriter;
+
+impl tower_core::pty::PtyWriter for NoWriter {
+    fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+/// A hook program that sleeps `SLOW_HOOK_MS` on `PermissionRequest` only, then runs the real
+/// `tower-hook`.
+fn slow_permission_hook(dir: &Path) -> std::path::PathBuf {
+    let path = dir.join("slow-permission-hook");
+    let script = format!(
+        "#!/bin/sh\npayload=$(cat)\ncase \"$payload\" in *'\"PermissionRequest\"'*) sleep {};; esac\n\
+         printf '%s' \"$payload\" | {}\n",
+        SLOW_HOOK_MS as f64 / 1000.0,
+        bin("tower-hook").display()
+    );
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+struct Stalled {
+    fake: Fake,
+    _hook_dir: TempDir,
+    /// The steps of the `--events` file: (step, ms, the whole line).
+    steps: Vec<(String, u64, serde_json::Value)>,
+    /// When the write of the paste started and ended (Unix ms).
+    write_start: u64,
+    write_end: u64,
+    /// The bytes of the paste and its end, as written.
+    paste_len: usize,
+}
+
+impl Stalled {
+    fn step(&self, name: &str) -> &(String, u64, serde_json::Value) {
+        self.steps
+            .iter()
+            .find(|(step, _, _)| step == name)
+            .unwrap_or_else(|| panic!("no step {name:?} in {:?}", self.steps))
+    }
+
+    fn ms(&self, name: &str) -> u64 {
+        self.step(name).1
+    }
+}
+
+/// Start `paste-stall` with the slow hook, start a turn, and paste `STALL_PASTE` bytes (with a
+/// final `\r` if `enter`) in ONE write from a thread. Return when the write ended and the last
+/// step `last` is in the file.
+fn run_stall(extra: &[&str], enter: bool, last: &str) -> Stalled {
+    let hook_dir = TempDir::new().unwrap();
+    let hook = slow_permission_hook(hook_dir.path());
+    let events = hook_dir.path().join("events.jsonl");
+    let mut args = vec!["--work-ms", "0", "--events", events.to_str().unwrap()];
+    args.extend_from_slice(extra);
+    let mut fake = Fake::start_with_hook("paste-stall", &args, &hook);
+    fake.live.write("go\r");
+    fake.live.expect("turn 1: go");
+
+    let text = "x".repeat(STALL_PASTE);
+    let paste = format!(
+        "{PASTE_START}{text}{PASTE_END}{}",
+        if enter { "\r" } else { "" }
+    );
+    let paste_len = paste.len();
+    let mut writer = std::mem::replace(&mut fake.live.writer, Box::new(NoWriter));
+    let write_start = unix_ms();
+    let thread = std::thread::spawn(move || {
+        writer.write_all(paste.as_bytes()).expect("the paste");
+        (writer, unix_ms())
+    });
+    let deadline = Instant::now() + LIMIT;
+    while !thread.is_finished() {
+        assert!(Instant::now() < deadline, "the paste never ended");
+        // Keep the output read, so the CLI never blocks on its own writes.
+        if let Ok(event) = fake.live.events.recv_timeout(Duration::from_millis(10)) {
+            fake.live.take(event);
+        }
+    }
+    let (writer, write_end) = thread.join().unwrap();
+    fake.live.writer = writer;
+
+    let read_steps = || -> Vec<(String, u64, serde_json::Value)> {
+        std::fs::read_to_string(&events)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| {
+                let value: serde_json::Value = serde_json::from_str(line).unwrap();
+                let step = value["step"].as_str().unwrap().to_owned();
+                (step, value["ms"].as_u64().unwrap(), value)
+            })
+            .collect()
+    };
+    wait_for(&format!("the step {last:?}"), || {
+        read_steps().iter().any(|(step, _, _)| step == last)
+    });
+    Stalled {
+        steps: read_steps(),
+        fake,
+        _hook_dir: hook_dir,
+        write_start,
+        write_end,
+        paste_len,
+    }
+}
+
+/// Codex order: the CLI stops reading in the middle of the paste, the write blocks, the
+/// dialog comes only after the hook reply, and then the rest of the paste goes into the dialog.
+/// The final `\r` approves: this is what the prompt gate must prevent.
+#[test]
+fn paste_stall_codex_order_draws_the_dialog_after_the_hook_reply() {
+    let mut run = run_stall(
+        &["--kind", "codex", "--dialog-after-hook"],
+        true,
+        "hook_reply",
+    );
+    wait_for("the marker file", || run.fake.marker_exists());
+
+    // The CLI stopped in the middle of the paste.
+    let paste_bytes = run.step("stall").2["paste_bytes"].as_u64().unwrap() as usize;
+    assert!(
+        (1024..STALL_PASTE).contains(&paste_bytes),
+        "the CLI stopped after {paste_bytes} bytes of the paste"
+    );
+    // The order: stall, hook reply, dialog, read again, approved.
+    let names: Vec<&str> = run.steps.iter().map(|(step, _, _)| step.as_str()).collect();
+    assert_eq!(
+        names,
+        ["stall", "hook_reply", "dialog", "resume", "approved"]
+    );
+    let waited = run.ms("dialog") - run.ms("stall");
+    assert!(
+        waited >= SLOW_HOOK_MS - 50,
+        "the dialog came {waited} ms after the stop, before the hook reply"
+    );
+    // The write blocked until the CLI read again.
+    assert!(
+        run.write_end >= run.ms("resume"),
+        "the write ended at {} and the CLI read again at {}: it did not block",
+        run.write_end,
+        run.ms("resume")
+    );
+    assert!(run.write_end - run.write_start >= SLOW_HOOK_MS - 50);
+    // All bytes arrived after the stop, and the hook events are in order.
+    wait_for("the whole paste in the record", || {
+        run.fake.record().len() == "go\r".len() + run.paste_len
+    });
+    assert_eq!(
+        run.fake.events(6),
+        [
+            "SessionStart",
+            "UserPromptSubmit",
+            "PreToolUse",
+            "PermissionRequest",
+            "PostToolUse",
+            "Stop"
+        ]
+    );
+    run.fake.live.expect("approved");
+}
+
+/// Claude order: the dialog is drawn at once, while the hook still runs, and the rest of the
+/// paste with its `\r` approves the dialog BEFORE the hook reply (the failure of P8).
+#[test]
+fn paste_stall_claude_order_draws_the_dialog_before_the_hook_reply() {
+    let run = run_stall(&[], true, "hook_reply");
+    wait_for("the marker file", || run.fake.marker_exists());
+    let names: Vec<&str> = run.steps.iter().map(|(step, _, _)| step.as_str()).collect();
+    assert_eq!(names[..3], ["stall", "dialog", "resume"]);
+    assert!(run.ms("dialog") + SLOW_HOOK_MS - 50 <= run.ms("hook_reply"));
+    assert!(
+        run.ms("approved") < run.ms("hook_reply"),
+        "the dialog was approved at {} and the hook replied at {}",
+        run.ms("approved"),
+        run.ms("hook_reply")
+    );
+    assert!(run.write_end < run.ms("hook_reply"));
+}
+
+/// What a correct gate leaves: the paste ends with no `\r`. The rest of the paste goes into the
+/// dialog and does not answer it. The operator answers it.
+#[test]
+fn paste_stall_with_no_enter_leaves_the_dialog_open() {
+    let mut run = run_stall(&["--kind", "codex", "--dialog-after-hook"], false, "resume");
+    wait_for("the whole paste in the record", || {
+        run.fake.record().len() == "go\r".len() + run.paste_len
+    });
+    std::thread::sleep(QUIET);
+    assert!(!run.fake.marker_exists(), "the paste answered the dialog");
+    run.fake.live.write("2");
+    run.fake.live.expect("denied");
+    assert!(!run.fake.marker_exists());
+}
+
+/// A turn with no paste in 10 s ends as `echo` does, and the reader never stops.
+#[test]
+fn paste_stall_typed_keys_do_not_stop_the_reader() {
+    let mut fake = Fake::start("paste-stall", &["--work-ms", "0"]);
+    fake.live.write("go\r");
+    fake.live.expect("turn 1: go");
+    // Typed keys are not a paste: no stop, no dialog.
+    fake.live.write(&"y".repeat(4096));
+    assert_eq!(fake.events(2), ["SessionStart", "UserPromptSubmit"]);
+    fake.assert_no_hook();
+    wait_for("the typed keys in the record", || {
+        fake.record().len() == "go\r".len() + 4096
+    });
+}
