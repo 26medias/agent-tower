@@ -78,8 +78,9 @@ export async function repairChecks({ page, check, url, shots }) {
         (await attention.innerText()).replace(/\s+/g, " "));
     const linTab = tabOf(linId);
     const tabStyle = await linTab.evaluate((el) => ({ bg: getComputedStyle(el).backgroundColor, text: el.innerText.replace(/\s+/g, " ").trim() }));
+    // Changed on purpose (T-98): the tab has a second line "<CLI> · <model>" between the name and "asks".
     check("B1: the tab of the session that asks has an amber fill and the text asks after the name",
-        isAmber(tabStyle.bg) && /^Lin\s*asks$/i.test(tabStyle.text) && (await linTab.locator('[data-testid="tab-asks"]').count()) === 1, JSON.stringify(tabStyle));
+        isAmber(tabStyle.bg) && /^Lin\s+\S+ · \S+\s*asks$/i.test(tabStyle.text) && (await linTab.locator('[data-testid="tab-asks"]').count()) === 1, JSON.stringify(tabStyle));
     const anim = await linTab.evaluate((el) => getComputedStyle(el).animationName + "|" + getComputedStyle(el).animationDuration);
     check("B1: the tab pulses slowly (an animation of 2 s or more)", /ask-pulse\|(\d+(\.\d+)?)s/.test(anim) && parseFloat(anim.split("|")[1]) >= 2, anim);
     check("B1: the window title shows the count", (await page.title()) === "(1) Agent Tower", await page.title());
