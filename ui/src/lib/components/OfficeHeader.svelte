@@ -49,6 +49,17 @@
     // The menu "More": the setup agent (when the resume is the main button), the other CLI and the new logo.
     let moreOpen = $state(false);
     let menuEl = $state<HTMLElement | null>(null);
+    // The menu is `position: fixed` at the button: the box of the panel clips its content (spec 11.4 rule 13), and the
+    // header panel is only 104 px high (T-125: the items were cut off in the real app).
+    let menuPlace = $state({ top: 0, right: 0 });
+
+    function toggleMore(button: HTMLElement): void {
+        if (!moreOpen) {
+            const r = button.getBoundingClientRect();
+            menuPlace = { top: r.bottom + 4, right: Math.max(4, window.innerWidth - r.right) };
+        }
+        moreOpen = !moreOpen;
+    }
 
     function onWindowClick(e: MouseEvent): void {
         if (moreOpen && menuEl && !menuEl.contains(e.target as Node)) moreOpen = false;
@@ -130,7 +141,8 @@
     }
 </script>
 
-<svelte:window onclick={onWindowClick} />
+<!-- A fixed menu does not follow a change of the window: it closes. -->
+<svelte:window onclick={onWindowClick} onresize={() => (moreOpen = false)} />
 
 {#if view}
     <div class="head">
@@ -220,12 +232,19 @@
                     aria-haspopup="menu"
                     aria-expanded={moreOpen}
                     title="More actions"
-                    onclick={() => (moreOpen = !moreOpen)}
+                    onclick={(e) => toggleMore(e.currentTarget)}
                 >
                     More <span aria-hidden="true">&#9662;</span>
                 </button>
                 <!-- Always in the page, hidden while the menu is closed. -->
-                <div class="menu" role="menu" hidden={!moreOpen} data-testid="more-menu">
+                <div
+                    class="menu"
+                    role="menu"
+                    hidden={!moreOpen}
+                    data-testid="more-menu"
+                    style:top="{menuPlace.top}px"
+                    style:right="{menuPlace.right}px"
+                >
                     {#if resume.visible && !needsSetup}
                         <button
                             type="button"
@@ -507,10 +526,9 @@
     }
 
     .menu {
-        position: absolute;
-        z-index: 5;
-        top: calc(100% + 4px);
-        right: 0;
+        position: fixed;
+        /* Above the handles of the layout (20), under the toasts (30) and the modals (40). */
+        z-index: 25;
         display: flex;
         flex-direction: column;
         gap: 2px;

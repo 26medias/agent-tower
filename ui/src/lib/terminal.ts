@@ -6,6 +6,7 @@
 // Input path: term.onData (string, UTF-8 encode) and term.onBinary (binary string, 1 char = 1 byte)
 //   -> bytes -> WriteQueue -> base64 -> pty_write. Nothing is filtered or rewritten.
 import { restorePlace, scrollPlace } from "./scroll-place";
+import { isDragging, onDragEnd } from "./drag";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { base64ToBytes, binaryStringToBytes, utf8Encode, WriteQueue } from "./codec";
@@ -89,6 +90,7 @@ export class SessionTerminal {
     private disposed = false;
     private frame = 0;
     private resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    private offDragEnd: () => void;
     /** The last size that went to the process. */
     private sentSize: { rows: number; cols: number } | null = null;
     private sawOutput = false;
@@ -134,17 +136,25 @@ export class SessionTerminal {
         this.term.onBinary((text) => {
             if (forwardInput(this.live, this.replaying, this.source.isOperator())) this.queue.push(binaryStringToBytes(text));
         });
-        this.term.onResize(() => {
-            if (!this.live) return;
-            if (this.resizeTimer) clearTimeout(this.resizeTimer);
-            this.resizeTimer = setTimeout(() => {
-                this.resizeTimer = null;
-                this.sendSize(false);
-            }, RESIZE_SEND_MS);
-        });
+        this.term.onResize(() => this.scheduleSend());
 
         this.observer = new ResizeObserver(() => this.scheduleFit());
         this.observer.observe(host);
+        this.offDragEnd = onDragEnd(() => this.scheduleSend());
+    }
+
+    /**
+     * Send the size a moment after the last change, so many changes give one `pty_resize`. During a drag of a handle
+     * nothing goes: the end of the drag starts this wait again, so a fit just after the release is in the same send.
+     */
+    private scheduleSend(): void {
+        if (!this.live) return;
+        if (this.resizeTimer) clearTimeout(this.resizeTimer);
+        this.resizeTimer = setTimeout(() => {
+            this.resizeTimer = null;
+            if (isDragging()) return;
+            this.sendSize(false);
+        }, RESIZE_SEND_MS);
     }
 
     /** Send the size of the terminal to the process. `force`: also when it is the size sent last. */
@@ -244,6 +254,7 @@ export class SessionTerminal {
         if (registry.get(this.sessionId) === this) registry.delete(this.sessionId);
         if (this.frame) cancelAnimationFrame(this.frame);
         if (this.resizeTimer) clearTimeout(this.resizeTimer);
+        this.offDragEnd();
         this.observer.disconnect();
         this.term.dispose();
     }
