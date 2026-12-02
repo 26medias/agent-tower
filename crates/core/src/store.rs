@@ -451,6 +451,9 @@ impl Default for Efficiency {
     }
 }
 
+/// The time that a connection waits for a lock of another connection before it fails.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Schema version that this build writes and reads.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
@@ -496,7 +499,7 @@ impl Database {
     /// before anything is written.
     pub fn open(path: &Path) -> Result<Database, StoreError> {
         let conn = Connection::open(path)?;
-        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         let found: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if found > SCHEMA_VERSION {
             return Err(StoreError::DbVersionNewer {
@@ -522,27 +525,42 @@ impl Database {
         path.with_file_name(name)
     }
 
-    /// Move the file to `SCHEMA_VERSION`, one step at a time. Before the first step of a file
-    /// that an older build wrote (version 1 or more), it writes one copy of the file as it is
+    /// Move the file to `SCHEMA_VERSION`. Before the first step of a file that an older build
+    /// wrote (version 1 or more), it writes one copy of the file as it is
     /// (`backup_path(path, version + 1)`, with `VACUUM INTO`), so the operator can go back to that
     /// build. A new file (version 0) has no data and gets no copy. A copy that is there already is
     /// kept: there is one copy for each version. If the copy cannot be written, no step runs and
     /// `open` fails: no file moves to a new version without a copy.
+    ///
+    /// Several connections can open the same old file at the same time (T-126: at the start of
+    /// the app; the second one failed with "duplicate column name: model"). So one connection at a
+    /// time migrates: a second connection, the guard, holds the write lock (`BEGIN IMMEDIATE`)
+    /// from the read of the version to the commit of the steps. Another open waits for the lock
+    /// (busy timeout), reads the version again, and finds nothing to do. All the steps are one
+    /// transaction. The copy is made under the lock too: `VACUUM INTO` cannot run in a
+    /// transaction, so `self.conn` makes it. In WAL mode it can read while the guard holds the
+    /// write lock, and no other connection can commit in that time, so the copy is the file at
+    /// `version`.
     fn migrate(&mut self, path: &Path) -> Result<(), StoreError> {
-        let mut version: i64 = self
-            .conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if (1..SCHEMA_VERSION).contains(&version) {
+        if self.schema_version()? >= SCHEMA_VERSION {
+            return Ok(());
+        }
+        let mut guard = Connection::open(path)?;
+        guard.busy_timeout(BUSY_TIMEOUT)?;
+        let tx = guard.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if version >= SCHEMA_VERSION {
+            // Another connection migrated the file while this one waited for the lock.
+            return Ok(());
+        }
+        if version >= 1 {
             self.backup_before(path, version + 1)?;
         }
-        while version < SCHEMA_VERSION {
-            let step = MIGRATIONS[version as usize];
-            let tx = self.conn.transaction()?;
+        for step in &MIGRATIONS[version as usize..] {
             tx.execute_batch(step)?;
-            tx.execute_batch(&format!("PRAGMA user_version = {}", version + 1))?;
-            tx.commit()?;
-            version += 1;
         }
+        tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -3077,6 +3095,66 @@ mod tests {
     }
 
     /// A new file has no data, so it gets no copy. A copy that is there already is kept.
+    /// T-126: at the start of the app, several connections open the same old file at the same
+    /// time. Each open must succeed, the file must end at the newest version with its rows, and the
+    /// copy `before-v7` must be the file before the step (version 6), made one time.
+    #[test]
+    fn several_opens_of_one_version_6_file_at_the_same_time_all_succeed() {
+        const THREADS: usize = 8;
+        for round in 0..20 {
+            let dir = TempDir::new().unwrap();
+            let path = dir.path().join("floor.db");
+            {
+                // As a real floor of build v6: WAL, with rows.
+                let conn = Connection::open(&path).unwrap();
+                conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get::<_, String>(0))
+                    .unwrap();
+                for step in &MIGRATIONS[..6] {
+                    conn.execute_batch(step).unwrap();
+                }
+                conn.execute_batch(
+                    "PRAGMA user_version = 6;
+                     INSERT INTO sessions (app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status, cli)
+                         VALUES ('old', 'eng', NULL, 5, 6, 'stopped', 'codex');
+                     INSERT INTO messages (from_slug, to_slug, text, created_at, delivered_at)
+                         VALUES ('pm', 'eng', 'waits', 10, NULL);",
+                )
+                .unwrap();
+            }
+            let start = Arc::new(std::sync::Barrier::new(THREADS));
+            let opens: Vec<_> = (0..THREADS)
+                .map(|_| {
+                    let path = path.clone();
+                    let start = Arc::clone(&start);
+                    std::thread::spawn(move || {
+                        start.wait();
+                        Database::open(&path).map(|db| db.schema_version().unwrap())
+                    })
+                })
+                .collect();
+            for open in opens {
+                match open.join().unwrap() {
+                    Ok(version) => assert_eq!(version, SCHEMA_VERSION, "round {round}"),
+                    Err(error) => panic!("round {round}: an open failed: {error}"),
+                }
+            }
+            let db = Database::open(&path).unwrap();
+            assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+            assert_eq!(db.last_session("eng").unwrap().unwrap().app_session_id, "old");
+            assert_eq!(db.count_pending_messages("eng").unwrap(), 1);
+            let copy: i64 = Connection::open(Database::backup_path(&path, 7))
+                .unwrap()
+                .query_row("PRAGMA user_version", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(copy, 6, "round {round}: the copy is the file before the step");
+            let copies = fs::read_dir(dir.path())
+                .unwrap()
+                .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains("before"))
+                .count();
+            assert_eq!(copies, 1, "round {round}: one copy");
+        }
+    }
+
     #[test]
     fn a_new_database_gets_no_backup_and_an_existing_backup_is_kept() {
         let dir = TempDir::new().unwrap();
