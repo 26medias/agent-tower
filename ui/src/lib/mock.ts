@@ -82,7 +82,13 @@ interface MockTask {
 interface MockSession {
     view: SessionView;
     path: string;
-    log: Uint8Array;
+    /**
+     * The output, as chunks. Only the last `LOG_MAX` bytes count. A chunk list and not one array: a copy of the whole
+     * log at each chunk took main-thread time that the real app does not spend (the core keeps the log), and it made
+     * the typing measure of T-30 wrong.
+     */
+    log: Uint8Array[];
+    logSize: number;
     channel: { onmessage: (m: OutputMessage) => void } | null;
     line: number[];
     timer: ReturnType<typeof setTimeout> | null;
@@ -833,9 +839,17 @@ export function createMockBackend(): Backend {
     }
 
     function output(s: MockSession, bytes: Uint8Array): void {
-        s.log = concatBytes([s.log, bytes]);
-        if (s.log.length > LOG_MAX) s.log = s.log.slice(s.log.length - LOG_MAX);
+        s.log.push(bytes);
+        s.logSize += bytes.length;
+        // Drop old chunks while the rest still holds `LOG_MAX` bytes. `scrollbackOf` cuts the exact tail.
+        while (s.log.length > 1 && s.logSize - s.log[0].length >= LOG_MAX) s.logSize -= s.log.shift()!.length;
         s.channel?.onmessage({ data: bytesToBase64(bytes) });
+    }
+
+    /** The last `LOG_MAX` bytes of the output: what `session_attach` returns. */
+    function scrollbackOf(s: MockSession): Uint8Array {
+        const all = concatBytes(s.log);
+        return all.length > LOG_MAX ? all.slice(all.length - LOG_MAX) : all;
     }
 
     const text = (s: MockSession, value: string) => output(s, enc.encode(value));
@@ -895,7 +909,8 @@ export function createMockBackend(): Backend {
                 messageInInputBox: false,
             },
             path,
-            log: new Uint8Array(0),
+            log: [],
+            logSize: 0,
             channel: null,
             line: [],
             timer: null,
@@ -932,7 +947,8 @@ export function createMockBackend(): Backend {
                 messageInInputBox: false,
             },
             path,
-            log: new Uint8Array(0),
+            log: [],
+            logSize: 0,
             channel: null,
             line: [],
             timer: null,
@@ -969,7 +985,21 @@ export function createMockBackend(): Backend {
     function echoInput(s: MockSession, bytes: Uint8Array): void {
         const out: number[] = [];
         let typedPrintable = false;
+        // Like the core since T-38 (`classify`, crates/core/src/session.rs): the bytes of an escape sequence (a CSI
+        // such as a focus report `ESC[I`, an OSC or DCS answer up to BEL or ESC \) are not typed text (W1.2).
+        let escape: "none" | "start" | "csi" | "string" = "none";
         for (const b of bytes) {
+            // A byte inside a sequence (the final byte of a CSI too) is not typed text.
+            const inEscape = escape !== "none" || b === 0x1b;
+            if (escape === "start") {
+                escape = b === 0x5b ? "csi" : b === 0x5d || b === 0x50 ? "string" : "none";
+            } else if (escape === "csi") {
+                if (b >= 0x40 && b <= 0x7e) escape = "none";
+            } else if (escape === "string") {
+                if (b === 0x07 || b === 0x5c) escape = "none";
+            } else if (b === 0x1b) {
+                escape = "start";
+            }
             if (b === 0x0d) {
                 const line = dec.decode(new Uint8Array(s.line));
                 s.line = [];
@@ -991,7 +1021,7 @@ export function createMockBackend(): Backend {
             } else {
                 s.line.push(b);
                 out.push(b);
-                typedPrintable = true;
+                if (!inEscape) typedPrintable = true;
             }
         }
         if (out.length > 0) output(s, new Uint8Array(out));
@@ -1142,7 +1172,7 @@ export function createMockBackend(): Backend {
                 }>(raw, ["sessionId", "channel"]);
                 const s = sessionById(sessionId);
                 s.channel = channel; // a new attach replaces the old one
-                const result: AttachResult = { scrollback: bytesToBase64(s.log) };
+                const result: AttachResult = { scrollback: bytesToBase64(scrollbackOf(s)) };
                 if (s.view.status !== "stopped") {
                     // Live output after attach, with a multi-byte character split over two chunks.
                     // A session that is still `starting` is silent: this waits for the end of the start.

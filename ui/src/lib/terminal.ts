@@ -8,6 +8,7 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { base64ToBytes, binaryStringToBytes, utf8Encode, WriteQueue } from "./codec";
+import { forwardInput, InputSource, OPERATOR_EVENTS } from "./input-source";
 import * as ipc from "./ipc";
 
 export interface TerminalHooks {
@@ -74,6 +75,10 @@ export class SessionTerminal {
     /** The last size that went to the process. */
     private sentSize: { rows: number; cols: number } | null = null;
     private sawOutput = false;
+    /** Which `onData` chunks come from the operator (T-30). */
+    private readonly source = new InputSource();
+    /** True while xterm parses the scrollback of the attach. Its automatic answers then go nowhere. */
+    private replaying = false;
 
     constructor(
         readonly sessionId: string,
@@ -99,12 +104,18 @@ export class SessionTerminal {
             (data) => ipc.ptyWrite(sessionId, data),
             (e) => hooks.onError(ipc.errorText(e)),
         );
-        // Input goes through unchanged. A stopped session has no process, so its input is dropped.
+        const textarea = this.term.textarea;
+        if (textarea) {
+            const note = () => this.source.noteOperatorEvent();
+            for (const type of OPERATOR_EVENTS) textarea.addEventListener(type, note, true);
+        }
+        // Input goes through unchanged. A stopped session has no process, so its input is dropped. The
+        // automatic answers that the scrollback replay makes are dropped too (see `forwardInput`).
         this.term.onData((text) => {
-            if (this.live) this.queue.push(utf8Encode(text));
+            if (forwardInput(this.live, this.replaying, this.source.isOperator())) this.queue.push(utf8Encode(text));
         });
         this.term.onBinary((text) => {
-            if (this.live) this.queue.push(binaryStringToBytes(text));
+            if (forwardInput(this.live, this.replaying, this.source.isOperator())) this.queue.push(binaryStringToBytes(text));
         });
         this.term.onResize(() => {
             if (!this.live) return;
@@ -129,12 +140,12 @@ export class SessionTerminal {
     }
 
     /** Write output bytes to the terminal. The first bytes tell the pane that output exists. */
-    private write(bytes: Uint8Array): void {
+    private write(bytes: Uint8Array, parsed?: () => void): void {
         if (bytes.length > 0 && !this.sawOutput) {
             this.sawOutput = true;
             this.hooks.onOutput?.();
         }
-        this.term.write(bytes);
+        this.term.write(bytes, parsed);
     }
 
     setLive(live: boolean): void {
@@ -182,7 +193,14 @@ export class SessionTerminal {
                 else this.write(bytes);
             });
             if (this.disposed) return;
-            if (result.scrollback) this.write(base64ToBytes(result.scrollback));
+            if (result.scrollback) {
+                // xterm parses a write later, in parts. The callback comes when this write is parsed: its
+                // answers to the old queries were made (and dropped) by then.
+                this.replaying = true;
+                this.write(base64ToBytes(result.scrollback), () => {
+                    this.replaying = false;
+                });
+            }
             for (const bytes of held) this.write(bytes);
             held = null;
             this.attachState = "done";

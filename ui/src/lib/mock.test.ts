@@ -491,3 +491,20 @@ describe("mock: the question queue and the Floor Manager CLI (W1.1, docs/ipc-w1.
         expect(session.messageInInputBox).toBe(false);
     });
 });
+
+describe("mock: the draft rule and terminal answers (W1.2, like T-38 in the core)", () => {
+    it("does not set the draft flag for a focus report or an OSC answer, and sets it for a typed key", async () => {
+        const b = createMockBackend();
+        const c = control();
+        const id = c.startSession(FLOOR, "ceo");
+        c.setStatus(id, "idle");
+        const draft = async () =>
+            ((await b.invoke("floor_open", { path: FLOOR })) as FloorView).sessions.find((s) => s.sessionId === id)?.draft;
+        for (const answer of ["\x1b[O", "\x1b[I", "\x1b]11;rgb:0b0b/1111/1c1c\x1b\\", "\x1b[?1;2c"]) {
+            await b.invoke("pty_write", { sessionId: id, data: btoa(answer) });
+        }
+        expect(await draft()).toBe(false);
+        await b.invoke("pty_write", { sessionId: id, data: btoa("x") });
+        expect(await draft()).toBe(true);
+    });
+});
