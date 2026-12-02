@@ -135,29 +135,58 @@ impl Hooks {
     fn run(&self, event: &str, extra: Value) -> Option<String> {
         let program = self.program.as_ref()?;
         let payload = self.payload(event, extra);
-        let mut child = Command::new(program)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(payload.to_string().as_bytes());
-        }
-        let output = child.wait_with_output().ok();
+        let output = run_program(program, &payload.to_string());
         std::thread::sleep(self.gap);
-        output.map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        output
     }
 
     pub fn send_tool(&self, event: &str, command: &str) {
-        self.send(
-            event,
-            json!({
-                "tool_name": "Bash",
-                "tool_input": {"command": command, "description": "fake tool call"},
-            }),
-        );
+        self.send(event, tool_extra(command));
     }
+
+    /// Send a tool event and do NOT wait for the hook program: it runs in a thread. The CLI goes
+    /// on at once, as Claude 2.1.332 draws its permission dialog before the hook gets the event
+    /// (probe P8, W spec A.5). `done` runs in that thread when the program ended. The handle ends
+    /// when the program ended. With no hook program, `done` runs at once.
+    pub fn spawn_tool(
+        &self,
+        event: &str,
+        command: &str,
+        done: impl FnOnce() + Send + 'static,
+    ) -> std::thread::JoinHandle<()> {
+        let program = self.program.clone();
+        let payload = self.payload(event, tool_extra(command)).to_string();
+        let gap = self.gap;
+        std::thread::spawn(move || {
+            if let Some(program) = program {
+                let _ = run_program(&program, &payload);
+                std::thread::sleep(gap);
+            }
+            done();
+        })
+    }
+}
+
+fn tool_extra(command: &str) -> Value {
+    json!({
+        "tool_name": "Bash",
+        "tool_input": {"command": command, "description": "fake tool call"},
+    })
+}
+
+/// Run the hook program with `payload` on stdin and wait for it. It returns its stdout.
+fn run_program(program: &std::path::Path, payload: &str) -> Option<String> {
+    let mut child = Command::new(program)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(payload.as_bytes());
+    }
+    let output = child.wait_with_output().ok()?;
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 #[cfg(test)]
