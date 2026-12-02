@@ -6,6 +6,7 @@
     // `value` is the size in px. `onchange` gets the wanted size. The owner clamps it.
     // `reverse` is for a pane on the right (or at the bottom) of the handle: a drag to the left
     // makes the pane wider.
+    import { setDragging } from "$lib/drag";
     import { KEY_STEP } from "$lib/sizes";
 
     let {
@@ -46,6 +47,7 @@
         e.preventDefault();
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
         dragging = true;
+        setDragging(true);
         startPos = pos(e);
         startValue = value;
     }
@@ -54,7 +56,7 @@
         if (!dragging) return;
         // The button was released where we could not see it.
         if (e.buttons === 0) {
-            dragging = false;
+            end();
             return;
         }
         const delta = pos(e) - startPos;
@@ -63,6 +65,7 @@
 
     function end(): void {
         dragging = false;
+        setDragging(false);
     }
 
     function key(e: KeyboardEvent): void {

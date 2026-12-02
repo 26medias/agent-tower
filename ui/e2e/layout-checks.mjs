@@ -163,4 +163,58 @@ export async function layoutChecks({ page, check, url, shots }) {
     check("L-6: the 8 moves happen", done.every((d) => d === true), JSON.stringify(done));
     check("L-6: 0 new load events of the frame after 8 moves and a tab switch", frames.loads === 1 && frames.frames === 1, JSON.stringify(frames));
     await page.screenshot({ path: join(shots, "layout-frame-1280.png") });
+
+    // ---- T-125 (found in the real app): a menu of a panel is not cut off by the box of the panel (rule 13). ----
+    await fresh();
+    await page.locator('[data-testid="more"]').click();
+    await page.waitForSelector('[data-testid="more-menu"]:not([hidden])');
+    const menu = await page.evaluate(() => {
+        const items = [...document.querySelectorAll('[data-testid="more-menu"] [role="menuitem"]')];
+        const panel = document.querySelector('[data-leaf="builtin/office-header"]').getBoundingClientRect();
+        // Each item in a grid of 2 px: a handle of the layout (6 px high) over a part of an item is a cut too.
+        // A point on the menu box itself (its padding, the gap between items) is good: only another element is a cut.
+        const menuBox = document.querySelector('[data-testid="more-menu"]');
+        const over = [];
+        const cut = items.filter((item) => {
+            const r = item.getBoundingClientRect();
+            for (let y = r.top + 1; y < r.bottom - 1; y += 2) {
+                for (let x = r.left + 1; x < r.right - 1; x += 2) {
+                    const hit = document.elementFromPoint(x, y);
+                    if (!menuBox.contains(hit)) {
+                        over.push(`${hit?.tagName}.${hit?.className} at ${Math.round(x)},${Math.round(y)}`);
+                        return true;
+                    }
+                }
+            }
+            return false;
+        });
+        const m = document.querySelector('[data-testid="more-menu"]').getBoundingClientRect();
+        return { items: items.length, cut: cut.map((i) => i.textContent.trim()), over, menuBottom: m.bottom, panelBottom: panel.bottom };
+    });
+    check("T-125: each item of the More menu of the floor header can be hit, also below the box of the panel",
+        menu.items >= 2 && menu.cut.length === 0 && menu.menuBottom > menu.panelBottom, JSON.stringify(menu));
+    await page.screenshot({ path: join(shots, "layout-more-menu-1280.png") });
+    await page.keyboard.press("Escape");
+
+    // ---- T-125 (found in the real app): a slow drag of a handle gives one pty_resize, at the end of the drag. ----
+    const ada = await M("startSession", TOWER, "ceo");
+    await page.waitForFunction((id) => document.querySelector(`.pane[data-session="${id}"] .xterm-rows`)?.textContent.includes("Agent Tower mock terminal"), ada, { timeout: 10000 });
+    await page.waitForTimeout(500);
+    const termBox = await page.locator('[data-leaf="terminal"]').boundingBox();
+    const resizes0 = await calls("pty_resize");
+    // The handle between the room and the terminal: at the top edge of the terminal box.
+    await page.mouse.move(termBox.x + termBox.width / 2, termBox.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i++) {
+        await page.mouse.move(termBox.x + termBox.width / 2, termBox.y + i * 15);
+        // A pause longer than RESIZE_SEND_MS (150 ms), as a person who drags slowly.
+        await page.waitForTimeout(250);
+    }
+    const during = (await calls("pty_resize")) - resizes0;
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+    const sent = await page.evaluate((n) => window.__towerMockCalls.filter((c) => c.command === "pty_resize").slice(n).map((c) => c.args), resizes0);
+    const termAfter = await page.locator('[data-leaf="terminal"]').boundingBox();
+    check("T-125: a slow drag of the handle above the terminal sends no pty_resize during the drag and one at its end",
+        during === 0 && sent.length === 1 && termAfter.y > termBox.y + 60, JSON.stringify({ during, sent, moved: termAfter.y - termBox.y }));
 }
