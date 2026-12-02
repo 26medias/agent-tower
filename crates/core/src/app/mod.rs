@@ -35,6 +35,7 @@
 
 mod attention;
 mod bus;
+mod floor_tools;
 mod floors_watch;
 mod folder;
 mod live;
@@ -73,7 +74,7 @@ use crate::status::Status;
 use crate::store::{Database, FloorList, FloorStore, StoreError, floor_is_gone};
 use live::{Live, LiveParts, Notifier, locked, now_ms, read_log_tail, spawn_pumps};
 use logo_run::{LogoEnv, LogoState};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::net::SocketAddr;
@@ -94,6 +95,7 @@ pub use bus::{
     EFFICIENCY_OFFICER, EXCHANGE_LIMIT, EXCHANGE_NOTE_AT, EXCHANGE_WINDOW, HOOK_CONTEXT_MAX_CHARS,
     LOOP_WINDOW_MS, START_LIMIT, START_WINDOW, STOP_HOOK_HEADER, TestHooks,
 };
+pub use floor_tools::{MAIN_PROJECT, PolicyRaise, Proposal};
 pub use live::{SCROLLBACK_LIMIT, STOP_BLOCK_LIMIT};
 pub use mcp::{FIRST_BYTE_TIMEOUT, MAX_CONNECTIONS, McpLimits, REQUEST_DEADLINE};
 pub use merge::{MergeReport, TaskDiffView};
@@ -113,6 +115,10 @@ pub const LOG_LIMIT_BYTES: u64 = 4 * 1024 * 1024;
 
 /// The reserved slug of the setup session. No employee can have it.
 pub const SETUP_SLUG: &str = "setup";
+
+/// The reserved slug of the Floor Manager (W spec C.2). No employee can have it. Its token has
+/// the scope "floor".
+pub const FLOOR_MANAGER_SLUG: &str = "floor-manager";
 
 /// The name of the operator in task events and in messages. No employee can have this slug.
 pub const OPERATOR: &str = "operator";
@@ -355,6 +361,9 @@ pub struct FloorView {
     pub requests: Vec<OperatorRequest>,
     /// The background resume of the last team runs now (M3).
     pub resume_progress: Option<ResumeProgress>,
+    /// The raises that the Floor Manager proposed and that wait for the operator (W spec C.2,
+    /// R-6), by slug. Memory only: a restart of the app drops them.
+    pub proposals: Vec<Proposal>,
     /// The folder of the floor is gone (see `store::floor_is_gone`). Then the other fields are
     /// the last known ones. `false` in normal use.
     pub gone: bool,
@@ -561,6 +570,8 @@ struct FloorHandle {
     /// The last view that `floor_view` made. `floor_open` gives it, with `gone: true`, when the
     /// folder is gone.
     last_view: Mutex<Option<FloorView>>,
+    /// The raises that the Floor Manager proposed, by employee slug (memory only, W spec C.2).
+    proposals: Mutex<BTreeMap<String, Proposal>>,
 }
 
 impl FloorHandle {
@@ -574,6 +585,7 @@ impl FloorHandle {
             announced_gone: AtomicBool::new(false),
             stale: AtomicBool::new(false),
             last_view: Mutex::new(None),
+            proposals: Mutex::default(),
         }
     }
 
@@ -937,6 +949,11 @@ impl TowerCore {
                 "the file name \"{OPERATOR}\" is reserved for the operator. Use another name for the employee."
             )));
         }
+        if employee.slug == FLOOR_MANAGER_SLUG {
+            return Err(other(format!(
+                "the file name \"{FLOOR_MANAGER_SLUG}\" is reserved for the Floor Manager. Use another name for the employee."
+            )));
+        }
         // The model goes to the CLI as an argument. A bad name is refused before it is stored.
         models::check_model("model", employee.model.as_deref()).map_err(other)?;
         models::check_effort("effort", employee.effort.as_deref()).map_err(other)?;
@@ -970,6 +987,7 @@ impl TowerCore {
             )));
         }
         locked(&floor.store).remove_employee(slug)?;
+        locked(&floor.proposals).remove(slug);
         self.notifier.floor_changed(&floor.path);
         self.floor_view(&floor)
     }
@@ -1272,6 +1290,7 @@ impl TowerCore {
             resumable,
             requests,
             resume_progress,
+            proposals: locked(&floor.proposals).values().cloned().collect(),
             gone: false,
         };
         *locked(&floor.last_view) = Some(view.clone());
@@ -1826,6 +1845,7 @@ impl TowerCore {
                     path: floor.path.clone(),
                     slug: employee.slug.clone(),
                     session_id: id.clone(),
+                    scope: self.scope_of(&employee.slug),
                 },
             );
             bus::TokenGuard::new(Arc::clone(&self.tokens), token.clone())

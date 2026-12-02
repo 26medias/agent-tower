@@ -73,6 +73,18 @@ export interface FloorView {
     resumeProgress: ResumeProgress | null; // the background resume of the last team, null when none runs (M3)
     gone: boolean; // the folder of the floor is gone (docs/ipc-final.md). false in normal use
     requests: OperatorRequest[]; // the open requests for the operator, oldest first (docs/ipc-final.md). A missing field is an empty list
+    proposals?: Proposal[]; // the raises of the Floor Manager that wait for the operator (docs/ipc-w1.md section 5). Missing: none
+}
+
+/**
+ * A raise that the Floor Manager proposed for one employee (docs/ipc-w1.md section 5, W spec C.2). It is not applied until
+ * the operator accepts it in the employee form. Memory only in the app: a restart drops it.
+ */
+export interface Proposal {
+    slug: string; // the employee
+    permission?: { from: Policy; to: Policy } | null; // a policy with fewer prompts. null: none
+    accountTools: boolean; // true: the online tools of the account from off to on
+    at: number; // Unix ms of the last change
 }
 
 /**

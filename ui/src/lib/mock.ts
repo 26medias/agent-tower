@@ -21,6 +21,7 @@ import type {
     PermissionsSaved,
     ProgramName,
     Programs,
+    Proposal,
     ResumeProgress,
     SandboxProbe,
     SessionView,
@@ -70,6 +71,8 @@ interface MockFloor {
     questions: OperatorQuestion[];
     /** W1: the CLI of the Floor Manager (docs/ipc-w1.md section 3). null: not picked. */
     floorManagerCli: CliKind | null;
+    /** `FloorView.proposals`: the raises of the Floor Manager (`MockControl.proposeRaise`). */
+    raises: Proposal[];
 }
 
 interface MockTask {
@@ -152,6 +155,11 @@ export interface MockControl {
     blockMerge(path: string, reason: string | null): void;
     /** The employees of the last team (`FloorView.resumable`). A floor event follows. */
     setResumable(path: string, slugs: string[]): void;
+    /**
+     * The Floor Manager proposes a raise for an employee, as the tool `employee_define` does in the real app
+     * (docs/ipc-w1.md section 5). It replaces an older proposal of that employee. A floor event follows.
+     */
+    proposeRaise(path: string, proposal: Omit<Proposal, "at">): void;
     /** The next `team_resume` start of this employee fails (a notice follows). */
     failResume(slug: string): void;
     /** The next call of this command is refused with this text (an error of the call, as the real app gives it). One time. */
@@ -478,6 +486,7 @@ export function createMockBackend(): Backend {
             requests: [],
             questions: [],
             floorManagerCli: null,
+            raises: [],
         };
         floors.set(path, floor);
         if (!known.includes(path)) known.push(path);
@@ -759,6 +768,7 @@ export function createMockBackend(): Backend {
             resumeProgress: floor.resumeProgress ? { ...floor.resumeProgress } : null,
             gone: floor.gone,
             requests: structuredClone(floor.requests),
+            proposals: structuredClone(floor.raises),
         };
     }
 
@@ -1141,11 +1151,27 @@ export function createMockBackend(): Backend {
                 emit("floor-changed", { path });
                 return viewOf(floor);
             }
+            case "proposal_accept":
+            case "proposal_refuse": {
+                const { path, slug } = args<{ path: string; slug: string }>(raw, ["path", "slug"]);
+                const floor = floorOf(path);
+                const proposal = floor.raises.find((p) => p.slug === slug);
+                const employee = floor.employees.find((e) => e.slug === slug);
+                if (!proposal || !employee) throw `REFUSED: there is no proposal for the employee "${slug}".`;
+                if (command === "proposal_accept") {
+                    if (proposal.permission) employee.policy = proposal.permission.to;
+                    if (proposal.accountTools && employee.cli !== "opencode") employee.accountTools = true;
+                }
+                floor.raises = floor.raises.filter((p) => p.slug !== slug);
+                emit("floor-changed", { path });
+                return viewOf(floor);
+            }
             case "employee_remove": {
                 const { path, slug } = args<{ path: string; slug: string }>(raw, ["path", "slug"]);
                 const floor = floorOf(path);
                 const live = floor.sessions.find((x) => x.slug === slug && x.status !== "stopped");
                 if (live) throw `employee ${slug} has a live session`;
+                floor.raises = floor.raises.filter((p) => p.slug !== slug);
                 floor.employees = floor.employees.filter((e) => e.slug !== slug);
                 floor.sessions = floor.sessions.filter((x) => x.slug !== slug);
                 emit("floor-changed", { path });
@@ -1707,6 +1733,11 @@ export function createMockBackend(): Backend {
         },
         setResumable(path, slugs) {
             floorOf(path).resumable = [...slugs];
+            emit("floor-changed", { path });
+        },
+        proposeRaise(path, proposal) {
+            const floor = floorOf(path);
+            floor.raises = [...floor.raises.filter((p) => p.slug !== proposal.slug), { ...structuredClone(proposal), at: Date.now() }];
             emit("floor-changed", { path });
         },
         failResume(slug) {

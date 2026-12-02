@@ -128,6 +128,11 @@ export const employeeSave = (path: string, employee: Employee) =>
 
 export const employeeRemove = (path: string, slug: string) => call<FloorView>("employee_remove", { path, slug });
 
+/** Accept or refuse a raise that the Floor Manager proposed (docs/ipc-w1.md section 5). */
+export const proposalAccept = (path: string, slug: string) => call<FloorView>("proposal_accept", { path, slug });
+
+export const proposalRefuse = (path: string, slug: string) => call<FloorView>("proposal_refuse", { path, slug });
+
 export const sessionStart = (path: string, slug: string, firstMessage: string | null, rows: number, cols: number) =>
     call<SessionView>("session_start", { path, slug, firstMessage, rows, cols });
 

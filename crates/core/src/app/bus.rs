@@ -239,6 +239,50 @@ pub(crate) struct Identity {
     pub path: PathBuf,
     pub slug: String,
     pub session_id: String,
+    /// The tools that the token may call (W spec C.2).
+    pub scope: Scope,
+}
+
+/// The tools that a token may call (W spec C.2, test R-3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scope {
+    /// An employee: each tool except [`FLOOR_ONLY_TOOLS`].
+    Employee,
+    /// The Floor Manager: only [`FLOOR_SCOPE_TOOLS`].
+    Floor,
+}
+
+/// The tools of the scope "floor" (W spec C.2, control 1).
+pub(crate) const FLOOR_SCOPE_TOOLS: [&str; 9] = [
+    "floor_get",
+    "floor_configure",
+    "project_list",
+    "employee_list",
+    "employee_define",
+    "employee_remove",
+    "floor_look",
+    "floor_logo_set",
+    "floor_look_set",
+];
+
+/// The tools that only the scope "floor" may call. An employee does not change the team.
+pub(crate) const FLOOR_ONLY_TOOLS: [&str; 6] = [
+    "floor_get",
+    "floor_configure",
+    "project_list",
+    "employee_list",
+    "employee_define",
+    "employee_remove",
+];
+
+impl Scope {
+    /// The tool is open to this scope.
+    pub(crate) fn allows(self, tool: &str) -> bool {
+        match self {
+            Scope::Employee => !FLOOR_ONLY_TOOLS.contains(&tool),
+            Scope::Floor => FLOOR_SCOPE_TOOLS.contains(&tool),
+        }
+    }
 }
 
 /// A new secret for one session: 244 random bits as hex (two version 4 UUIDs, which come from
@@ -312,6 +356,9 @@ pub struct TestHooks {
     /// Runs in `deliver_at_post_tool` after the answer is made and before its last age check,
     /// with the delivery lock held. A test uses it to make the answer late (T-110 item 6).
     pub before_post_tool_send: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// A session of this slug that starts after it was set gets the scope "floor", as the Floor
+    /// Manager (W spec C.2). The tests use it until the start of the Floor Manager exists (W1.15).
+    pub floor_scope_slug: Mutex<Option<String>>,
 }
 
 /// See `TestHooks::before_status`.
@@ -1027,7 +1074,22 @@ fn task_instructions(employee: &Employee, team: &[Employee], floor: &Path) -> St
 // Tool definitions
 // ---------------------------------------------------------------------------------------------
 
-/// The answer to `tools/list`.
+/// The answer to `tools/list` for a scope: the tools that the scope may call.
+pub(crate) fn tools_of(scope: Scope) -> Value {
+    let all = tool_definitions();
+    let tools = all
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter(|tool| tool["name"].as_str().is_some_and(|name| scope.allows(name)))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    Value::Array(tools)
+}
+
+/// All the tools of the server, for each scope.
 pub(crate) fn tool_definitions() -> Value {
     json!([
         {
@@ -1222,6 +1284,71 @@ pub(crate) fn tool_definitions() -> Value {
                     "description": {"type": "string", "description": "One sentence that says what the project is: one line, 300 characters at most."}
                 }
             }
+        },
+        {
+            "name": "floor_get",
+            "description": "Show the floor: the name, the description, the defaults for new employees (CLI, model, effort, policy), the projects and the number of employees.",
+            "inputSchema": {"type": "object", "properties": {}}
+        },
+        {
+            "name": "floor_configure",
+            "description": "Change the defaults of the floor for new employees: the CLI, the model and the effort. Give only the arguments that you want to change. An empty text removes a default. The default policy is not changed with this tool.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "cli": {"type": "string", "description": "\"claude\", \"codex\" or \"opencode\"."},
+                    "model": {"type": "string", "description": "The default model, for example \"sonnet\"."},
+                    "effort": {"type": "string", "description": "The default effort, for example \"medium\"."}
+                }
+            }
+        },
+        {
+            "name": "project_list",
+            "description": "List the projects of the floor: slug, name and state. Before the projects feature, a floor has one project, \"main\".",
+            "inputSchema": {"type": "object", "properties": {}}
+        },
+        {
+            "name": "employee_list",
+            "description": "List the employees of a project: slug, name, role, manager, CLI, model, effort, policy, account tools, whether a session is live, a proposal that waits for the operator, and the role text.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {"type": "string", "description": "The slug of the project. Default: \"main\"."}
+                }
+            }
+        },
+        {
+            "name": "employee_define",
+            "description": "Add an employee to a project, or change one. For a change, give only the arguments that you want to change. A change applies at the next start of a session of the employee. A policy with fewer prompts, and account_tools true, are not applied: the app stores them as a proposal, and the operator accepts or refuses it in the employee form. A new employee starts with the policy read_only until the operator accepts. A lower policy and account_tools false apply at once.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {"type": "string", "description": "The slug of the project. Default: \"main\"."},
+                    "slug": {"type": "string", "description": "The slug of the employee: lower-case letters, digits and \"-\"."},
+                    "name": {"type": "string", "description": "The name of the person. Needed for a new employee."},
+                    "role": {"type": "string", "description": "The role, for example \"QA Engineer\". Needed for a new employee."},
+                    "manager": {"type": "string", "description": "The slug of the manager. An empty text: the employee answers to the operator."},
+                    "cli": {"type": "string", "description": "\"claude\", \"codex\" or \"opencode\". Default for a new employee: the default of the floor, else claude."},
+                    "model": {"type": "string", "description": "The model. An empty text: the default."},
+                    "effort": {"type": "string", "description": "The effort. An empty text: the default."},
+                    "permission": {"type": "string", "description": "\"ask_always\", \"read_only\" or \"edit_in_worktree\" (from the most prompts to the fewest)."},
+                    "account_tools": {"type": "boolean", "description": "The online tools of the account of the CLI."},
+                    "role_text": {"type": "string", "description": "The instructions of the role."}
+                },
+                "required": ["slug"]
+            }
+        },
+        {
+            "name": "employee_remove",
+            "description": "Remove an employee from a project. Refused while the employee has a live session, and while messages wait for it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": {"type": "string", "description": "The slug of the project. Default: \"main\"."},
+                    "slug": {"type": "string", "description": "The slug of the employee."}
+                },
+                "required": ["slug"]
+            }
         }
     ])
 }
@@ -1284,6 +1411,17 @@ impl TowerCore {
         args: &Value,
         claims: &mut Vec<Claim>,
     ) -> Result<String, String> {
+        // The scope first (W spec C.2, test R-3): a refused tool reads and writes nothing.
+        if !who.scope.allows(name) {
+            return Err(match who.scope {
+                Scope::Floor => format!(
+                    "The Floor Manager cannot use the tool \"{name}\". It changes only the floor and its team."
+                ),
+                Scope::Employee => {
+                    format!("Only the Floor Manager can use the tool \"{name}\".")
+                }
+            });
+        }
         // A floor that is gone: every tool answers `FLOOR_GONE:` first, and writes nothing.
         self.floor_handle(&who.path).map_err(|e| e.to_string())?;
         let text_arg = |key: &str| -> Result<String, String> {
@@ -1332,6 +1470,12 @@ impl TowerCore {
             "floor_look" => self.tool_floor_look(who),
             "floor_logo_set" => self.tool_floor_logo_set(who, args),
             "floor_look_set" => self.tool_floor_look_set(who, args),
+            "floor_get" => self.tool_floor_get(who),
+            "floor_configure" => self.tool_floor_configure(who, args),
+            "project_list" => self.tool_project_list(who),
+            "employee_list" => self.tool_employee_list(who, args),
+            "employee_define" => self.tool_employee_define(who, args),
+            "employee_remove" => self.tool_employee_remove(who, args),
             other => Err(format!("There is no tool \"{other}\".")),
         }
     }

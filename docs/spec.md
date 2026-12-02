@@ -241,6 +241,17 @@ Tool group "look" (added 2026-11-22, any employee of the floor; rules in `docs/i
 | `floor_logo_set(file)` | Make the logo from a picture file of the project (PNG, JPEG, WebP). No image API |
 | `floor_look_set(name?, description?)` | Change the name and the description of the floor |
 
+Tool group "floor" (added 2026-12-02, W1.13; only the token of the Floor Manager, which has the scope "floor"; W spec C.2, `docs/ipc-w1.md` section 5). That token can call only these six tools and the three look tools; an employee token cannot call these six:
+
+| Tool | Purpose |
+|---|---|
+| `floor_get()` | The name, the description, the defaults, the projects and the number of employees |
+| `floor_configure(cli?, model?, effort?)` | Change the defaults of the floor for new employees. Not the default policy |
+| `project_list()` | The projects of the floor. Before Part B, one project: `main` |
+| `employee_list(project?)` | The employees of a project, with the policy, `account_tools`, the live state, a waiting proposal and the role text |
+| `employee_define(project?, slug, ...)` | Add or change an employee. A policy with fewer prompts and `account_tools = true` are stored as a proposal; the operator accepts or refuses it in the employee form. A new employee has `read_only` until then |
+| `employee_remove(project?, slug)` | Remove an employee. Refused with a live session or with waiting messages |
+
 Tool group "messages":
 
 | Tool | Purpose |

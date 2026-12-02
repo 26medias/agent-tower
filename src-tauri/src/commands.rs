@@ -144,6 +144,34 @@ pub async fn employee_save(
     .await
 }
 
+/// Accept a raise that the Floor Manager proposed (`docs/ipc-w1.md` section 5).
+#[tauri::command]
+pub async fn proposal_accept(
+    tower: State<'_, Shared>,
+    path: String,
+    slug: String,
+) -> Result<FloorView, String> {
+    blocking(&tower, move |t| {
+        t.proposal_accept(&path_of(&path), &slug)
+            .map(FloorView::from)
+    })
+    .await
+}
+
+/// Refuse a raise that the Floor Manager proposed. The employee file does not change.
+#[tauri::command]
+pub async fn proposal_refuse(
+    tower: State<'_, Shared>,
+    path: String,
+    slug: String,
+) -> Result<FloorView, String> {
+    blocking(&tower, move |t| {
+        t.proposal_refuse(&path_of(&path), &slug)
+            .map(FloorView::from)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn employee_remove(
     tower: State<'_, Shared>,

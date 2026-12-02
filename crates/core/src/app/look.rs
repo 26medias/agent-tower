@@ -82,7 +82,7 @@ fn picture_file(floor: &Path, file: &str) -> Result<PathBuf, String> {
 impl TowerCore {
     /// `floor_look`: the name, the description and the logo of the floor of the caller.
     pub(super) fn tool_floor_look(&self, who: &Identity) -> Result<String, String> {
-        let (floor, _team, _actor) = self.task_actor(who)?;
+        let floor = self.caller_floor(who)?;
         reload(&floor).map_err(|e| e.to_string())?;
         let (name, brand) = {
             let store = locked(&floor.store);
@@ -112,7 +112,7 @@ impl TowerCore {
         who: &Identity,
         args: &Value,
     ) -> Result<String, String> {
-        let (floor, _team, _actor) = self.task_actor(who)?;
+        let floor = self.caller_floor(who)?;
         let file = args
             .get("file")
             .and_then(Value::as_str)
@@ -146,7 +146,7 @@ impl TowerCore {
         who: &Identity,
         args: &Value,
     ) -> Result<String, String> {
-        let (floor, _team, _actor) = self.task_actor(who)?;
+        let floor = self.caller_floor(who)?;
         let name = optional_text(args, "name")?
             .map(|text| one_line("name", text, NAME_MAX_CHARS))
             .transpose()?;

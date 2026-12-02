@@ -113,6 +113,8 @@ pub fn register_commands<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Build
         commands::floor_forget,
         commands::employee_save,
         commands::employee_remove,
+        commands::proposal_accept,
+        commands::proposal_refuse,
         commands::session_start,
         commands::session_resume,
         commands::session_stop,

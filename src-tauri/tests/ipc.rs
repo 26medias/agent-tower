@@ -333,6 +333,16 @@ fn every_command_works_through_the_ipc_with_the_contract_names() {
         .unwrap();
     assert_eq!(removed["employees"].as_array().unwrap().len(), 2);
 
+    // The proposals of the Floor Manager (docs/ipc-w1.md section 5). With no proposal, the two
+    // commands give the error REFUSED: and the view has an empty list.
+    assert_eq!(removed["proposals"], json!([]));
+    for command in ["proposal_accept", "proposal_refuse"] {
+        let error = app
+            .call(command, json!({ "path": path, "slug": "pm" }))
+            .unwrap_err();
+        assert!(error.starts_with("REFUSED: "), "{command}: {error}");
+    }
+
     // Start (arguments as the UI sends them) and the events.
     let session = app
         .call(

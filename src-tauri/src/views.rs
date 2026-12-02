@@ -225,10 +225,44 @@ pub struct FloorView {
     pub requests: Vec<OperatorRequest>,
     /// The background resume of the last team. `null` when none runs.
     pub resume_progress: Option<ResumeProgress>,
+    /// The raises of the Floor Manager that wait for the operator (`docs/ipc-w1.md` section 5).
+    #[serde(default)]
+    pub proposals: Vec<Proposal>,
     /// The folder of the floor is gone (`docs/ipc-final.md`). Then the other fields are the last
     /// known ones. `false` in normal use.
     #[serde(default)]
     pub gone: bool,
+}
+
+/// `Proposal` (`docs/ipc-w1.md` section 5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Proposal {
+    pub slug: String,
+    pub permission: Option<PolicyRaise>,
+    pub account_tools: bool,
+    pub at: i64,
+}
+
+/// A policy raise of a `Proposal`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyRaise {
+    pub from: Policy,
+    pub to: Policy,
+}
+
+impl From<&app::Proposal> for Proposal {
+    fn from(proposal: &app::Proposal) -> Proposal {
+        Proposal {
+            slug: proposal.slug.clone(),
+            permission: proposal.permission.map(|raise| PolicyRaise {
+                from: raise.from.into(),
+                to: raise.to.into(),
+            }),
+            account_tools: proposal.account_tools,
+            at: proposal.at,
+        }
+    }
 }
 
 /// `OperatorQuestion` (`docs/ipc-w1.md` section 2).
@@ -457,6 +491,7 @@ impl From<app::FloorView> for FloorView {
             resumable: view.resumable,
             requests: view.requests.iter().map(OperatorRequest::from).collect(),
             resume_progress: view.resume_progress.map(ResumeProgress::from),
+            proposals: view.proposals.iter().map(Proposal::from).collect(),
             gone: view.gone,
         }
     }
@@ -991,6 +1026,15 @@ mod tests {
                 at: 5,
             }],
             resume_progress: Some(ResumeProgress { done: 1, total: 2 }),
+            proposals: vec![Proposal {
+                slug: "eng".into(),
+                permission: Some(PolicyRaise {
+                    from: Policy::ReadOnly,
+                    to: Policy::EditInWorktree,
+                }),
+                account_tools: true,
+                at: 9,
+            }],
             gone: true,
         };
         let event = OperatorRequestEvent {
@@ -1021,6 +1065,11 @@ mod tests {
                     "text": "Run sudo x", "at": 5
                 }],
                 "resumeProgress": {"done": 1, "total": 2},
+                "proposals": [{
+                    "slug": "eng",
+                    "permission": {"from": "read_only", "to": "edit_in_worktree"},
+                    "accountTools": true, "at": 9
+                }],
                 "gone": true
             })
         );

@@ -97,3 +97,32 @@ A new kind of the event `notice` (`docs/ipc-final.md`), with the same payload as
 Since W1.11 the app sends `loop_suspected` in place of the kind `exchange_stopped` of T-28, and the UI treats the two kinds the same. The text and the check task: `docs/ipc-final.md`, "The notice `loop_suspected`".
 
 Built in: W1.11.
+
+## 5. The proposals of the Floor Manager (W spec C.2, W note 3, test R-6)
+
+The Floor Manager cannot apply a raise: a policy with fewer prompts, or `accountTools` from false to true. The app keeps the old value in the employee file and stores a proposal. The operator accepts or refuses it in the employee form. A lower value applies at once and makes no proposal. The proposals are in memory only: a restart of the app drops them, and the employee keeps its old values.
+
+```ts
+interface FloorView {                    // docs/ipc-m1.md, with one new field
+    // ... the fields of M1 to W1 ...
+    proposals?: Proposal[];              // the raises that wait for the operator, one for each employee at most
+}
+
+interface Proposal {
+    slug: string;                        // the employee
+    permission?: { from: PermissionPolicy; to: PermissionPolicy } | null;  // a policy raise. null: none
+    accountTools: boolean;               // true: accountTools from false to true
+    at: number;                          // Unix ms of the last change
+}
+```
+
+| Command | Arguments | Result | Notes |
+|---|---|---|---|
+| `proposal_accept` | `path`, `slug` | `FloorView` | Writes the proposed values into the employee file, then removes the proposal. It applies at the next start of the employee. Errors: `NO_FLOOR:`, `REFUSED:` (no proposal for that employee) |
+| `proposal_refuse` | `path`, `slug` | `FloorView` | Removes the proposal. The employee file does not change. Errors: `NO_FLOOR:`, `REFUSED:` |
+
+A change of the proposals sends the event `floor-changed`.
+
+The MCP tools of the scope "floor" (not IPC commands): `floor_get`, `floor_configure`, `project_list`, `employee_list`, `employee_define`, `employee_remove`, `floor_look`, `floor_logo_set`, `floor_look_set`. The token of an employee does not list and cannot call the first six; the token of the Floor Manager cannot call the other tools (W spec C.2, test R-3). Before Part B, the argument `project` has one value, `main`.
+
+Built in: W1.13. The toast "The Floor Manager proposes: ..." with `Review` (W note 3) comes with the start of the Floor Manager (W1.15).
