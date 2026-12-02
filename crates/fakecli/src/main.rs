@@ -7,7 +7,7 @@
 //!   and it does this BEFORE it draws a dialog.
 //!
 //! Usage: `fake-cli [--script echo|perm-dialog|startup-dialog|queued-turn|absorbed-prompt|paste-stall] [--kind claude|codex]
-//! [--record <file>] [--hook-record <file>] [--hook <program>] [--marker <file>] [--work-ms <n>] [--hook-gap-ms <n>] [--cli-session-id <id>]
+//! [--record <file>] [--hook-record <file>] [--hook <program>] [--marker <file>] [--work-ms <n>] [--tools <n>] [--hook-gap-ms <n>] [--cli-session-id <id>]
 //! [--stall-after <bytes>] [--dialog-after-hook] [--events <file>] [PROMPT]`
 //!
 //! `--hook-record <file>`: each reason that the hook program blocks a stop with is appended to the
@@ -25,6 +25,10 @@
 //!   `UserPromptSubmit`, prints the text, works for `--work-ms`, `Stop`. If the hook program
 //!   prints a `block` decision for the `Stop`, the turn goes on: the CLI prints
 //!   `hook says: <reason>`, works again, and sends a new `Stop` with `stop_hook_active` true.
+//!   With `--tools <n>` (default 0) the turn first makes n tool calls: `PreToolUse`, work,
+//!   `PostToolUse`, each with a `tool_use_id`. An `additionalContext` that the hook program
+//!   prints for a `PostToolUse` is printed as `tool context: <text>` and written to
+//!   `--hook-record` as `{"context": "..."}` (the hook path of Claude, W spec A.4).
 //! - `perm-dialog`: on a prompt: `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, then the
 //!   dialog "1. Yes  2. No". `\r` or `1`: writes the `--marker` file, `PostToolUse`, `Stop`.
 //!   `2` or Esc: no event (Claude kind), or `Interrupt` (Codex kind), and back to the prompt.
@@ -70,7 +74,7 @@ mod term;
 
 use hooks::{Hooks, Kind};
 use input::{Input, Key, Next};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -114,6 +118,8 @@ struct Opts {
     hook: Option<PathBuf>,
     marker: Option<PathBuf>,
     work: Duration,
+    /// `echo`: the tool calls of each turn (`--tools`).
+    tools: u32,
     /// Pause after each hook call (`--hook-gap-ms`).
     hook_gap: Duration,
     cli_session_id: String,
@@ -138,6 +144,7 @@ fn parse_args() -> Result<Opts, String> {
             .map(PathBuf::from),
         marker: None,
         work: Duration::from_millis(100),
+        tools: 0,
         hook_gap: Duration::from_millis(25),
         cli_session_id: "00000000-0000-4000-8000-000000000001".into(),
         first_prompt: None,
@@ -172,6 +179,9 @@ fn parse_args() -> Result<Opts, String> {
             "--hook-record" => opts.hook_record = Some(value()?.into()),
             "--hook" => opts.hook = Some(value()?.into()),
             "--marker" => opts.marker = Some(value()?.into()),
+            "--tools" => {
+                opts.tools = value()?.parse().map_err(|_| "--tools needs a number")?;
+            }
             "--work-ms" => {
                 let ms: u64 = value()?.parse().map_err(|_| "--work-ms needs a number")?;
                 opts.work = Duration::from_millis(ms);
@@ -456,9 +466,35 @@ impl App {
         self.hooks
             .send("UserPromptSubmit", json!({ "prompt": text }));
         out(format!("\r\nyou said: {}\r\n", text.replace('\n', "\r\n")).as_bytes());
+        for call in 1..=self.opts.tools {
+            let id = format!("toolu_fake_{}_{call}", self.seq_turn());
+            self.hooks.tool_call("PreToolUse", &id);
+            out(format!("\r\ntool call {call}\r\n").as_bytes());
+            self.work();
+            if let Some(context) = self.hooks.tool_call("PostToolUse", &id) {
+                self.record(json!({ "context": context }));
+                out(format!("\r\ntool context: {}\r\n", context.replace('\n', "\r\n")).as_bytes());
+            }
+        }
         self.work();
         self.end_turn();
         true
+    }
+
+    fn seq_turn(&self) -> u64 {
+        self.hooks.turn()
+    }
+
+    /// Append one JSON line to the `--hook-record` file.
+    fn record(&self, line: Value) {
+        if let Some(path) = &self.opts.hook_record
+            && let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+        {
+            let _ = writeln!(file, "{line}");
+        }
     }
 
     /// The turn ends: send `Stop`. If the hook blocks it, the turn goes on with the reason, as a

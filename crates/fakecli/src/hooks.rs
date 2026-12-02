@@ -140,6 +140,25 @@ impl Hooks {
         output
     }
 
+    /// The number of the turn.
+    pub fn turn(&self) -> u64 {
+        self.turn as u64
+    }
+
+    /// A tool event of `--tools` with a `tool_use_id`. For `PostToolUse` it returns the
+    /// `additionalContext` that the hook program printed (the hook path of Claude, W spec A.4).
+    pub fn tool_call(&self, event: &str, id: &str) -> Option<String> {
+        let mut extra = tool_extra("sleep 1; echo fake");
+        extra["tool_use_id"] = json!(id);
+        let output = self.run(event, extra)?;
+        let answer: Value = serde_json::from_str(output.lines().next()?).ok()?;
+        answer
+            .get("hookSpecificOutput")?
+            .get("additionalContext")?
+            .as_str()
+            .map(str::to_owned)
+    }
+
     pub fn send_tool(&self, event: &str, command: &str) {
         self.send(event, tool_extra(command));
     }
