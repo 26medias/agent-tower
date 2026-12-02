@@ -1709,7 +1709,11 @@ impl TowerCore {
             one_line(&name(from)),
             one_line(&name(to))
         );
-        let task = self.create_check_task(floor, team, &title, &loop_task_text(&first), checker);
+        // The rules of the check tasks (W spec C.5): one for each pair and hour, and the daily
+        // limit of the floor.
+        let key = format!("{from}>{to}@{}", now / 3_600_000);
+        let task =
+            self.efficiency_check(floor, team, "loop", &key, &title, &loop_task_text(&first));
         let tail = match (task, checker) {
             (Some(_), true) => "The Efficiency Officer checks it.".to_owned(),
             (Some(id), false) => format!("The check task T-{id} is on the task board."),
@@ -1723,9 +1727,9 @@ impl TowerCore {
         );
     }
 
-    /// Make the check task of a loop, as the operator. Give it to the Efficiency Officer when
-    /// `assign` is true. Returns the task ID, or `None` when the store refused it.
-    fn create_check_task(
+    /// Make a check task, as the operator. Give it to the Efficiency Officer when `assign` is
+    /// true. Returns the task ID, or `None` when the store refused it.
+    pub(super) fn create_check_task(
         &self,
         floor: &Arc<FloorHandle>,
         team: &[Employee],
@@ -1737,7 +1741,7 @@ impl TowerCore {
         let task = match self.create_task_as(floor, &actor, title, description, None) {
             Ok(task) => task,
             Err(error) => {
-                super::live::warn(&format!("cannot make the check task of a loop: {error}"));
+                super::live::warn(&format!("cannot make a check task: {error}"));
                 return None;
             }
         };
@@ -1745,7 +1749,7 @@ impl TowerCore {
             && let Err(error) =
                 self.assign_task_as(floor, team, &actor, task.id, EFFICIENCY_OFFICER)
         {
-            super::live::warn(&format!("cannot give the check task of a loop: {error}"));
+            super::live::warn(&format!("cannot give a check task: {error}"));
         }
         Some(task.id)
     }
@@ -2808,6 +2812,7 @@ mod tests {
             effort: None,
             code_mode: false,
             account_tools: false,
+            staff: false,
             permission: PermissionPolicy::ReadOnly,
             role_text: String::new(),
         }

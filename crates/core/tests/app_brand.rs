@@ -289,6 +289,7 @@ fn employee(slug: &str) -> Employee {
         effort: None,
         code_mode: false,
         account_tools: false,
+        staff: false,
         permission: PermissionPolicy::ReadOnly,
         role_text: String::new(),
     }
@@ -736,8 +737,12 @@ fn the_setup_instructions_end_with_the_listing_of_the_project_and_of_the_employe
     assert!(!section.contains("left-pad"), "{section}");
     assert!(section.contains("\n.git/\n"), "{section}");
     assert!(!section.contains("objects"), "{section}");
-    // The two employees of a new floor, with their roles.
-    assert!(section.contains("has 2 employee files"), "{section}");
+    // The three employees of a new floor, with their roles (W1.14 adds the Efficiency Officer).
+    assert!(section.contains("has 3 employee files"), "{section}");
+    assert!(
+        section.contains("efficiency-officer.md (role: Efficiency Officer)"),
+        "{section}"
+    );
     assert!(section.contains("ceo.md (role: CEO)"), "{section}");
     assert!(
         section.contains("pm.md (role: Project Manager)"),
@@ -749,7 +754,7 @@ fn the_setup_instructions_end_with_the_listing_of_the_project_and_of_the_employe
 fn a_floor_with_no_employee_file_says_so_in_the_setup_instructions() {
     let rig = Rig::new();
     rig.create_floor();
-    for slug in ["ceo", "pm"] {
+    for slug in ["ceo", "efficiency-officer", "pm"] {
         std::fs::remove_file(rig.cwd.join(format!(".swarm/employees/{slug}.md"))).unwrap();
     }
     let id = rig
@@ -787,14 +792,14 @@ fn an_employee_file_with_the_delete_mark_is_removed_at_the_end_of_a_setup_turn()
     wait_for("the floor-changed of the first turn", || {
         floor_events(&rig) >= 1
     });
-    assert_eq!(view(&rig).employees.len(), 4);
+    assert_eq!(view(&rig).employees.len(), 5);
 
     // The agent marks one file. A file that only has the word in its role text is not a mark.
     std::fs::write(dir.join("eng-1.md"), "DELETE\n").unwrap();
     setup_turn(&rig, &id, "next");
     let floor = view(&rig);
     let slugs: Vec<&str> = floor.employees.iter().map(|e| e.slug.as_str()).collect();
-    assert_eq!(slugs, ["ceo", "eng-2", "pm"]);
+    assert_eq!(slugs, ["ceo", "efficiency-officer", "eng-2", "pm"]);
     assert_eq!(floor.employee_errors, Vec::<String>::new());
     assert!(!dir.join("eng-1.md").exists());
     assert!(dir.join("eng-2.md").exists());

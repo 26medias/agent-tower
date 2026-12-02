@@ -57,7 +57,7 @@ interface Programs { claude: string | null; codex: string | null; node: string |
 |---|---|---|---|
 | `floor_list` | none | `FloorEntry[]` | The known floors from the app config |
 | `floor_open` | `path` | `FloorView` | Imports `{path}/.swarm/`. Error text starts with `NO_FLOOR:` when there is no `.swarm/` |
-| `floor_create` | `path`, `name` | `FloorView` | Writes a new `.swarm/` with two employees: `ceo` and `pm` (Claude, policy `read_only`) |
+| `floor_create` | `path`, `name` | `FloorView` | Writes a new `.swarm/` with three employees: `ceo`, `pm` and `efficiency-officer` (`staff = true`, manager `ceo`; W1.14). All use Claude and the policy `read_only` |
 | `floor_forget` | `path` | none | Removes the floor from the list. Does not delete files |
 | `employee_save` | `path`, `employee` | `FloorView` | Create or update |
 | `employee_remove` | `path`, `slug` | `FloorView` | Refused while the employee has a live session |

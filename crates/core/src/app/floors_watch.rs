@@ -40,6 +40,8 @@ pub(super) fn spawn(core: Weak<TowerCore>, pause: Duration) -> io::Result<thread
                         core.check_floors();
                         // T-34: an employee with open work and no live session gets a start.
                         core.start_open_work();
+                        // W spec C.5: the check tasks of the Efficiency Officer.
+                        core.efficiency_sweep_due();
                     }
                     _ => return,
                 }

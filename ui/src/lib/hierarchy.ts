@@ -3,6 +3,8 @@
 //   - A top employee has no manager, or a manager that is not in the floor.
 //   - An employee in a manager cycle is a top employee too. Its own `manager` field is ignored.
 //   - The direct reports of an employee are its children. Siblings keep the order of `order.ts`.
+//   - An employee with `staff: true` is a staff position of its manager, not a line report (W note 4): it is in the
+//     list `staff` of its manager, not in `children`. A staff employee with no manager in the floor is a top employee.
 import { orderEmployees } from "./order";
 import type { Employee } from "./types";
 
@@ -11,6 +13,8 @@ export interface HierarchyNode {
     /** 0 for a top employee, 1 for its direct reports, and so on. */
     level: number;
     children: HierarchyNode[];
+    /** The staff positions of this employee (`staff: true`), drawn at the right of its card. */
+    staff: HierarchyNode[];
 }
 
 /** True when the manager chain of the employee comes back to the employee (a self-manager counts). */
@@ -37,15 +41,17 @@ export function buildHierarchy(employees: readonly Employee[]): HierarchyNode[] 
     const bySlug = new Map(ordered.map((e) => [e.slug, e]));
 
     const childrenOf = new Map<string, Employee[]>();
+    const staffOf = new Map<string, Employee[]>();
     const tops: Employee[] = [];
     for (const e of ordered) {
         const parent = e.manager !== null && bySlug.has(e.manager) && !inCycle(e, bySlug) ? e.manager : null;
         if (parent === null) {
             tops.push(e);
         } else {
-            const list = childrenOf.get(parent) ?? [];
+            const map = e.staff === true ? staffOf : childrenOf;
+            const list = map.get(parent) ?? [];
             list.push(e);
-            childrenOf.set(parent, list);
+            map.set(parent, list);
         }
     }
 
@@ -53,6 +59,7 @@ export function buildHierarchy(employees: readonly Employee[]): HierarchyNode[] 
         employee,
         level,
         children: (childrenOf.get(employee.slug) ?? []).map((child) => make(child, level + 1)),
+        staff: (staffOf.get(employee.slug) ?? []).map((member) => make(member, level)),
     });
     return tops.map((e) => make(e, 0));
 }

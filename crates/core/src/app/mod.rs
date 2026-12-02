@@ -35,6 +35,7 @@
 
 mod attention;
 mod bus;
+mod efficiency;
 mod floor_tools;
 mod floors_watch;
 mod folder;
@@ -518,6 +519,9 @@ pub struct TowerConfig {
     /// turns the watcher off. `TowerConfig::new` gives 3 seconds. Tests give a short pause, or
     /// `None`.
     pub floor_watch: Option<Duration>,
+    /// The shortest time between two sweeps of the check tasks of the Efficiency Officer (W spec
+    /// C.5). The floor watcher runs them. `TowerConfig::new` gives 60 seconds.
+    pub efficiency_sweep: Duration,
 }
 
 impl TowerConfig {
@@ -542,6 +546,7 @@ impl TowerConfig {
             exchange_window: EXCHANGE_WINDOW,
             loop_notice_window: Duration::from_millis(LOOP_WINDOW_MS as u64),
             floor_watch: Some(FLOOR_WATCH_PAUSE),
+            efficiency_sweep: Duration::from_secs(60),
         }
     }
 }
@@ -572,6 +577,9 @@ struct FloorHandle {
     last_view: Mutex<Option<FloorView>>,
     /// The raises that the Floor Manager proposed, by employee slug (memory only, W spec C.2).
     proposals: Mutex<BTreeMap<String, Proposal>>,
+    /// The start of the floor activity of this run: the first sweep that saw a live session.
+    /// `None` while the floor has no live session (memory only, see `efficiency.rs`).
+    active_since: Mutex<Option<i64>>,
 }
 
 impl FloorHandle {
@@ -586,6 +594,7 @@ impl FloorHandle {
             stale: AtomicBool::new(false),
             last_view: Mutex::new(None),
             proposals: Mutex::default(),
+            active_since: Mutex::new(None),
         }
     }
 
@@ -705,6 +714,10 @@ pub struct TowerCore {
     mcp_addr: SocketAddr,
     test_hooks: Arc<TestHooks>,
     bus: bus::Bus,
+    /// See `TowerConfig::efficiency_sweep`.
+    efficiency_every: Duration,
+    /// The time of the last sweep of the floor watcher.
+    last_sweep: Mutex<Option<std::time::Instant>>,
 }
 
 fn normalize(path: &Path) -> PathBuf {
@@ -803,6 +816,8 @@ impl Tower {
             mcp_addr,
             test_hooks: config.test_hooks,
             bus: bus::Bus::default(),
+            efficiency_every: config.efficiency_sweep,
+            last_sweep: Mutex::new(None),
         });
         mcp::serve(mcp_listener, Arc::downgrade(&core), config.mcp_limits)
             .map_err(|e| io_message("cannot start the MCP endpoint", e))?;
@@ -877,7 +892,7 @@ impl TowerCore {
         self.floor_view(&floor)
     }
 
-    /// Write a new `.swarm/` with the two default employees `ceo` and `pm`. The path is checked
+    /// Write a new `.swarm/` with the default employees `ceo`, `pm` and `efficiency-officer`. The path is checked
     /// like the path of `floor_open`.
     pub fn floor_create(&self, path: &Path, name: &str) -> Result<FloorView> {
         let path = folder::expand_home(path, self.home.as_deref());
@@ -2518,6 +2533,7 @@ fn setup_employee(cli: CliKind, cwd: &Path) -> Employee {
         effort: None,
         code_mode: false,
         account_tools: false,
+        staff: false,
         permission: PermissionPolicy::EditInWorktree,
         role_text: format!(
             "{}\n\n{}",
@@ -2540,6 +2556,7 @@ fn default_employees() -> Vec<Employee> {
             effort: None,
             code_mode: false,
             account_tools: false,
+            staff: false,
             permission: PermissionPolicy::ReadOnly,
             role_text: "You lead this floor. You talk to the operator. You pass each request to the right employee. You do not write code yourself. For a feature request, give the work to the pm. When the pm reports that the work is done, tell the operator the result.\n".to_owned(),
         },
@@ -2553,11 +2570,36 @@ fn default_employees() -> Vec<Employee> {
             effort: None,
             code_mode: false,
             account_tools: false,
+            staff: false,
             permission: PermissionPolicy::ReadOnly,
             role_text: "You plan the work. You break each request into small tasks with task_create, you give each task to an employee with task_assign, and you follow the tasks until they are done. You do not write code yourself.\n".to_owned(),
         },
+        efficiency_officer(),
     ]
 }
+
+/// The Efficiency Officer of each new team (W spec C.5, `.swarm/reports/T-27.md`): a staff
+/// position of the `ceo`, `read_only`. It can be removed.
+pub(crate) fn efficiency_officer() -> Employee {
+    Employee {
+        name: "Hermione".to_owned(),
+        slug: bus::EFFICIENCY_OFFICER.to_owned(),
+        role: "Efficiency Officer".to_owned(),
+        manager: Some("ceo".to_owned()),
+        cli: CliKind::Claude,
+        model: None,
+        effort: None,
+        code_mode: false,
+        account_tools: false,
+        staff: true,
+        permission: PermissionPolicy::ReadOnly,
+        role_text: EFFICIENCY_ROLE_TEXT.to_owned(),
+    }
+}
+
+/// The role text of the Efficiency Officer (the parts of T-27, "The Efficiency Officer as a
+/// default employee").
+const EFFICIENCY_ROLE_TEXT: &str = include_str!("efficiency_officer.md");
 
 /// `None` for an empty text: the CLI then uses its default.
 fn non_empty(text: Option<&str>) -> Option<String> {

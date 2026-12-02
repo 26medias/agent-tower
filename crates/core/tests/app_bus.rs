@@ -173,7 +173,7 @@ fn the_endpoint_speaks_initialize_tools_list_tools_call_ping_and_notifications()
         .iter()
         .map(|r| r["slug"].as_str().unwrap())
         .collect();
-    assert_eq!(slugs, ["ceo", "pm"]);
+    assert_eq!(slugs, ["ceo", "efficiency-officer", "pm"]);
     let ceo = &rows[0];
     assert_eq!(ceo["name"], "Ada");
     assert_eq!(ceo["role"], "CEO");
@@ -244,6 +244,7 @@ fn a_token_of_floor_a_cannot_reach_floor_b() {
         effort: None,
         code_mode: false,
         account_tools: false,
+        staff: false,
         permission: tower_core::model::PermissionPolicy::ReadOnly,
         role_text: String::new(),
     };
@@ -267,7 +268,7 @@ fn a_token_of_floor_a_cannot_reach_floor_b() {
         .token;
     assert_ne!(token_a, token_b);
 
-    // A sees its own two employees. B sees its own three.
+    // A sees its own three employees. B sees its own four.
     let slugs = |token: &str| -> Vec<String> {
         let chart = call_tool_with(&url, token, "org_chart", json!({}));
         serde_json::from_str::<Vec<serde_json::Value>>(&chart.text)
@@ -276,8 +277,11 @@ fn a_token_of_floor_a_cannot_reach_floor_b() {
             .map(|r| r["slug"].as_str().unwrap().to_owned())
             .collect()
     };
-    assert_eq!(slugs(&token_a), ["ceo", "pm"]);
-    assert_eq!(slugs(&token_b), ["ceo", "only-b", "pm"]);
+    assert_eq!(slugs(&token_a), ["ceo", "efficiency-officer", "pm"]);
+    assert_eq!(
+        slugs(&token_b),
+        ["ceo", "efficiency-officer", "only-b", "pm"]
+    );
 
     // The token of A cannot name the employee of B, and a message goes to the floor of the token.
     let refused = call_tool_with(&url, &token_a, "send", json!({"to": "only-b", "text": "x"}));
@@ -445,6 +449,7 @@ fn the_start_rule_follows_the_manager_chain_and_the_ceo_and_pm() {
         may,
         [
             ("ceo", false),
+            ("efficiency-officer", false),
             ("eng", true),
             ("eng2", true),
             ("lead", false),
@@ -1242,6 +1247,11 @@ fn the_31st_message_of_one_pair_in_an_hour_goes_out_and_the_operator_gets_one_no
     // The exchange limit (8 messages in 5 minutes) is off here: this test is about the loop limit.
     let rig = Rig::with(|config| config.exchange_window = Duration::ZERO);
     rig.create_floor();
+    // This test keeps the path of a team with no Efficiency Officer (W1.14 puts one in each new
+    // team): the check task stays on the board with no assignee.
+    rig.tower
+        .employee_remove(&rig.cwd, tower_core::app::EFFICIENCY_OFFICER)
+        .unwrap();
     rig.add_employee("eng", Some("ceo"));
     rig.start("ceo");
     rig.start("eng");
@@ -1293,12 +1303,10 @@ fn limit_notices(rig: &Rig) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The notice of the exchange limit for the pair `a`, `b` (names), at the 9th message, with
-/// the check task `task` (the team has no Efficiency Officer).
-fn exchange_notice(a: &str, b: &str, task: i64) -> String {
-    format!(
-        "{a} and {b} exchanged 9 messages in 5 minutes. The check task T-{task} is on the task board."
-    )
+/// The notice of the exchange limit for the pair `a`, `b` (names), at the 9th message. The
+/// default team has the Efficiency Officer (W1.14), so it gets the check task.
+fn exchange_notice(a: &str, b: &str, _task: i64) -> String {
+    format!("{a} and {b} exchanged 9 messages in 5 minutes. The Efficiency Officer checks it.")
 }
 
 /// How many plain messages (kind `message`) went between two employees, in both directions.

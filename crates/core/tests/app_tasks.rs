@@ -584,14 +584,15 @@ fn the_task_messages_of_one_pair_over_their_limit_go_out_and_the_operator_gets_o
         json!({"task": "T-1", "status": "review"}),
     ));
     assert_eq!(task(&rig, 1).status, TaskStatus::Review);
-    assert_eq!(messages_of_kind(&rig, KIND_TASK_ASSIGN), 61);
+    // 61, and one more: the check task of the loop goes to the Efficiency Officer (W1.14).
+    assert_eq!(messages_of_kind(&rig, KIND_TASK_ASSIGN), 62);
     assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 61);
     // ONE notice for the pair, whichever side went over.
     let seen = notices(&rig);
     assert_eq!(seen.len(), 1, "{seen:?}");
     assert!(
         seen[0].contains(" sent 61 task messages to ")
-            && seen[0].ends_with(" is on the task board."),
+            && seen[0].ends_with(" The Efficiency Officer checks it."),
         "{}",
         seen[0]
     );

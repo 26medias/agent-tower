@@ -283,11 +283,12 @@ export function rolePopWidth(role: string): number {
     return 28 + [...role].length * 14.5;
 }
 
-/** Colour of the role line. The CEO and the Project Manager have their own colour. */
+/** Colour of the role line. The CEO, the Project Manager and the Efficiency Officer (W note 4) have their own colour. */
 export function roleColor(role: string): string {
     const r = role.trim().toLowerCase();
     if (r === "ceo") return "#ffd166";
     if (r === "project manager") return "#7cc4ff";
+    if (r === "efficiency officer") return "#ff8fb1";
     return "#9fb0cc";
 }
 

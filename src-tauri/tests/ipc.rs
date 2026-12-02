@@ -320,7 +320,7 @@ fn every_command_works_through_the_ipc_with_the_contract_names() {
             }}),
         )
         .unwrap();
-    assert_eq!(saved["employees"].as_array().unwrap().len(), 3);
+    assert_eq!(saved["employees"].as_array().unwrap().len(), 4);
     assert!(
         app.events
             .lock()
@@ -331,7 +331,7 @@ fn every_command_works_through_the_ipc_with_the_contract_names() {
     let removed = app
         .call("employee_remove", json!({ "path": path, "slug": "eng-1" }))
         .unwrap();
-    assert_eq!(removed["employees"].as_array().unwrap().len(), 2);
+    assert_eq!(removed["employees"].as_array().unwrap().len(), 3);
 
     // The proposals of the Floor Manager (docs/ipc-w1.md section 5). With no proposal, the two
     // commands give the error REFUSED: and the view has an empty list.
@@ -822,7 +822,7 @@ fn an_exchange_that_the_app_stops_comes_as_one_notice_with_the_slug_of_the_refus
         [json!({
             "path": path,
             "kind": "loop_suspected",
-            "text": "Ada and Maya exchanged 9 messages in 5 minutes. The check task T-1 is on the task board.",
+            "text": "Ada and Maya exchanged 9 messages in 5 minutes. The Efficiency Officer checks it.",
             "slug": "ceo",
         })]
     );
@@ -1144,7 +1144,7 @@ fn a_floor_whose_folder_is_gone_has_the_flag_the_events_and_the_error_text() {
     let view = app.call("floor_open", json!({ "path": path })).unwrap();
     assert_eq!(view["gone"], json!(true));
     assert_eq!(view["name"], json!("Acme"));
-    assert_eq!(view["employees"].as_array().unwrap().len(), 2);
+    assert_eq!(view["employees"].as_array().unwrap().len(), 3);
     let list = app.call("floor_list", json!({})).unwrap();
     assert_eq!(list[0]["missing"], json!(true));
     let error = app

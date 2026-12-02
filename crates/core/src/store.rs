@@ -210,6 +210,10 @@ struct FrontMatter {
     #[serde(default, skip_serializing_if = "is_false")]
     account_tools: bool,
     permission: PermissionPolicy,
+    /// A staff position of its manager, for example the Efficiency Officer (W spec C.5). Absent
+    /// in a file before W1.14: false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    staff: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -263,6 +267,7 @@ fn parse_employee(path: &Path, slug: &str, text: &str) -> Result<Employee, Store
         code_mode: front.code_mode,
         account_tools: front.account_tools,
         permission: front.permission,
+        staff: front.staff,
         role_text: body.to_owned(),
     })
 }
@@ -278,6 +283,7 @@ fn render_employee(path: &Path, employee: &Employee) -> Result<String, StoreErro
         code_mode: employee.code_mode,
         account_tools: employee.account_tools,
         permission: employee.permission,
+        staff: employee.staff,
     };
     let front = toml::to_string(&front).map_err(|e| invalid(path, e))?;
     if front.lines().any(|line| line == FRONT_MATTER_FENCE) {
@@ -405,7 +411,45 @@ const MIGRATIONS: &[&str] = &[
         answered_at INTEGER
     );
     CREATE INDEX operator_questions_by_state ON operator_questions (state, slug);",
+    // 8 -> 9 (W1.14, W spec C.5): the check tasks that the app made for the Efficiency Officer.
+    // One row for each cause and key (a task and its last event, a message, a pair), so a sweep
+    // never makes a second check task for the same cause. `task_id` is NULL when the store
+    // refused the task.
+    "CREATE TABLE efficiency_checks (
+        id      INTEGER PRIMARY KEY AUTOINCREMENT,
+        cause   TEXT NOT NULL,
+        key     TEXT NOT NULL,
+        task_id INTEGER,
+        at      INTEGER NOT NULL,
+        UNIQUE (cause, key)
+    );",
 ];
+
+/// The table `[efficiency]` of `floor.toml`: the triggers of the check tasks of the Efficiency
+/// Officer (W spec C.5, G5). A value of 0 turns that trigger off.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Efficiency {
+    /// A task with no event for this many hours of floor activity. Default 4.
+    pub stuck_hours: f64,
+    /// A message that waits this many minutes while its target is idle or has no session.
+    /// Default 20.
+    pub waiting_minutes: f64,
+    /// A task that starts this repair round (a send-back from `review`). Default 3.
+    pub repair_rounds: u32,
+    /// The most check tasks in 24 hours. Default 6. 0: no check task.
+    pub daily_limit: u32,
+}
+
+impl Default for Efficiency {
+    fn default() -> Efficiency {
+        Efficiency {
+            stuck_hours: 4.0,
+            waiting_minutes: 20.0,
+            repair_rounds: 3,
+            daily_limit: 6,
+        }
+    }
+}
 
 /// Schema version that this build writes and reads.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -1115,6 +1159,67 @@ impl Database {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// Store the check of `cause` and `key` (W spec C.5). `false`: the check is there already, or
+    /// `limit` checks were made since `since` (the daily limit). Both tests and the insert are one
+    /// transaction.
+    pub fn take_efficiency_check(
+        &self,
+        cause: &str,
+        key: &str,
+        since: i64,
+        limit: i64,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        let tx = self.write_transaction()?;
+        let made: i64 = tx.query_row(
+            "SELECT count(*) FROM efficiency_checks WHERE at > ?1",
+            params![since],
+            |row| row.get(0),
+        )?;
+        if made >= limit {
+            return Ok(false);
+        }
+        let inserted = tx.execute(
+            "INSERT OR IGNORE INTO efficiency_checks (cause, key, at) VALUES (?1, ?2, ?3)",
+            params![cause, key, now],
+        )?;
+        tx.commit()?;
+        Ok(inserted == 1)
+    }
+
+    /// Write the task of a check that `take_efficiency_check` stored.
+    pub fn set_efficiency_check_task(
+        &self,
+        cause: &str,
+        key: &str,
+        task_id: i64,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            "UPDATE efficiency_checks SET task_id = ?3 WHERE cause = ?1 AND key = ?2",
+            params![cause, key, task_id],
+        )?;
+        Ok(())
+    }
+
+    /// The number of checks since `since` (Unix ms).
+    pub fn count_efficiency_checks_since(&self, since: i64) -> Result<i64, StoreError> {
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM efficiency_checks WHERE at > ?1",
+            params![since],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// The messages that wait (not delivered) and were made before `before`, oldest first.
+    pub fn waiting_messages_before(&self, before: i64) -> Result<Vec<MessageRecord>, StoreError> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM messages
+             WHERE delivered_at IS NULL AND created_at < ?1 ORDER BY id"
+        ))?;
+        let rows = statement.query_map(params![before], message_from_row)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     /// The events of a task, oldest first.
     pub fn task_events(&self, id: i64) -> Result<Vec<TaskEventRecord>, StoreError> {
         let mut statement = self.conn.prepare(
@@ -1487,6 +1592,38 @@ impl FloorStore {
 
     pub fn floor(&self) -> &Floor {
         &self.floor
+    }
+
+    /// The table `[efficiency]` of `floor.toml` (W spec C.5), read from the file now, so that an
+    /// edit works while the app runs. A missing or bad value is its default.
+    pub fn efficiency(&self) -> Efficiency {
+        let path = self.swarm_dir().join(FLOOR_FILE);
+        let table = fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| toml::from_str::<toml::Table>(&text).ok())
+            .and_then(|table| {
+                table
+                    .get("efficiency")
+                    .and_then(toml::Value::as_table)
+                    .cloned()
+            })
+            .unwrap_or_default();
+        let number = |key: &str, default: f64| {
+            match table.get(key) {
+                Some(toml::Value::Integer(value)) => Some(*value as f64),
+                Some(toml::Value::Float(value)) => Some(*value),
+                _ => None,
+            }
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .unwrap_or(default)
+        };
+        let defaults = Efficiency::default();
+        Efficiency {
+            stuck_hours: number("stuck_hours", defaults.stuck_hours),
+            waiting_minutes: number("waiting_minutes", defaults.waiting_minutes),
+            repair_rounds: number("repair_rounds", defaults.repair_rounds as f64) as u32,
+            daily_limit: number("daily_limit", defaults.daily_limit as f64) as u32,
+        }
     }
 
     /// The key `auto_start` of `floor.toml` (T-34), read from the file now, so that an edit
@@ -1984,6 +2121,7 @@ mod tests {
             effort: Some("high".to_owned()),
             code_mode: false,
             account_tools: false,
+            staff: false,
             permission: PermissionPolicy::EditInWorktree,
             role_text: "You write code.\n\n+++\nA line after a fence, \"quoted\", with ünïcode.\n"
                 .to_owned(),
@@ -2556,8 +2694,8 @@ mod tests {
         let tables: Vec<_> = schema.iter().filter(|s| s.starts_with("table:")).collect();
         assert_eq!(
             tables.len(),
-            9,
-            "sessions, status_events, messages, tasks, task_events, resume_marks, stop_marks, operator_questions, sqlite_sequence: {tables:?}"
+            10,
+            "sessions, status_events, messages, tasks, task_events, resume_marks, stop_marks, operator_questions, efficiency_checks, sqlite_sequence: {tables:?}"
         );
         drop(first);
 
@@ -2601,7 +2739,7 @@ mod tests {
         assert!(!Database::backup_path(&path, 4).exists());
         assert!(!Database::backup_path(&path, 5).exists());
         assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
-        assert_eq!(SCHEMA_VERSION, 8);
+        assert_eq!(SCHEMA_VERSION, 9);
         let old = db.all_messages().unwrap();
         assert_eq!(old.len(), 2);
         assert_eq!(
@@ -2722,6 +2860,56 @@ mod tests {
     /// `floor.db.before-v8` first (T-29). The rules of `ask_question`: an update by subject, and
     /// the limit of open questions.
     #[test]
+    fn the_efficiency_settings_come_from_floor_toml_with_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FloorStore::create(dir.path(), "F").unwrap();
+        assert_eq!(store.efficiency(), Efficiency::default());
+        let path = dir.path().join(".swarm").join(FLOOR_FILE);
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(
+            &path,
+            format!("{text}\n[efficiency]\nstuck_hours = 0.5\nwaiting_minutes = 0\nrepair_rounds = -1\ndaily_limit = \"many\"\n"),
+        )
+        .unwrap();
+        let settings = store.efficiency();
+        assert_eq!(settings.stuck_hours, 0.5);
+        assert_eq!(settings.waiting_minutes, 0.0);
+        // A negative or a bad value gives the default.
+        assert_eq!(settings.repair_rounds, 3);
+        assert_eq!(settings.daily_limit, 6);
+    }
+
+    #[test]
+    fn an_efficiency_check_is_taken_once_for_each_cause_and_key_and_up_to_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("floor.db")).unwrap();
+        assert!(
+            db.take_efficiency_check("stuck", "T-1#4", 0, 2, 10)
+                .unwrap()
+        );
+        assert!(
+            !db.take_efficiency_check("stuck", "T-1#4", 0, 2, 11)
+                .unwrap()
+        );
+        assert!(
+            db.take_efficiency_check("waiting", "T-1#4", 0, 2, 12)
+                .unwrap()
+        );
+        // The limit: 2 rows after `since`.
+        assert!(
+            !db.take_efficiency_check("stuck", "T-2#9", 0, 2, 13)
+                .unwrap()
+        );
+        // The old rows are out of the window.
+        assert!(
+            db.take_efficiency_check("stuck", "T-2#9", 11, 2, 14)
+                .unwrap()
+        );
+        assert_eq!(db.count_efficiency_checks_since(0).unwrap(), 3);
+        db.set_efficiency_check_task("stuck", "T-2#9", 7).unwrap();
+    }
+
+    #[test]
     fn a_version_7_database_migrates_to_version_8_and_keeps_questions() {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("floor.db");
@@ -2733,7 +2921,7 @@ mod tests {
             conn.execute_batch("PRAGMA user_version = 7;").unwrap();
         }
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 8);
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         assert!(Database::backup_path(&path, 8).exists());
         let ask = |subject: &str| QuestionAsk {
             subject: subject.to_owned(),

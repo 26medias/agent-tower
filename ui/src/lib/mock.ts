@@ -1114,6 +1114,8 @@ export function createMockBackend(): Backend {
                 const floor = addFloor(clean, name.trim(), [
                     employee("ceo", "CEO", "CEO", null, "claude"),
                     employee("pm", "PM", "Project Manager", "ceo", "claude"),
+                    // W1.14: like the core, each new floor has the Efficiency Officer, a staff position of the CEO.
+                    { ...employee("efficiency-officer", "Hermione", "Efficiency Officer", "ceo", "claude"), staff: true },
                 ]);
                 return viewOf(floor);
             }

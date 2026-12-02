@@ -120,8 +120,8 @@ describe("hierarchyLevels", () => {
 });
 
 describe("splitReports", () => {
-    const leaf = (slug: string): HierarchyNode => ({ employee: emp(slug, slug, "boss"), level: 1, children: [] });
-    const parent = (slug: string): HierarchyNode => ({ employee: emp(slug, slug, "boss"), level: 1, children: [leaf(`${slug}-child`)] });
+    const leaf = (slug: string): HierarchyNode => ({ employee: emp(slug, slug, "boss"), level: 1, children: [], staff: [] });
+    const parent = (slug: string): HierarchyNode => ({ employee: emp(slug, slug, "boss"), level: 1, children: [leaf(`${slug}-child`)], staff: [] });
 
     it("keeps all reports in the row when there are fewer than GROUP_MIN reports with no reports of their own", () => {
         const kids = [leaf("a"), parent("b"), leaf("c"), leaf("d"), leaf("e")];
@@ -157,5 +157,35 @@ describe("groupColumns", () => {
         expect(groupColumns(12)).toBe(6);
         expect(groupColumns(18)).toBe(6);
         expect(groupColumns(1)).toBe(1);
+    });
+});
+
+describe("buildHierarchy with a staff employee (W note 4)", () => {
+    const withOfficer = [...team, { ...emp("efficiency-officer", "Hermione", "ceo", "Efficiency Officer"), staff: true }];
+
+    it("puts a staff employee in the staff of its manager, not in its reports", () => {
+        const roots = buildHierarchy(withOfficer);
+        expect(slugs(roots)).toEqual(["ceo"]);
+        const ceo = roots[0];
+        expect(slugs(ceo.children)).toEqual(["pm"]);
+        expect(slugs(ceo.staff)).toEqual(["efficiency-officer"]);
+        // The staff card is on the row of its manager.
+        expect(ceo.staff[0].level).toBe(0);
+        expect(ceo.children[0].staff).toEqual([]);
+    });
+
+    it("uses the field, not the slug", () => {
+        const plain = [...team, emp("efficiency-officer", "Hermione", "ceo", "Efficiency Officer")];
+        expect(slugs(buildHierarchy(plain)[0].children)).toEqual(["pm", "efficiency-officer"]);
+        const other = [...team, { ...emp("auditor", "Ola", "pm"), staff: true }];
+        const pm = buildHierarchy(other)[0].children[0];
+        expect(slugs(pm.staff)).toEqual(["auditor"]);
+        expect(slugs(pm.children)).toEqual(["eng-lin", "eng-sam"]);
+    });
+
+    it("makes a staff employee with no manager in the floor a top employee", () => {
+        const roots = buildHierarchy([{ ...emp("eo", "Hermione", "gone"), staff: true }]);
+        expect(slugs(roots)).toEqual(["eo"]);
+        expect(roots[0].staff).toEqual([]);
     });
 });
