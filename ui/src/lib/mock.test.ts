@@ -436,6 +436,22 @@ describe("mock: the option Code Mode (T-90)", () => {
     });
 });
 
+describe("mock: the online tools of the account (W1.4)", () => {
+    it("are off by default, kept for Claude and Codex, and stored as off for OpenCode", async () => {
+        const b = createMockBackend();
+        const view = (await b.invoke("floor_open", { path: FLOOR })) as FloorView;
+        const ceo = view.employees.find((e) => e.slug === "ceo")!;
+        expect(ceo.accountTools).toBe(false);
+        const saveAs = async (cli: string) =>
+            ((await b.invoke("employee_save", { path: FLOOR, employee: { ...ceo, cli, model: null, effort: null, accountTools: true } })) as FloorView).employees.find(
+                (e) => e.slug === "ceo",
+            )?.accountTools;
+        expect(await saveAs("codex")).toBe(true);
+        expect(await saveAs("opencode")).toBe(false);
+        expect(await saveAs("claude")).toBe(true);
+    });
+});
+
 describe("mock: the question queue and the Floor Manager CLI (W1.1, docs/ipc-w1.md)", () => {
     it("lists the open questions, answers, closes and talks, with the errors of the contract", async () => {
         const b = createMockBackend();

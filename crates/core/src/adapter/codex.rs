@@ -164,6 +164,13 @@ fn build_args(ctx: &StartContext) -> Result<Vec<OsString>> {
             format!("model_reasoning_effort={}", toml_string(effort)),
         );
     }
+    // The online tools of the account (W spec C.6, PROBED in P6d, T-85). Off: no app of the
+    // ChatGPT account and no plugin of the account. Not `features.plugins=false`: that also turns
+    // off the operator's own plugins.
+    if !ctx.employee.account_tools {
+        push_config(&mut args, "features.apps=false".to_owned());
+        push_config(&mut args, "plugins._default.enabled=false".to_owned());
+    }
     push_permissions(&mut args, ctx, cwd);
     Ok(args)
 }

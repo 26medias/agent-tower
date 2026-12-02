@@ -81,6 +81,30 @@ fn claude_session_goes_starting_idle_working_idle_and_the_database_has_it_all() 
     rig.stop_and_wait(&id);
 }
 
+/// W1.4 (W spec C.6): the session view carries the online tools of the account as the app gave
+/// them at the start. A later save does not change the view of the live session.
+#[test]
+fn the_session_view_keeps_the_account_tools_of_its_start() {
+    let rig = Rig::new();
+    let view = rig.create_floor();
+    let started = rig.start("ceo");
+    assert_eq!(started.account_tools, Some(false));
+    let mut ceo = view
+        .employees
+        .iter()
+        .find(|e| e.slug == "ceo")
+        .unwrap()
+        .clone();
+    ceo.account_tools = true;
+    let after = rig.tower.employee_save(&rig.cwd, ceo).unwrap();
+    let live = after
+        .sessions
+        .iter()
+        .find(|s| s.session_id == started.session_id)
+        .unwrap();
+    assert_eq!(live.account_tools, Some(false), "the value of the start");
+}
+
 #[test]
 fn a_given_first_message_replaces_the_default() {
     let rig = Rig::new();

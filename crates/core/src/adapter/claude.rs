@@ -183,14 +183,26 @@ fn settings_json(hook_command: &str, ctx: &StartContext) -> String {
     format!(r#"{{"hooks":{{{}}}{permissions}}}"#, entries.join(","))
 }
 
-/// The option "Code Mode" (task T-90): the variable in the environment of the child, never a
-/// shell string. Off: no variable (`build_env` never copies it from the parent).
-fn code_mode_env(ctx: &StartContext) -> Vec<(OsString, OsString)> {
+/// The variable that turns the claude.ai connectors off (W spec C.6, PROBED in P6d, T-85).
+pub const ACCOUNT_TOOLS_OFF_ENV: &str = "ENABLE_CLAUDEAI_MCP_SERVERS";
+
+/// The variables that the options of the employee add to the environment of the child, never as
+/// a shell string. "Code Mode" (task T-90): `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` when on; off
+/// gives no variable (`build_env` never copies it from the parent). The online tools of the
+/// account (W1.4): off gives `ENABLE_CLAUDEAI_MCP_SERVERS=false`, so only the claude.ai
+/// connectors go; the MCP servers of the operator and of the project stay.
+fn option_env(ctx: &StartContext) -> Vec<(OsString, OsString)> {
+    let mut env = Vec::new();
     if ctx.employee.code_mode {
-        vec![(OsString::from(CODE_MODE_ENV), OsString::from("1"))]
-    } else {
-        Vec::new()
+        env.push((OsString::from(CODE_MODE_ENV), OsString::from("1")));
     }
+    if !ctx.employee.account_tools {
+        env.push((
+            OsString::from(ACCOUNT_TOOLS_OFF_ENV),
+            OsString::from("false"),
+        ));
+    }
+    env
 }
 
 impl ClaudeAdapter {
@@ -201,7 +213,7 @@ impl ClaudeAdapter {
         let id = uuid.hyphenated().to_string();
         let args = build_args(ctx, &["--session-id", &id])?;
         Ok(SpawnPlan {
-            spec: make_spec_with(ctx, &ctx.programs.claude, args, code_mode_env(ctx))?,
+            spec: make_spec_with(ctx, &ctx.programs.claude, args, option_env(ctx))?,
             cli_session_id: Some(id),
         })
     }
@@ -216,7 +228,7 @@ impl CliAdapter for ClaudeAdapter {
         check_cli_session_id(cli_session_id)?;
         let args = build_args(ctx, &["--resume", cli_session_id])?;
         Ok(SpawnPlan {
-            spec: make_spec_with(ctx, &ctx.programs.claude, args, code_mode_env(ctx))?,
+            spec: make_spec_with(ctx, &ctx.programs.claude, args, option_env(ctx))?,
             cli_session_id: Some(cli_session_id.to_owned()),
         })
     }

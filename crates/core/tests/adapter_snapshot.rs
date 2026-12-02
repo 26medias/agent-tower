@@ -98,6 +98,14 @@ fn expected_env(session: &str) -> EnvMap {
     .collect()
 }
 
+/// The environment of a Claude employee with the default options: the online tools of the account
+/// are off (W1.4, W spec C.6).
+fn expected_claude_env(session: &str) -> EnvMap {
+    let mut env = expected_env(session);
+    env.insert(os("ENABLE_CLAUDEAI_MCP_SERVERS"), os("false"));
+    env
+}
+
 fn claude_ctx(policy: PermissionPolicy) -> StartContext {
     fixed_ctx(CliKind::Claude, policy)
 }
@@ -135,7 +143,7 @@ fn claude_start_argv_and_env_are_exact() {
             "Reply with only: OK".to_owned(),
         ]
     );
-    assert_eq!(plan.spec.env, expected_env("app-session-A"));
+    assert_eq!(plan.spec.env, expected_claude_env("app-session-A"));
 }
 
 #[test]
@@ -163,7 +171,7 @@ fn claude_resume_argv_and_env_are_exact() {
             "What was my last message?".to_owned(),
         ]
     );
-    assert_eq!(plan.spec.env, expected_env("app-session-A"));
+    assert_eq!(plan.spec.env, expected_claude_env("app-session-A"));
 }
 
 /// T-90, the option "Code Mode". On: the start and the resume of a Claude employee have
@@ -185,7 +193,7 @@ fn code_mode_sets_the_variable_for_claude_only() {
         // The rest of the environment is the same as with the option off.
         let mut rest = plan.spec.env.clone();
         rest.remove(&name);
-        assert_eq!(rest, expected_env("app-session-A"));
+        assert_eq!(rest, expected_claude_env("app-session-A"));
     }
 
     let mut off = claude_ctx(PermissionPolicy::EditInWorktree);
@@ -202,6 +210,62 @@ fn code_mode_sets_the_variable_for_claude_only() {
     codex.employee.code_mode = true;
     let plan = CodexAdapter.start(&codex).expect("plan");
     assert_eq!(plan.spec.env.get(&name), None, "Codex never gets it");
+}
+
+/// O-1 (W spec C.6, plan W1.4). With `account_tools = false` (the default), the Codex start has
+/// `-c features.apps=false -c plugins._default.enabled=false` and the Claude environment has
+/// `ENABLE_CLAUDEAI_MCP_SERVERS=false`; with `true`, none of them. Never `features.plugins=false`
+/// and never `--strict-mcp-config` for an employee: they would also remove the operator's own
+/// plugins and MCP servers.
+#[test]
+fn o_1_the_account_tools_setting_of_an_employee() {
+    let name = os("ENABLE_CLAUDEAI_MCP_SERVERS");
+    let has_pair =
+        |args: &[String], value: &str| args.windows(2).any(|w| w[0] == "-c" && w[1] == value);
+    for on in [false, true] {
+        // With the MCP server of the app, as a real employee start.
+        let mut claude = with_mcp(claude_ctx(PermissionPolicy::EditInWorktree));
+        claude.employee.account_tools = on;
+        for plan in [
+            ClaudeAdapter.start_with_id(&claude, UUID_A).expect("plan"),
+            ClaudeAdapter.resume(&claude, UUID_A).expect("plan"),
+        ] {
+            let expected = (!on).then(|| os("false"));
+            assert_eq!(
+                plan.spec.env.get(&name),
+                expected.as_ref(),
+                "claude, on={on}"
+            );
+            assert!(!text(&plan).iter().any(|a| a == "--strict-mcp-config"));
+        }
+        let mut codex = with_mcp(codex_ctx(PermissionPolicy::EditInWorktree));
+        codex.employee.account_tools = on;
+        for plan in [
+            CodexAdapter.start(&codex).expect("plan"),
+            CodexAdapter.resume(&codex, UUID_A).expect("plan"),
+        ] {
+            let args = text(&plan);
+            assert_eq!(
+                has_pair(&args, "features.apps=false"),
+                !on,
+                "codex, on={on}: {args:?}"
+            );
+            assert_eq!(
+                has_pair(&args, "plugins._default.enabled=false"),
+                !on,
+                "codex, on={on}"
+            );
+            assert!(
+                !has_pair(&args, "features.plugins=false"),
+                "never for an employee"
+            );
+            assert_eq!(
+                plan.spec.env.get(&name),
+                None,
+                "the Claude variable is not for Codex"
+            );
+        }
+    }
 }
 
 #[test]
@@ -248,6 +312,10 @@ fn codex_start_argv_and_env_are_exact() {
         "haiku",
         "-c",
         r#"model_reasoning_effort="low""#,
+        "-c",
+        "features.apps=false",
+        "-c",
+        "plugins._default.enabled=false",
         "-a",
         "on-request",
         "-s",
@@ -286,6 +354,10 @@ fn codex_resume_argv_is_exact() {
         "haiku",
         "-c",
         r#"model_reasoning_effort="low""#,
+        "-c",
+        "features.apps=false",
+        "-c",
+        "plugins._default.enabled=false",
         "-a",
         "on-request",
         "-s",

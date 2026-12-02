@@ -15,13 +15,13 @@ interface SessionView {                  // docs/ipc-m1.md, with six new fields
     model?: string | null;               // the model that the app gave to the CLI. null: the default of the CLI
     effort?: string | null;              // the effort that the app gave. null: the default
     reportedModel?: string | null;       // the model that the CLI reported in a hook event (Claude SessionStart, Codex each event). null: none yet
-    accountTools?: boolean | null;       // the value of the setting at the start of this session (C.6). null: not known
+    accountTools?: boolean | null;       // the value of the setting at the start of this session (C.6). null: not known (OpenCode)
     messageInInputBox?: boolean;         // a paste that the prompt gate stopped is in the input box, not sent (A.5 step 5)
 }
 
 interface Employee {                     // docs/ipc-m1.md, with two new fields
     // ... the fields of M1 and T-90 (codeMode) ...
-    accountTools?: boolean;              // the online tools of the account (C.6). Missing in the file: false
+    accountTools?: boolean;              // the online tools of the account (C.6). Missing in the file: false. OpenCode: saved as false
     staff?: boolean;                     // a staff employee, for example the Efficiency Officer (C.5). Missing: false
 }
 ```

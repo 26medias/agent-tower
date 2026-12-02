@@ -1117,7 +1117,12 @@ export function createMockBackend(): Backend {
                 if (!/^[a-z0-9][a-z0-9-]*$/.test(emp.slug)) throw `bad slug "${emp.slug}"`;
                 checkModelAndEffort(`employee ${emp.slug}`, emp.model, emp.effort);
                 // Like the Rust side (T-90): "Code Mode" is a Claude option, off for another CLI.
-                const saved: Employee = { ...structuredClone(emp), codeMode: emp.cli === "claude" && emp.codeMode === true };
+                const saved: Employee = {
+                    ...structuredClone(emp),
+                    codeMode: emp.cli === "claude" && emp.codeMode === true,
+                    // W1.4: like the core, OpenCode has no setting yet, so it is off.
+                    accountTools: emp.cli !== "opencode" && emp.accountTools === true,
+                };
                 const i = floor.employees.findIndex((e) => e.slug === emp.slug);
                 if (i >= 0) floor.employees[i] = saved;
                 else floor.employees.push(saved);
