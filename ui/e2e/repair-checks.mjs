@@ -2,6 +2,7 @@
 // `mock-page.mjs` calls `repairChecks` at the end of its run, with its own browser page. The mock
 // page (the in-memory backend) runs here: `window.__towerMock` freezes the automatic status changes,
 // and sets a status, so that each check has a fixed state.
+import { showPanel } from "./panels.mjs";
 import { join } from "node:path";
 
 const FLOOR = "/home/demo/tower";
@@ -42,14 +43,14 @@ export async function repairChecks({ page, check, url, shots }) {
         await page.evaluate(() => localStorage.clear());
         await page.setViewportSize(size);
         await page.goto(url);
-        await page.waitForSelector(".storey.on");
+        await page.waitForSelector(".storey.on", { state: "attached" });
         await M("freeze", true);
         await page.waitForTimeout(150);
     }
 
     async function openFloorByStorey(path) {
         await page.locator(`.storey[data-path="${path}"]`).evaluate((g) => g.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-        await page.waitForSelector(`.storey.on[data-path="${path}"]`);
+        await page.waitForSelector(`.storey.on[data-path="${path}"]`, { state: "attached" });
     }
 
     // E2E_ONLY=gone runs only the sections G (a floor whose folder is gone, the notices, the open errors, the
@@ -85,11 +86,13 @@ export async function repairChecks({ page, check, url, shots }) {
     check("B1: the tab pulses slowly (an animation of 2 s or more)", /ask-pulse\|(\d+(\.\d+)?)s/.test(anim) && parseFloat(anim.split("|")[1]) >= 2, anim);
     check("B1: the window title shows the count", (await page.title()) === "(1) Agent Tower", await page.title());
     const barBox = await attention.boundingBox();
-    const officeBox = await page.locator(".office").boundingBox();
+    const officeBox = await page.locator("[data-leaf=\"builtin/office-room\"]").boundingBox();
     // Changed on purpose (N1): the bar lives in the top strip, a row of fixed height that is always there.
     const stripBox = await page.locator('[data-testid="top-strip"]').boundingBox();
+    // Changed on purpose (T-124): the layout host starts under the strip; the office is under its tab row.
+    const hostBox = await page.locator('[data-testid="layout-host"]').boundingBox();
     check("B1: the bar is in the top strip: its own row above the office, and it covers nothing",
-        stripBox.y === 0 && Math.abs(stripBox.y + stripBox.height - officeBox.y) <= 1 && stripBox.width > 500 &&
+        stripBox.y === 0 && Math.abs(stripBox.y + stripBox.height - hostBox.y) <= 1 && officeBox.y > hostBox.y && stripBox.width > 500 &&
             barBox.y >= stripBox.y && barBox.y + barBox.height <= stripBox.y + stripBox.height + 0.5,
         `strip ${JSON.stringify(stripBox)} bar ${JSON.stringify(barBox)} office y=${officeBox.y}`);
     check("B1: the bar is not a toast", (await page.locator(".toast").count()) === 0 && (await attention.getAttribute("role")) === "status");
@@ -145,7 +148,7 @@ export async function repairChecks({ page, check, url, shots }) {
     check("B1: Open the terminal makes the tab of the question active, selects the employee and puts the focus in the terminal",
         (await bar.getAttribute("data-slug")) === "eng-lin" && (await inView(linId)) && (await focusInTerminal(linId)));
     await openRow("Pia");
-    await page.waitForSelector(`.storey.on[data-path="${BIG}"]`);
+    await page.waitForSelector(`.storey.on[data-path="${BIG}"]`, { state: "attached" });
     await page.waitForFunction((id) => document.querySelector(`.tab[data-session="${id}"].active`), piaId);
     check("B1: Open the terminal of the other row opens the other floor, then its tab, its employee and its terminal",
         (await page.locator("[data-testid=\"floor-menu\"] .name").innerText()) === "Big Office" && (await bar.getAttribute("data-slug")) === "pm" && (await focusInTerminal(piaId)),
@@ -159,9 +162,9 @@ export async function repairChecks({ page, check, url, shots }) {
     await M("setStatus", piaId, "idle");
     await page.waitForFunction(() => !document.querySelector('[data-testid="attention-bar"]'));
     check("B1: the bar and the title go away when the last question ends", (await page.title()) === "Agent Tower" && (await page.locator(".badge").count()) === 0 && (await page.locator('[data-testid="tab-asks"]').count()) === 0);
-    const officeAfter = await page.locator(".office").boundingBox();
+    const officeAfter = await page.locator("[data-leaf=\"builtin/office-room\"]").boundingBox();
     // Changed on purpose (N1): the strip stays, so the office is at the same place as before the question.
-    check("B1: the office is where it was before the question (under the strip)", officeAfter.y === stripBox.height && officeAfter.y === officeBox.y);
+    check("B1: the office is where it was before the question (under the strip)", hostBox.y === stripBox.height && officeAfter.y === officeBox.y);
 
     // ================= D2. The tab and the bar are in step =================
     await fresh();
@@ -345,11 +348,11 @@ export async function repairChecks({ page, check, url, shots }) {
     const ceo9 = await M("startSession", FLOOR, "ceo");
     await page.waitForSelector(`.tab[data-session="${ceo9}"]`);
     await M("setStatus", ceo9, "question");
-    await page.click("details.floors > summary");
+    await showPanel(page, "builtin/floors");
     const rowOf = (path) => page.locator(`.floors li[data-path="${path}"]`);
     check("D9: a floor row shows its live count and its questions", /1 live, 1 asks/.test((await rowOf(FLOOR).innerText()).replace(/\s+/g, " ")), (await rowOf(FLOOR).innerText()).replace(/\s+/g, " "));
     await rowOf("/home/demo/second").locator('[data-testid="floor-open"]').click();
-    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]', { state: "attached" });
     check("D9: a click on a row of the Floors list opens that floor", (await page.locator("[data-testid=\"floor-menu\"] .name").innerText()) === "Second Floor");
     await rowOf(BIG).locator("button:not(.floor-text)").click();
     await page.waitForTimeout(100);
@@ -388,11 +391,12 @@ export async function repairChecks({ page, check, url, shots }) {
     check("D9: a plate does not overlap the sticker or another plate", plates.touch.length === 0 && plates.overlap.length === 0, JSON.stringify({ touch: plates.touch, overlap: plates.overlap }));
     await shot("d9-plates-1280.png");
     // A very long name is cut with an ellipsis.
+    await showPanel(page, "builtin/floors");
     await page.fill("#floor-path", "/home/demo/long-name");
     await page.click("form.open button.primary");
     await page.fill("#floor-name", "Extraordinarily Long Floor Name");
     await page.click("form.create button.primary");
-    await page.waitForSelector(".storey.on[data-index='4']");
+    await page.waitForSelector(".storey.on[data-index='4']", { state: "attached" });
     const longPlate = await page.locator(".storey.on .plate").getAttribute("data-plate");
     check("D9: a long floor name is cut with an ellipsis on the plate", longPlate === "Extraordi…" && [...longPlate].length <= 10, longPlate);
 
@@ -403,14 +407,14 @@ export async function repairChecks({ page, check, url, shots }) {
     await M("setStatus", await page.evaluate(() => document.querySelector(".tab").dataset.session), "idle");
     await page.locator(".pane:not(.hidden) .xterm").click();
     const focusBefore = await page.evaluate(() => document.activeElement?.className);
-    const box0 = { office: await page.locator(".office").boundingBox(), area: await page.locator(".area").boundingBox(), tabs: await page.locator(".tabs").boundingBox() };
+    const box0 = { office: await page.locator("[data-leaf=\"builtin/office-room\"]").boundingBox(), area: await page.locator(".area").boundingBox(), tabs: await page.locator(".tabs").boundingBox() };
     // Wait for each toast before the next notice: the mock sends events with no fixed order when
     // they come in the same moment.
     for (const [n, text] of ["First notice", "Second notice", "Third notice"].entries()) {
         await M("notice", FLOOR, text);
         await page.waitForFunction((count) => document.querySelectorAll(".toast").length === count, n + 1);
     }
-    const box3 = { office: await page.locator(".office").boundingBox(), area: await page.locator(".area").boundingBox(), tabs: await page.locator(".tabs").boundingBox() };
+    const box3 = { office: await page.locator("[data-leaf=\"builtin/office-room\"]").boundingBox(), area: await page.locator(".area").boundingBox(), tabs: await page.locator(".tabs").boundingBox() };
     check("D10: with 3 toasts the office, the tabs and the terminal area are exactly where they were", JSON.stringify(box0) === JSON.stringify(box3), JSON.stringify({ box0, box3 }));
     const toastBoxes = await page.$$eval(".toast", (els) => els.map((e) => ({ ...e.getBoundingClientRect().toJSON(), text: e.querySelector(".text").textContent })));
     // Changed on purpose (toast place): the stack is at the TOP right of the terminal area and grows down, so the NEWEST toast is the
@@ -434,7 +438,7 @@ export async function repairChecks({ page, check, url, shots }) {
     check("D10: the error toasts are still there after 6 s", (await page.locator('.toast[data-kind="error"]').count()) === 4);
     await clearToasts();
     check("D10: an error toast closes with its button, and the hidden one shows after that", (await page.locator(".toast").count()) === 0 || (await page.locator('[data-testid="toasts-more"]').count()) === 0);
-    check("D10: the layout never moved during the toasts", JSON.stringify(await page.locator(".office").boundingBox()) === JSON.stringify(box0.office));
+    check("D10: the layout never moved during the toasts", JSON.stringify(await page.locator("[data-leaf=\"builtin/office-room\"]").boundingBox()) === JSON.stringify(box0.office));
 
     // ================= D1. Modals take and keep the focus =================
     await fresh();
@@ -459,7 +463,7 @@ export async function repairChecks({ page, check, url, shots }) {
     const inside = (sel) => page.evaluate((s) => !!document.activeElement?.closest(s), sel);
     const behindInert = () =>
         page.evaluate(() => {
-            const app = document.querySelector(".app");
+            const app = document.querySelector('[data-testid="layout-host"]');
             return { inert: app.inert === true, hidden: app.getAttribute("aria-hidden") === "true" };
         });
 
@@ -541,10 +545,10 @@ export async function repairChecks({ page, check, url, shots }) {
     await page.click('[data-testid="add-employee"]');
     await page.locator('form[aria-label="Add employee"]').waitFor();
     const fb = await page.evaluate(() => {
-        const app = document.querySelector(".app");
+        const app = document.querySelector('[data-testid="layout-host"]');
         const tabbable = [...app.querySelectorAll("button, input, select, textarea, summary, [tabindex]")].filter((e) => e.getAttribute("tabindex") !== "-1" && !e.disabled);
         const hit = document.elementFromPoint(100, 500);
-        return { marked: app.hasAttribute("data-inert-fallback"), tabbable: tabbable.length, hitInsideApp: !!hit?.closest(".app"), hidden: app.getAttribute("aria-hidden") };
+        return { marked: app.hasAttribute("data-inert-fallback"), tabbable: tabbable.length, hitInsideApp: !!hit?.closest('[data-testid="layout-host"]'), hidden: app.getAttribute("aria-hidden") };
     });
     check("D1: with no inert the page behind gets the fallback: marked, no tabbable element, the pointer passes through", fb.marked && fb.tabbable === 0 && !fb.hitInsideApp && fb.hidden === "true", JSON.stringify(fb));
     let escapedFb = 0;
@@ -556,8 +560,10 @@ export async function repairChecks({ page, check, url, shots }) {
     await page.keyboard.press("Escape");
     await page.locator('form[aria-label="Add employee"]').waitFor({ state: "detached" });
     const restored = await page.evaluate(() => {
-        const app = document.querySelector(".app");
-        const stuck = [...app.querySelectorAll("[tabindex='-1']")].filter((e) => !e.matches(".xterm-helper-textarea, [role=separator]") && e.tagName === "BUTTON");
+        const app = document.querySelector('[data-testid="layout-host"]');
+        // Changed on purpose (T-124): the tab rows of the layout use a roving tab index (WAI-ARIA tabs): a tab that is
+        // not selected has tabindex -1 before the modal too.
+        const stuck = [...app.querySelectorAll("[tabindex='-1']")].filter((e) => !e.matches(".xterm-helper-textarea, [role=separator], [role=tab]") && e.tagName === "BUTTON");
         return { marked: app.hasAttribute("data-inert-fallback"), hidden: app.getAttribute("aria-hidden"), stuck: stuck.length };
     });
     check("D1: with no inert the fallback is removed when the modal closes", !restored.marked && restored.hidden === null && restored.stuck === 0, JSON.stringify(restored));
@@ -692,17 +698,21 @@ export async function repairChecks({ page, check, url, shots }) {
 
     // ================= The office header, the room and the sessions: P9 to P17, P26, P43 =================
     await fresh();
-    const infoFits = await page.evaluate(() => {
-        const info = document.querySelector(".office .info");
-        return { sh: info.scrollHeight, ch: info.clientHeight };
-    });
-    check("P9: at 1280 x 800 the info panel of a floor with 4 employees shows header, bar and roster with no scroll", infoFits.sh <= infoFits.ch + 1, JSON.stringify(infoFits));
+    // Changed on purpose (T-124): the info panel is two panels now, the floor header and the agents (bar and roster).
+    const infoFits = await page.evaluate(() =>
+        ["office-header-panel", "agents-panel"].map((id) => {
+            const el = document.querySelector(`[data-testid="${id}"]`);
+            const scrollers = [el, ...el.querySelectorAll("*")].filter((e) => ["auto", "scroll"].includes(getComputedStyle(e).overflowY));
+            return { id, over: scrollers.filter((e) => e.scrollHeight > e.clientHeight + 1).length };
+        }),
+    );
+    check("P9: at 1280 x 800 the floor header and the agents of a floor with 4 employees show with no scroll", infoFits.every((p) => p.over === 0), JSON.stringify(infoFits));
     // One primary button at a time, who the resume lists.
     await openFloorByStorey("/home/demo/second");
-    check("P10: a floor with no setup yet has one primary button: the setup agent", (await page.locator(".office .buttons button.primary").count()) === 1 && (await page.locator(".office .buttons button.setup.primary").count()) === 1);
+    check("P10: a floor with no setup yet has one primary button: the setup agent", (await page.locator("[data-testid=layout-host] .buttons button.primary").count()) === 1 && (await page.locator("[data-testid=layout-host] .buttons button.setup.primary").count()) === 1);
     await M("setResumable", "/home/demo/second", ["ceo"]);
     await page.locator('[data-testid="resume-team"]').waitFor();
-    check("P10: with a team to resume only the resume button is primary", (await page.locator(".office .buttons button.primary").count()) === 1 && (await page.locator('[data-testid="resume-team"].primary').count()) === 1);
+    check("P10: with a team to resume only the resume button is primary", (await page.locator("[data-testid=layout-host] .buttons button.primary").count()) === 1 && (await page.locator('[data-testid="resume-team"].primary').count()) === 1);
     check("P11: the resume says who: a line and a tooltip", (await page.locator('[data-testid="resume-who"]').innerText()) === "Resumes: Bo (CEO)" && /Bo \(CEO\)/.test(await page.locator('[data-testid="resume-team"]').getAttribute("title")));
     await openFloorByStorey(FLOOR);
     // The CLI choice of the setup agent. The floor has a description: the setup agent is in the menu "More" (T-108).
@@ -713,7 +723,7 @@ export async function repairChecks({ page, check, url, shots }) {
     check("P12: New logo is not in the choice row, and it is hidden while the operator chooses", (await choose.getByText("New logo").count()) === 0 && (await page.locator("button.newlogo").count()) === 0);
     await choose.getByRole("button", { name: "cancel" }).click();
     await M("patchFloor", FLOOR, { defaults: { cli: "codex" } });
-    await page.waitForFunction(() => document.querySelector('.office button.other-cli'));
+    await page.waitForFunction(() => document.querySelector('[data-testid=layout-host] button.other-cli'));
     await page.locator('[data-testid="more"]').click();
     await page.locator('[data-testid="more-menu"] button.setup').click();
     const setupCalls = await waitCalls("setup_start", 1);
@@ -781,9 +791,16 @@ export async function repairChecks({ page, check, url, shots }) {
 
     // ================= The task board: P29, P33 to P37 =================
     await fresh();
-    await page.evaluate(() => localStorage.setItem("agent-tower:layout", JSON.stringify({ board: 200 })));
-    await page.goto(url);
+    // Changed on purpose (T-124): the board width is in the layout. A drag of its handle far to the right gives its minimum.
     await page.waitForSelector(".board .group");
+    {
+        const h = await page.locator('[data-testid="layout-host"] > [role="separator"][aria-orientation="vertical"] >> nth=1').boundingBox();
+        await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(h.x + 900, h.y + h.height / 2, { steps: 6 });
+        await page.mouse.up();
+        await page.waitForTimeout(200);
+    }
     const head = await page.evaluate(() => {
         const h = document.querySelector(".board .head");
         const kids = [...h.children].filter((c) => c.getBoundingClientRect().width > 0);
@@ -832,7 +849,7 @@ export async function repairChecks({ page, check, url, shots }) {
 
     // ================= The first start: P1 =================
     await fresh();
-    await page.click("details.floors > summary");
+    await showPanel(page, "builtin/floors");
     for (const path of ["/home/demo/second", BIG, "/home/demo/gone", FLOOR]) {
         const forget = page.locator(`.floors li[data-path="${path}"] button:not(.floor-text)`);
         await forget.click();
@@ -841,7 +858,7 @@ export async function repairChecks({ page, check, url, shots }) {
     await page.locator('[data-testid="empty-office"]').waitFor();
     const emptyBox = await page.evaluate(() => {
         const card = document.querySelector('[data-testid="empty-office"] .card').getBoundingClientRect();
-        const office = document.querySelector(".office").getBoundingClientRect();
+        const office = document.querySelector("[data-leaf=\"builtin/office-room\"]").getBoundingClientRect();
         return { dx: Math.abs(card.left + card.width / 2 - (office.left + office.width / 2)), dy: Math.abs(card.top + card.height / 2 - (office.top + office.height / 2)), w: card.width };
     });
     check("P1: with no floor the office area shows a centred card: Open a project folder", emptyBox.dx < 3 && emptyBox.dy < 40 && /open a project folder/i.test(await page.locator('[data-testid="empty-office"] h2').innerText()), JSON.stringify(emptyBox));
@@ -851,7 +868,7 @@ export async function repairChecks({ page, check, url, shots }) {
     await shot("empty-1280.png");
     await page.fill("#start-path", "/home/demo/second");
     await page.keyboard.press("Enter");
-    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]', { state: "attached" });
     check("P1: a path in the card opens the floor", (await page.locator('[data-testid="empty-office"]').count()) === 0 && (await page.locator("[data-testid=\"floor-menu\"] .name").innerText()) === "Second Floor");
 
     // ================= Wide windows (P7, P8) and the screenshots of each repaired screen =================
@@ -859,16 +876,22 @@ export async function repairChecks({ page, check, url, shots }) {
         await fresh(size);
         const wide = size.width >= 2000;
         if (wide) {
-            check("P7: on a tall window the list of floors is open at the start", (await page.locator("details.floors[open]").count()) === 1);
+            // Changed on purpose (T-124): the list of floors is the panel "Floors", a tab next to the building (design note 4.1).
+            await page.locator('[data-testid="stack-tab"][data-panel="builtin/floors"]').click();
+            check("P7: on a tall window the list of floors is one click away: the Floors tab shows all floors", (await page.locator('[data-testid="floors-panel"] li[data-path]').count()) === 4);
+            await page.locator('[data-testid="stack-tab"][data-panel="builtin/building"]').click();
             const w = await page.evaluate(() => ({
-                info: document.querySelector(".office .info").getBoundingClientRect().width,
-                office: document.querySelector(".office").getBoundingClientRect().width,
-                room: document.querySelector(".office .room").getBoundingClientRect().width,
-                roomH: document.querySelector(".office .room").getBoundingClientRect().height,
-                officeH: document.querySelector(".office").getBoundingClientRect().height,
+                info: document.querySelector("[data-testid=agents-panel]").getBoundingClientRect().width,
+                office: document.querySelector("[data-leaf=\"builtin/office-room\"]").getBoundingClientRect().width,
+                room: document.querySelector("[data-testid=layout-host] .room").getBoundingClientRect().width,
+                roomH: document.querySelector("[data-testid=layout-host] .room").getBoundingClientRect().height,
+                officeH: document.querySelector("[data-leaf=\"builtin/office-room\"]").getBoundingClientRect().height,
             }));
             check("P8: at 2560 the info panel is at most 40% of the office and the room has the rest", w.info <= w.office * 0.4 && w.room >= w.office * 0.58, JSON.stringify(w));
-            check("P8: at 2560 the office is taller than before (at least 650 px)", w.officeH >= 650, String(w.officeH));
+            // Changed on purpose (T-124): the stack of the room has the weight 42 of the centre column (default layout, design
+            // note 4.1), less its tab row of 24 px.
+            const centreH = await page.evaluate(() => window.innerHeight - 30);
+            check("P8: at 2560 the room has 42% of the height of the centre column, less its tab row", Math.abs(w.officeH + 24 - 0.42 * centreH) <= 1, `${w.officeH} of ${centreH}`);
         }
         // 1. The question states.
         const a = await M("startSession", FLOOR, "ceo");
@@ -938,7 +961,9 @@ export async function repairChecks({ page, check, url, shots }) {
             const cols = await page.evaluate(() => getComputedStyle(document.querySelector(".roster")).gridTemplateColumns.split(" ").length);
             // Changed on purpose (last repair): fewer and wider columns. A column is at least 240 px wide when the panel has the room.
             const widths = await page.evaluate(() => [...document.querySelectorAll(".roster li")].map((li) => Math.round(li.getBoundingClientRect().width)));
-            check("P8: at 2560 the roster of a big floor uses columns, each at least 240 px wide", cols >= 2 && Math.min(...widths) >= 240, JSON.stringify({ cols, min: Math.min(...widths) }));
+            // Changed on purpose (T-124): the agents panel is the left column of the default layout (320 px) at each window
+            // width. It has no room for 2 columns of 240 px, so the roster uses 2 halves (the rule of Roster.svelte).
+            check("P8: at 2560 the roster of a big floor in the 320 px agents panel uses 2 columns", cols === 2 && Math.min(...widths) >= 110, JSON.stringify({ cols, min: Math.min(...widths) }));
         }
         await shot(`${tag}-9-crowded.png`);
         await openFloorByStorey(FLOOR);
@@ -1007,19 +1032,20 @@ export async function repairChecks({ page, check, url, shots }) {
     // Changed on purpose (T-117): the strip is the app bar, above the whole layout, so the work area starts under it.
     const rows = await page.evaluate(() => {
         const r = (s) => document.querySelector(s).getBoundingClientRect();
-        return { banner: r('[data-testid="gone-banner"]'), strip: r('[data-testid="top-strip"]'), office: r(".office"), work: r(".work"), attention: r('[data-testid="attention-bar"]') };
+        return { banner: r('[data-testid="gone-banner"]'), strip: r('[data-testid="top-strip"]'), office: r("[data-leaf=\"builtin/office-room\"]"), work: r("[data-testid=layout-host]"), attention: r('[data-testid="attention-bar"]') };
     });
-    check("G1: the banner is in the app bar (V1-M1): the one row at the top of the window, above the work area", rows.strip.top === 0 && Math.abs(rows.strip.bottom - rows.work.top) < 1 && Math.abs(rows.work.top - rows.office.top) < 1 && rows.strip.width >= rows.work.width - 1 && rows.banner.top >= rows.strip.top - 0.5 && rows.banner.bottom <= rows.strip.bottom + 0.5 && rows.strip.height === 30, JSON.stringify({ s: rows.strip.height, b: rows.banner.top, o: rows.office.top }));
+    check("G1: the banner is in the app bar (V1-M1): the one row at the top of the window, above the work area", rows.strip.top === 0 && Math.abs(rows.strip.bottom - rows.work.top) < 1 && rows.office.top >= rows.work.top && rows.strip.width >= rows.work.width - 1 && rows.banner.top >= rows.strip.top - 0.5 && rows.banner.bottom <= rows.strip.bottom + 0.5 && rows.strip.height === 30, JSON.stringify({ s: rows.strip.height, b: rows.banner.top, o: rows.office.top }));
     check("G1: with the attention bar the two share the strip: the bar is right of the banner and the strip did not grow", rows.banner.right <= rows.attention.left + 0.5 && rows.attention.bottom <= rows.strip.bottom + 0.5 && rows.strip.height === 30, JSON.stringify({ a: rows.attention.left, b: rows.banner.right }));
     // The storey shows "missing" at once: the list is read again, and the plate and the class change.
-    await page.waitForSelector(`.storey.missing[data-path="${FLOOR}"]`);
+    await page.waitForSelector(`.storey.missing[data-path="${FLOOR}"]`, { state: "attached" });
     check("G1: the storey of the floor shows missing at once (class and plate)", (await page.locator(`.storey[data-path="${FLOOR}"] .plate`).getAttribute("data-plate")) === "missing");
     check("G1: floor-changed made the UI read floor_list and floor_open again", (await calls("floor_list")).length > gl0 && (await calls("floor_open")).length > go0);
     // Changed on purpose (N2): the banner of the open floor already says it, so the notice shows no toast (it covered the buttons).
     check("N2: the floor_gone notice of the OPEN floor shows no toast (the banner says it)", (await toastKinds(/is gone/)).length === 0 && (await page.locator(".toast").count()) === 0);
     const dim = await page.evaluate(() => {
-        const d = document.querySelector('[data-testid="gone-dim"]');
-        const o = document.querySelector(".office").getBoundingClientRect();
+        // Changed on purpose (T-124): each office panel has its own dim. This is the dim of the room.
+        const d = document.querySelector('[data-leaf="builtin/office-room"] [data-testid="gone-dim"]');
+        const o = document.querySelector("[data-leaf=\"builtin/office-room\"]").getBoundingClientRect();
         const r = d.getBoundingClientRect();
         const cs = getComputedStyle(d);
         return { same: Math.abs(r.width - o.width) < 1.5 && Math.abs(r.height - o.height) < 2.5, alpha: Number((cs.backgroundColor.match(/[\d.]+/g) ?? [])[3] ?? 1), events: cs.pointerEvents, filter: cs.filter };
@@ -1034,8 +1060,8 @@ export async function repairChecks({ page, check, url, shots }) {
         ["edit", ".bar button.edit"],
         ["remove", ".bar button.remove"],
         ["+ employee", '[data-testid="add-employee"]'],
-        ["Floor manager", '.office .buttons [data-testid="floor-manager"]'],
-        ["New logo", ".office .buttons button.newlogo"],
+        ["Floor manager", '[data-testid=layout-host] .buttons [data-testid="floor-manager"]'],
+        ["New logo", "[data-testid=layout-host] .buttons button.newlogo"],
     ]) {
         const loc = page.locator(sel);
         check(`G1: ${name} is disabled while the floor is gone, and the title gives the reason`, (await off(loc)) && (await reasoned(loc)));
@@ -1121,7 +1147,7 @@ export async function repairChecks({ page, check, url, shots }) {
     // The folder comes back: the banner and the dim go, the controls work again, an information toast says so.
     await M("backFloor", FLOOR);
     await banner.waitFor({ state: "detached" });
-    await page.waitForSelector(`.storey[data-path="${FLOOR}"]:not(.missing)`);
+    await page.waitForSelector(`.storey[data-path="${FLOOR}"]:not(.missing)`, { state: "attached" });
     check("G1: when the folder is back the banner, the dim and the missing mark go", (await page.locator('[data-testid="gone-dim"]').count()) === 0 && (await page.locator(`.storey[data-path="${FLOOR}"] .plate`).getAttribute("data-plate")) !== "missing");
     check("G1: the floor_back notice is an information toast", (await toastKinds(/is back/)).join() === "info");
     await selectEmp("pm");
@@ -1193,7 +1219,7 @@ export async function repairChecks({ page, check, url, shots }) {
     // ---- G3. The four errors of the open folder field, and NO_FLOOR ----
     await fresh();
     await clearToasts();
-    await page.click("details.floors > summary").catch(() => {});
+    await showPanel(page, "builtin/floors");
     const field = page.locator("#floor-path");
     const colError = page.locator('.toolbar [data-testid="open-error"]');
     let shotDone = false;
@@ -1232,7 +1258,7 @@ export async function repairChecks({ page, check, url, shots }) {
     check("G3: a folder with no .swarm/ (NO_FLOOR) still offers create, and shows no path error", (await colError.count()) === 0 && /No floor in/.test(await page.locator(".toolbar .create").innerText()));
     await page.fill("#floor-name", "Brand New");
     await page.locator(".toolbar .create button.primary").click();
-    await page.waitForSelector('.storey.on[data-path="/home/demo/brand-new"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/brand-new"]', { state: "attached" });
     check("G3: create makes the floor and opens it", (await page.locator("[data-testid=\"floor-menu\"] .name").innerText()) === "Brand New");
 
     // ---- G4. Commands with no question: the object result, the warnings, the proposal, the new texts ----

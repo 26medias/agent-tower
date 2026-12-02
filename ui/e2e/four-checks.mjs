@@ -2,6 +2,7 @@
 // "open folder" fields, the switch of the desktop notification in Settings, and the buttons "test" and
 // "reset" of the program paths. `mock-page.mjs` calls `fourChecks` after `lastChecks`.
 // The real dialog and the real notification need Tauri: the real app is checked on Xvfb (see the report).
+import { showPanel } from "./panels.mjs";
 import { join } from "node:path";
 
 const FLOOR = "/home/demo/tower";
@@ -29,14 +30,16 @@ export async function fourChecks({ page, check, url, shots }) {
         await dialog.waitFor({ state: "detached" });
     };
     const openFloorsList = async () => {
-        if ((await page.locator("details.floors[open]").count()) === 0) await page.click("details.floors > summary");
+        await showPanel(page, "builtin/floors");
     };
     async function fresh(hook = false) {
         await page.evaluate(() => localStorage.clear());
         await page.setViewportSize({ width: 1280, height: 800 });
         if (hook) await page.addInitScript(() => (window.__towerMockBrowse = () => "/home/demo/second"));
         await page.goto(url);
-        await page.waitForSelector(".storey.on");
+        await page.waitForSelector(".storey.on", { state: "attached" });
+        // Changed on purpose (T-124): the path field and Browse... are in the panel "Floors", a tab next to the building.
+        await showPanel(page, "builtin/floors");
     }
 
     // ================= Item 3. The Browse button =================
@@ -86,7 +89,7 @@ export async function fourChecks({ page, check, url, shots }) {
     check("browse: the floor is not opened by the button", (await calls("floor_open")).length === opens &&
         (await page.locator('.storey.on[data-path="/home/demo/tower"]').count()) === 1);
     await page.click('form.open button[type="submit"]');
-    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]', { state: "attached" });
     check("browse: the operator presses open and the floor opens", (await calls("floor_open")).length > opens);
     // The same in the card.
     await openFloorsList();

@@ -29,7 +29,7 @@ export async function lastChecks({ page, check, url, shots }) {
         await page.evaluate(() => localStorage.clear());
         await page.setViewportSize(size);
         await page.goto(url);
-        await page.waitForSelector(".storey.on");
+        await page.waitForSelector(".storey.on", { state: "attached" });
         await M("freeze", true);
         await page.waitForTimeout(150);
     }
@@ -45,9 +45,10 @@ export async function lastChecks({ page, check, url, shots }) {
             };
             return {
                 strip: r('[data-testid="top-strip"]'),
-                office: r(".office"),
-                room: r(".office .room"),
-                info: r(".office .info"),
+                host: r('[data-testid="layout-host"]'),
+                office: r("[data-leaf=\"builtin/office-room\"]"),
+                room: r("[data-testid=layout-host] .room"),
+                info: r("[data-testid=agents-panel]"),
                 tabs: r(".tabs"),
                 area: r(".area"),
                 pane: r(".pane:not(.hidden)"),
@@ -63,7 +64,7 @@ export async function lastChecks({ page, check, url, shots }) {
         await page.waitForTimeout(250);
         const none = await metrics();
         check(`N1 ${label}: with nothing to say the strip is a row of 30 px at the top and shows the name and the path`,
-            none.strip[1] === 0 && none.strip[3] === 30 && Math.abs(none.strip[1] + none.strip[3] - none.office[1]) <= 0.5 &&
+            none.strip[1] === 0 && none.strip[3] === 30 && Math.abs(none.strip[1] + none.strip[3] - none.host[1]) <= 0.5 &&
                 (await page.locator('[data-testid="floor-menu"] .name').innerText()) === "Demo Tower" &&
                 (await page.locator('[data-testid="top-strip"] .path').innerText()) === FLOOR, JSON.stringify(none.strip));
         await shot(`n1-${label}-normal.png`);
@@ -158,7 +159,7 @@ export async function lastChecks({ page, check, url, shots }) {
     await fresh(SMALL);
     await M("patchFloor", BIG, { employee: { slug: "pm", patch: { name: "WMWMWMWMWMWM" } } });
     await page.locator(`.storey[data-path="${BIG}"]`).evaluate((g) => g.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    await page.waitForSelector(`.storey.on[data-path="${BIG}"]`);
+    await page.waitForSelector(`.storey.on[data-path="${BIG}"]`, { state: "attached" });
     await page.waitForSelector(".tag .chip");
     const chips = await page.evaluate(() => {
         const out = [];
@@ -230,7 +231,7 @@ export async function lastChecks({ page, check, url, shots }) {
     await fresh(SMALL);
     const rowsOf = () =>
         page.evaluate(() => {
-            const row = document.querySelector(".office .buttons");
+            const row = document.querySelector("[data-testid=layout-host] .buttons");
             const ys = [...row.children].filter((c) => c.getBoundingClientRect().height > 0).map((c) => Math.round(c.getBoundingClientRect().y));
             return { ys: [...new Set(ys)], height: row.getBoundingClientRect().height, visibleButtons: [...row.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().height > 0).map((b) => b.textContent.trim()) };
         });
@@ -263,7 +264,7 @@ export async function lastChecks({ page, check, url, shots }) {
     await fresh(SMALL);
     const fits = async () =>
         page.evaluate(() => {
-            const info = document.querySelector(".office .info");
+            const info = document.querySelector("[data-testid=agents-panel]");
             const xs = [...new Set([...document.querySelectorAll(".roster .row")].map((r) => Math.round(r.getBoundingClientRect().x)))];
             return { sh: info.scrollHeight, ch: info.clientHeight, columns: xs.length };
         });
@@ -276,7 +277,8 @@ export async function lastChecks({ page, check, url, shots }) {
     const f8 = await fits();
     check("N3 info: 8 employees: the info panel needs no scroll at 1280 x 800 (the roster has two columns)", f8.sh <= f8.ch + 1 && f8.columns === 2, JSON.stringify(f8));
     await shot("n3-info-8emp-1280.png");
-    check("N3 info: the list Team activity is hidden at 1280 x 800 (no room)", (await page.locator('[data-testid="team-activity"]').count()) === 0);
+    // Changed on purpose (T-124): Team activity is a panel of the default layout. It shows at each window size.
+    check("N3 info: the list Team activity is its own panel at 1280 x 800", (await page.locator('[data-leaf="builtin/team-activity"] [data-testid="team-activity"]').count()) === 1);
 
     // The description shows two lines, and "more" shows all of it.
     await M("setDescription", FLOOR, "A demo project with a CEO, a project manager and many engineers. It builds a small web shop with a cart, a checkout and a page for the orders. The team works in small steps, and each step has a review.");
@@ -334,14 +336,14 @@ export async function lastChecks({ page, check, url, shots }) {
     // The page reads the employees of Big Office with floor_open (that is a call of its own). Open the floor after it.
     await page.waitForFunction(() => window.__towerMockCalls.some((c) => c.command === "floor_open" && c.args.path === "/home/demo/big"));
     await page.locator(`.storey[data-path="${BIG}"]`).evaluate((g) => g.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    await page.waitForSelector(`.storey.on[data-path="${BIG}"]`);
+    await page.waitForSelector(`.storey.on[data-path="${BIG}"]`, { state: "attached" });
     // One row is enough: the question row replaced the "started" status row of the same employee (the fold rule).
     await page.waitForFunction(() => /asks a question/.test(document.querySelector('[data-testid="team-activity"]')?.textContent ?? ""));
     const bigTexts = await lineTexts();
     check("N3 activity: the lines of a floor that was never opened name the employee (Pia (Project Manager)), not the slug (pm)",
         bigTexts.includes("Pia (Project Manager) asks a question") && !bigTexts.some((t) => /^pm /.test(t)), JSON.stringify(bigTexts));
     await page.locator(`.storey[data-path="${FLOOR}"]`).evaluate((g) => g.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    await page.waitForSelector(`.storey.on[data-path="${FLOOR}"]`);
+    await page.waitForSelector(`.storey.on[data-path="${FLOOR}"]`, { state: "attached" });
     await page.waitForFunction(() => /Ada started Lin/.test(document.querySelector('[data-testid="team-activity"]')?.textContent ?? ""));
     const colours = await activity.locator("li .line").evaluateAll((els) => els.map((e) => [e.dataset.kind, getComputedStyle(e).color]));
     check("N3 activity: only the question line is amber", colours.filter(([k]) => k === "question").every(([, c]) => isAmber(c)) && colours.filter(([k]) => k !== "question").every(([, c]) => !isAmber(c)) && colours.some(([k]) => k === "question"), JSON.stringify(colours));
@@ -366,7 +368,8 @@ export async function lastChecks({ page, check, url, shots }) {
     // A small window hides the list.
     await page.setViewportSize(SMALL);
     await page.waitForTimeout(300);
-    check("N3 activity: a small window (1280 x 800) hides the list", (await page.locator('[data-testid="team-activity"]').count()) === 0);
+    // Changed on purpose (T-124): the panel stays in a small window. The layout gives it its own box.
+    check("N3 activity: a small window (1280 x 800) keeps the list in its panel", (await page.locator('[data-testid="team-activity"]').count()) === 1);
     await page.setViewportSize(LARGE);
     await page.waitForTimeout(300);
     check("N3 activity: a large window shows it again", (await page.locator('[data-testid="team-activity"]').count()) === 1);

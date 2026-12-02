@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const sources = import.meta.glob("./components/*.svelte", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const page = import.meta.glob("../routes/*.svelte", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
-const ALLOWED = new Set(["./components/BuildingColumn.svelte", "./components/FloorMenu.svelte"]);
+const ALLOWED = new Set(["./components/FloorsPanel.svelte", "./components/FloorMenu.svelte"]);
 
 describe("rule R1", () => {
     it("no component reads store.openPath, except the list of floors and the floor menu", () => {

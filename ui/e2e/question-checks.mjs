@@ -38,7 +38,7 @@ const browser = await chromium.launch({ headless: true, executablePath: findChro
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 try {
     await page.goto(url);
-    await page.waitForSelector(".storey.on");
+    await page.waitForSelector(".storey.on", { state: "attached" });
     check("empty queue: no button in the app bar", (await page.locator('[data-testid="question-button"]').count()) === 0);
     // Two questions, the CEO one first (the mock page has no seed questions under automation).
     await mock(page, "askQuestion", TOWER, "ceo", { subject: "Which customer do we demo first?", context: "Two customers asked." });

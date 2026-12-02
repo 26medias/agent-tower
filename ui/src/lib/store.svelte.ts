@@ -93,7 +93,6 @@ export interface Question {
 }
 
 /** The two tabs of the floor view (the area of the office). */
-export type OfficeTab = "floor" | "hierarchy";
 
 /** The title of the window. `(2) Agent Tower` while two sessions ask a question. */
 export function windowTitleFor(questions: number): string {
@@ -208,8 +207,6 @@ class Store {
     reader = $state<"report" | "diff" | null>(null);
     /** The employees of each floor that the UI opened. The attention bar names sessions of any floor with it. */
     employeesByPath = $state.raw<Record<string, Employee[]>>({});
-    /** The tab of the floor view that the operator chose. A per-viewer convenience: it lives in memory only. */
-    officeTab = $state<OfficeTab>("floor");
     /** The lines of the "Team activity" list, for all floors, oldest first. The list shows the open floor only. */
     activity = $state.raw<ActivityEntry[]>([]);
     private activitySeq = 0;
@@ -1442,7 +1439,9 @@ class Store {
         const path = this.openPath;
         if (!path) return false;
         try {
-            this.applyView(await ipc.employeeSave(path, employee));
+            const view = await ipc.employeeSave(path, employee);
+            // The operator opened another floor during the call: the answer is not for the floor on view.
+            if (this.openPath === path) this.applyView(view);
             return true;
         } catch (e) {
             this.failIn("employee", e);
@@ -1456,7 +1455,8 @@ class Store {
         const path = this.openPath;
         if (!path) return false;
         try {
-            this.applyView(await (accept ? ipc.proposalAccept(path, slug) : ipc.proposalRefuse(path, slug)));
+            const view = await (accept ? ipc.proposalAccept(path, slug) : ipc.proposalRefuse(path, slug));
+            if (this.openPath === path) this.applyView(view);
             return true;
         } catch (e) {
             this.failIn("employee", e);
@@ -1468,7 +1468,8 @@ class Store {
         const path = this.openPath;
         if (!path) return;
         try {
-            this.applyView(await ipc.employeeRemove(path, slug));
+            const view = await ipc.employeeRemove(path, slug);
+            if (this.openPath === path) this.applyView(view);
         } catch (e) {
             this.fail(e);
         }
@@ -1717,7 +1718,8 @@ class Store {
         const path = this.openPath;
         if (!path) return false;
         try {
-            this.applyView(await ipc.floorDefaultsSet(path, defaults));
+            const view = await ipc.floorDefaultsSet(path, defaults);
+            if (this.openPath === path) this.applyView(view);
             return true;
         } catch (e) {
             this.failIn("defaults", e);

@@ -17,10 +17,13 @@
 //      /tmp/agent-tower-review/toast),
 //      E2E_ONLY=toast runs the page checks and the toast checks only. E2E_ONLY=sandbox runs the page checks and the Codex sandbox checks only.
 //      E2E_ONLY=appbar runs the page checks and the app bar checks only (E2E_APPBAR_SHOTS; default /tmp/agent-tower-review/appbar).
+//      E2E_ONLY=layout runs the page checks and the layout host checks only (E2E_LAYOUT_SHOTS; default /tmp/agent-tower-review/layout).
 //      E2E_ONLY=exchange runs the page checks and the exchange checks only. E2E_ONLY=attention runs the page checks and the attention checks only.
 //      E2E_ATTENTION_SHOTS (folder for the screenshots of e2e/attention-checks.mjs; default /tmp/agent-tower-review/attention).
+import { showPanel } from "./panels.mjs";
 import { chromium } from "playwright-core";
 import { appbarChecks } from "./appbar-checks.mjs";
+import { layoutChecks } from "./layout-checks.mjs";
 import { attentionChecks } from "./attention-checks.mjs";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -58,6 +61,8 @@ const attentionShots = process.env.E2E_ATTENTION_SHOTS ?? "/tmp/agent-tower-revi
 mkdirSync(attentionShots, { recursive: true });
 const appbarShots = process.env.E2E_APPBAR_SHOTS ?? "/tmp/agent-tower-review/appbar";
 mkdirSync(appbarShots, { recursive: true });
+const layoutShots = process.env.E2E_LAYOUT_SHOTS ?? "/tmp/agent-tower-review/layout";
+mkdirSync(layoutShots, { recursive: true });
 
 // The screenshots of the exchange checks (e2e/exchange-checks.mjs).
 const exchangeShots = process.env.E2E_EXCHANGE_SHOTS ?? "/tmp/agent-tower-review/exchange";
@@ -129,6 +134,7 @@ async function storeyPoint(path) {
     }, path);
 }
 async function clickStorey(path) {
+    await showPanel(page, "builtin/building");
     const pt = await storeyPoint(path);
     await page.mouse.click(pt.x, pt.y);
 }
@@ -187,7 +193,7 @@ try {
     await page.goto(url);
 
     // 1. The building and the office.
-    await page.waitForSelector(".storey.on");
+    await page.waitForSelector(".storey.on", { state: "attached" });
     check("the open floor is the first floor, Demo Tower", (await page.locator(".storey.on").getAttribute("data-path")) === "/home/demo/tower");
     check("the building has one storey for each floor (4 in the mock list)", (await page.locator(".storey").count()) === 4);
     check(
@@ -210,7 +216,7 @@ try {
         "the top strip shows the name and the path, and the office header the description",
         (await page.locator("[data-testid=\"floor-menu\"] .name").innerText()) === "Demo Tower" &&
             (await page.locator(".strip .path").innerText()) === "/home/demo/tower" &&
-            (await page.locator(".office .description").innerText()).includes("demo project"),
+            (await page.locator("[data-testid=layout-host] .description").innerText()).includes("demo project"),
     );
     check(
         "the office has one desk and one character for each employee (4)",
@@ -278,15 +284,16 @@ try {
     );
     check("mock badge shown", await page.locator(".mock").isVisible());
     check("the debug paste bar is hidden by default (P4)", (await page.locator("details.debug-area").count()) === 0);
-    const box1280 = { office: await page.locator(".office").boundingBox(), area: await page.locator(".area").boundingBox() };
-    // The old fixed rules ("at most 42%") became the default sizes. The operator can change them now (section 16).
-    check("at 1280 x 800 the default office height is 42% of the window (336 px)", Math.abs(box1280.office.height - 336) <= 1, `office ${box1280.office.height}`);
+    const box1280 = { office: await page.locator("[data-leaf=\"builtin/office-room\"]").boundingBox(), area: await page.locator(".area").boundingBox() };
+    // Changed on purpose (T-124): the default layout (design note 4.1) gives the stack of the room the weight 42 of the 770 px
+    // under the app bar: 323 px, less its tab row of 24 px.
+    check("at 1280 x 800 the room of the default layout is 42% of the height under the app bar, less its tab row (299 px)", Math.abs(box1280.office.height - 299.4) <= 1, `office ${box1280.office.height}`);
     check("at 1280 x 800 the default sizes give the terminal area at least half of the height", box1280.area.height >= 400, `area ${box1280.area.height}`);
     check("the bigger office toggle is gone", (await page.locator("button.size").count()) === 0 && (await page.getByText("bigger office").count()) === 0);
 
     // 1b. A click on a storey opens that floor (through the real hit test).
     await clickStorey("/home/demo/second");
-    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]', { state: "attached" });
     check(
         "a click on a storey opens that floor",
         (await page.locator("[data-testid=\"floor-menu\"] .name").innerText()) === "Second Floor" && (await page.locator(".emp").count()) === 1,
@@ -297,12 +304,12 @@ try {
     await page.waitForTimeout(150);
     check("a click on the missing storey does nothing", (await goneOpens()) === goneBefore);
     await clickStorey("/home/demo/tower");
-    await page.waitForSelector('.storey.on[data-path="/home/demo/tower"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/tower"]', { state: "attached" });
     check("a click on the first storey (the bottom one) opens it", (await page.locator(".emp").count()) === 4);
 
     // 1c. 13 employees: every character anchor is inside the floor diamond, and every character can be clicked.
     await clickStorey("/home/demo/big");
-    await page.waitForSelector('.storey.on[data-path="/home/demo/big"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/big"]', { state: "attached" });
     await page.waitForFunction(() => document.querySelectorAll(".emp").length === 13);
     const a13 = await anchors();
     check(
@@ -340,7 +347,7 @@ try {
     check("a long name in the tag is cut", (await page.locator('.tag[data-slug="des-2"] .tag-name').textContent()).endsWith("…"));
     await page.screenshot({ path: shot.replace(/\.png$/, "-13.png") });
     await clickStorey("/home/demo/tower");
-    await page.waitForSelector('.storey.on[data-path="/home/demo/tower"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/tower"]', { state: "attached" });
     await page.waitForFunction(() => document.querySelectorAll(".emp").length === 4);
 
     // 2. Select Ada, start her: tab and terminal.
@@ -488,7 +495,7 @@ try {
     // Changed on purpose (D10, P3): the text starts with a capital letter now.
     check("a rejected start shows its error text in a toast", toastText.includes("Cannot start eng-sam"), toastText);
     const toastBox = await page.locator(".toast").first().boundingBox();
-    const officeBox = await page.locator(".office").boundingBox();
+    const officeBox = await page.locator("[data-leaf=\"builtin/office-room\"]").boundingBox();
     const areaBoxT = await page.locator(".area").boundingBox();
     // Changed on purpose (toast place): the toast stack is an overlay at the TOP right of the terminal area of the CENTRE
     // column (6 px under the top of the area, 10 px inside the right edge of the column). It does not move the office, and
@@ -502,8 +509,9 @@ try {
             Math.abs(toastBox.y - (areaBoxT.y + 6)) <= 1 &&
             toastBox.y + toastBox.height <= areaBoxT.y + areaBoxT.height - 130 &&
             // Changed on purpose (N1): the top strip (30 px) is always there, so the office starts under it.
-            officeBox.y === 30 &&
-            Math.abs(officeBox.height - 336) <= 1,
+            // Changed on purpose (T-124): the room is a tab of a stack of the layout, under its tab row of 24 px.
+            officeBox.y === 54 &&
+            Math.abs(officeBox.height - 299.4) <= 1,
         JSON.stringify({ toastBox, areaBoxT, boardBoxT }),
     );
     check(
@@ -616,7 +624,7 @@ try {
     while ((await page.locator('.toast button[aria-label="Dismiss"]').count()) > 0) await page.locator('.toast button[aria-label="Dismiss"]').first().click();
     if ((await page.locator("details.debug-area[open]").count()) > 0) await page.click("details.debug-area > summary");
     await page.waitForTimeout(100);
-    const officeBox2 = await page.locator(".office").boundingBox();
+    const officeBox2 = await page.locator("[data-leaf=\"builtin/office-room\"]").boundingBox();
     const areaBox2 = await page.locator(".area").boundingBox();
     check(
         "the terminal keeps at least half of the height with 5 employees",
@@ -637,20 +645,21 @@ try {
     check("remove (two clicks) takes the employee away", (await page.locator(".emp").count()) === 4);
 
     // 10. NO_FLOOR flow.
+    await showPanel(page, "builtin/floors");
     await page.fill("#floor-path", "/home/demo/new-project");
     await page.click(".open button.primary");
     await page.waitForSelector(".create");
     check("NO_FLOOR offers create", (await page.locator(".create").innerText()).includes("/home/demo/new-project"));
     await page.click(".create button.primary");
-    await page.waitForSelector('.storey.on[data-path="/home/demo/new-project"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/new-project"]', { state: "attached" });
     check("create opens the new floor with 3 employees (the ceo, the pm and the Efficiency Officer)", (await page.locator(".emp").count()) === 3);
     check("the building grew by one storey", (await page.locator(".storey").count()) === 5);
     check(
         "a new floor offers the setup agent",
-        (await page.locator("button.setup.primary").count()) === 1 && (await page.locator('.office .hint:has-text("setup agent")').count()) === 1,
+        (await page.locator("button.setup.primary").count()) === 1 && (await page.locator('[data-testid=layout-host] .hint:has-text("setup agent")').count()) === 1,
     );
     // 10a. W1.14 (W note 4): the Efficiency Officer is a staff card at the right of the CEO card, on the same row.
-    await page.locator('[data-testid="office-tab-hierarchy"]').click();
+    await page.locator('[data-testid="stack-tab"][data-panel="builtin/hierarchy"]').click();
     const hNode = (slug) => page.locator(`[data-testid="h-node"][data-slug="${slug}"]`);
     await hNode("efficiency-officer").waitFor();
     {
@@ -674,12 +683,13 @@ try {
         check("staff: the pm is a report of the CEO, not a staff card", (await page.locator('[data-testid="h-node"][data-slug="pm"][data-level="1"]').count()) === 1);
         await page.screenshot({ path: shot.replace(/\.png$/, "-staff.png") });
     }
-    await page.locator('[data-testid="office-tab-floor"]').click();
+    await page.locator('[data-testid="stack-tab"][data-panel="builtin/office-room"]').click();
 
     // 10b. The floor is keyed by FloorView.path, not by the typed text.
+    await showPanel(page, "builtin/floors");
     await page.fill("#floor-path", "~/tower/../second/");
     await page.click(".open button.primary");
-    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]', { state: "attached" });
     check(
         "a typed path with ~, .. and a trailing slash opens the canonical floor",
         (await page.locator(".strip .path").innerText()) === "/home/demo/second",
@@ -708,14 +718,17 @@ try {
         "floor-changed with the canonical path makes the UI reload the open floor",
         (await calls("floor_open")).length > openCountBefore,
     );
+    await showPanel(page, "builtin/floors");
     await page.fill("#floor-path", "/home/demo/link");
     await page.click(".open button.primary");
-    await page.waitForSelector('.storey.on[data-path="/home/demo/tower"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/tower"]', { state: "attached" });
     check("a symlink path opens the real floor", (await page.locator(".strip .path").innerText()) === "/home/demo/tower");
     await page.waitForSelector(".tab:has-text('Ada')");
 
     // 11. Error toast, no dialog.
+    await showPanel(page, "builtin/floors");
     await page.fill("#floor-path", "");
+    await showPanel(page, "builtin/floors");
     await page.fill("#floor-path", "   ");
     await page.click(".open button.primary");
     await page.waitForSelector(".toast");
@@ -723,14 +736,14 @@ try {
 
     // 12. Logo: a floor without a logo, "New logo", the NO_KEY path, then the busy state and a logo.
     await clickStorey("/home/demo/second");
-    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]', { state: "attached" });
     check(
         "a floor without a logo shows the placeholder sticker with the first letter",
         (await page.locator('.storey[data-path="/home/demo/second"] .plain').count()) === 1 &&
             (await page.locator('.storey[data-path="/home/demo/second"] .letter').textContent()) === "S",
     );
     check("a floor with a logo shows the logo image on the wall", (await page.locator('.storey[data-path="/home/demo/tower"] image.logo').count()) === 1);
-    check("the header shows no logo image when there is no logo", (await page.locator(".office .logo img").count()) === 0);
+    check("the header shows no logo image when there is no logo", (await page.locator("[data-testid=layout-host] .logo img").count()) === 0);
     await clickNewLogo();
     check("New logo shows a field with the stored prompt (empty here)", (await page.locator("#logo-prompt").inputValue()) === "");
     await page.fill("#logo-prompt", "A small blue boat.");
@@ -740,16 +753,16 @@ try {
     // Changed on purpose (P3): the error has no code prefix and starts with a capital letter.
     check(
         "without a key the error says that no key is known (no NO_KEY: code) and the busy state ends",
-        noKeyText.startsWith("No OpenAI key is known.") && !noKeyText.includes("NO_KEY") && (await page.locator(".office .logo.busy").count()) === 0,
+        noKeyText.startsWith("No OpenAI key is known.") && !noKeyText.includes("NO_KEY") && (await page.locator("[data-testid=layout-host] .logo.busy").count()) === 0,
         noKeyText,
     );
     check("the NO_KEY error shows the OpenAI key field", await page.locator("#openai-key").isVisible());
     check("the key field is a password field", (await page.locator("#openai-key").getAttribute("type")) === "password");
     // The NO_KEY text is the error of the call. It goes away when the operator leaves the floor.
     await clickStorey("/home/demo/tower");
-    await page.waitForSelector('.storey.on[data-path="/home/demo/tower"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/tower"]', { state: "attached" });
     await clickStorey("/home/demo/second");
-    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/second"]', { state: "attached" });
     check(
         "a NO_KEY call error is gone after the operator opens another floor and comes back",
         (await page.locator('[data-error="logo"]').count()) === 0 && (await page.locator("#openai-key").count()) === 0,
@@ -763,29 +776,29 @@ try {
     check("logo_generate got the path and the prompt", gen1.args.path === "/home/demo/second" && gen1.args.prompt === "A small blue boat.", JSON.stringify(gen1.args));
     await page.fill("#openai-key", "sk-test-not-a-real-key");
     await page.click(".keyform button.primary");
-    await page.waitForSelector(".office .logo.busy");
-    check("saving the key starts the generation again (busy state)", (await page.locator(".office .logo.busy").count()) === 1);
+    await page.waitForSelector("[data-testid=layout-host] .logo.busy");
+    check("saving the key starts the generation again (busy state)", (await page.locator("[data-testid=layout-host] .logo.busy").count()) === 1);
     const setCall = (await calls("settings_set"))[0];
     check("settings_set sent the key and no model change", setCall.args.openaiKey === "sk-test-not-a-real-key" && setCall.args.imageModel === null, JSON.stringify(setCall.args));
-    await page.waitForSelector(".office .logo img");
+    await page.waitForSelector("[data-testid=layout-host] .logo img");
     check(
         "after the busy state the header shows a logo that decodes",
-        (await page.locator(".office .logo.busy").count()) === 0 && (await page.locator(".office .logo img").evaluate((i) => i.complete && i.naturalWidth > 0)),
+        (await page.locator("[data-testid=layout-host] .logo.busy").count()) === 0 && (await page.locator("[data-testid=layout-host] .logo img").evaluate((i) => i.complete && i.naturalWidth > 0)),
     );
-    await page.waitForSelector('.storey[data-path="/home/demo/second"] image.logo');
+    await page.waitForSelector('.storey[data-path="/home/demo/second"] image.logo', { state: "attached" });
     check("the building sticker of that floor changed to the logo", (await page.locator('.storey[data-path="/home/demo/second"] .plain').count()) === 0);
     check("the NO_KEY error and the key field are gone after the key is saved", (await page.locator('[data-error="logo"]').count()) === 0 && (await page.locator("#openai-key").count()) === 0);
     // A second "New logo", now that a key is set: busy, then a new image.
-    const logoBefore = await page.locator(".office .logo img").getAttribute("src");
+    const logoBefore = await page.locator("[data-testid=layout-host] .logo img").getAttribute("src");
     await page.waitForTimeout(20);
     await clickNewLogo();
     check("New logo field holds the stored prompt", (await page.locator("#logo-prompt").inputValue()) === "A small blue boat.");
     await page.fill("#logo-prompt", "");
     await page.click(".logoform button.primary");
-    await page.waitForSelector(".office .logo.busy");
+    await page.waitForSelector("[data-testid=layout-host] .logo.busy");
     check("the New logo button is disabled while a logo is busy", await page.locator("button.newlogo").isDisabled());
-    await page.waitForSelector(".office .logo:not(.busy) img");
-    const logoAfter = await page.locator(".office .logo img").getAttribute("src");
+    await page.waitForSelector("[data-testid=layout-host] .logo:not(.busy) img");
+    const logoAfter = await page.locator("[data-testid=layout-host] .logo img").getAttribute("src");
     check("the second logo is a new image", logoBefore !== logoAfter);
     const gen2 = (await calls("logo_generate")).pop();
     check("an emptied prompt field sends the empty text (remove the stored prompt)", gen2.args.prompt === "", JSON.stringify(gen2.args));
@@ -793,10 +806,10 @@ try {
     await clickNewLogo();
     check("after the removal the New logo field is empty", (await page.locator("#logo-prompt").inputValue()) === "");
     await page.click(".logoform button.primary");
-    await page.waitForSelector(".office .logo.busy");
+    await page.waitForSelector("[data-testid=layout-host] .logo.busy");
     const gen3 = (await calls("logo_generate")).pop();
     check("an empty field with no stored prompt sends null (no change)", gen3.args.prompt === null, JSON.stringify(gen3.args));
-    await page.waitForSelector(".office .logo:not(.busy) img");
+    await page.waitForSelector("[data-testid=layout-host] .logo:not(.busy) img");
 
     // 13. The setup agent: asks for the CLI, makes a "Setup" tab, and the floor changes.
     const empBefore = await page.locator(".emp").count();
@@ -850,14 +863,14 @@ try {
     );
 
     // 14. A floor can be forgotten from the floor list, also a missing one.
-    await page.click("details.floors > summary");
+    await showPanel(page, "builtin/floors");
     const forget = page.locator('.floors li[data-path="/home/demo/gone"] button:not(.floor-text)');
     await forget.click();
     await forget.click();
     await page.waitForFunction(() => document.querySelectorAll(".storey").length === 4);
     check("forget (two clicks) removes the missing floor from the building", (await page.locator('.storey[data-path="/home/demo/gone"]').count()) === 0);
     await clickStorey("/home/demo/tower");
-    await page.waitForSelector('.storey.on[data-path="/home/demo/tower"]');
+    await page.waitForSelector('.storey.on[data-path="/home/demo/tower"]', { state: "attached" });
     await page.waitForSelector(".tab");
     await page.waitForTimeout(600);
 
@@ -1120,21 +1133,36 @@ try {
     await page.waitForSelector('.emp[data-slug="temp-tmp"]', { state: "detached" });
     check("the temporary employee is removed again", (await page.locator(".emp").count()) === 4);
 
-    // ================= 16. The handles: resize the containers (Feature A) =================
+    // ================= 16. The handles: resize the panels of the layout =================
+    // Changed on purpose (T-124): the 3 fixed handles of the old grid and their sizes in `localStorage` went away
+    // (docs/spec.md 11.4, "What goes away"). Each boundary of a split of the active layout has a handle now. A change
+    // is an operation of the layout tree, and the host saves the changed copy with `layout_save` (rule 1).
     const resizeShots = process.env.E2E_RESIZE_SHOTS ?? "/tmp/agent-tower-review/resize";
     mkdirSync(resizeShots, { recursive: true });
-    const H_COL = '[role="separator"][aria-label="Resize the building column"]';
-    const H_INFO = '[role="separator"][aria-label="Resize the info panel and the room"]';
-    const H_OFFICE = '[role="separator"][aria-label="Resize the office"]';
-    const sizeOf = async (sel) => {
-        const b = await page.locator(sel).first().boundingBox();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.reload();
+    await page.waitForSelector(".storey.on", { state: "attached" });
+    await page.waitForTimeout(400);
+    const leafBox = async (leaf) => {
+        const b = await page.locator(`[data-leaf="${leaf}"]`).boundingBox();
         return { w: Math.round(b.width), h: Math.round(b.height), x: Math.round(b.x), y: Math.round(b.y) };
     };
-    const colW = async () => (await sizeOf(".column")).w;
-    const officeH = async () => (await sizeOf(".office")).h;
-    const infoW = async () => (await sizeOf(".office .info")).w;
-    async function drag(sel, dx, dy, steps = 8) {
-        const b = await page.locator(sel).boundingBox();
+    const colW = async () => (await leafBox("builtin/office-header")).w;
+    const handles = page.locator('[data-testid="layout-host"] > [role="separator"]');
+    // The handle between the left column and the centre: the vertical one at x 320 (the first at the left).
+    const H_COL = await (async () => {
+        const all = await handles.evaluateAll((els) => els.map((e, i) => ({ i, o: e.getAttribute("aria-orientation"), x: e.getBoundingClientRect().x })));
+        const v = all.filter((h) => h.o === "vertical").sort((a, b) => a.x - b.x)[0];
+        return handles.nth(v.i);
+    })();
+    const loc = (handle) => (typeof handle === "string" ? page.locator(handle) : handle);
+    const key = async (handle, k) => {
+        await loc(handle).focus();
+        await page.keyboard.press(k);
+        await page.waitForTimeout(40);
+    };
+    async function drag(handle, dx, dy, steps = 8) {
+        const b = await loc(handle).boundingBox();
         const x = b.x + b.width / 2;
         const y = b.y + b.height / 2;
         await page.mouse.move(x, y);
@@ -1143,366 +1171,63 @@ try {
         await page.mouse.up();
         await page.waitForTimeout(60);
     }
-    const key = async (sel, k) => {
-        await page.locator(sel).focus();
-        await page.keyboard.press(k);
-        await page.waitForTimeout(40);
-    };
-    // The checks of this section were written for a work area of 960 px (before the task board).
-    // The board is hidden while they run (its own checks are in section 19).
-    await page.addInitScript(() => {
-        document.addEventListener("DOMContentLoaded", () => {
-            if (sessionStorage.getItem("e2e-hide-board") !== "1") return;
-            const style = document.createElement("style");
-            style.textContent = ".app{--board-w:0px !important} .board{display:none !important}";
-            document.head.appendChild(style);
-        });
-    });
-    await page.evaluate(() => sessionStorage.setItem("e2e-hide-board", "1"));
-    await page.evaluate(() => localStorage.removeItem("agent-tower:layout"));
-    await page.reload();
-    await page.waitForSelector(".storey.on");
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: join(resizeShots, "1-default.png") });
-
-    // The three handles: role, orientation, focus, size of the hit area, shown on hover.
+    const specs = await handles.evaluateAll((els) => els.map((e) => [e.getAttribute("aria-orientation"), e.tabIndex, !!e.getAttribute("aria-label")]));
+    // The default layout: 2 handles in the row, 3 in the left column, 1 in the centre column.
+    const vertical = specs.filter((s) => s[0] === "vertical").length;
+    const horizontal = specs.filter((s) => s[0] === "horizontal").length;
     check(
-        "there are 3 separators: 2 vertical and 1 horizontal, each focusable and with a label",
-        JSON.stringify(
-            await page.$$eval('[role="separator"]:not(.board *)', (els) =>
-                els.map((e) => [e.getAttribute("aria-orientation"), e.tabIndex, !!e.getAttribute("aria-label")]),
-            ),
-        ) === JSON.stringify([["vertical", 0, true], ["vertical", 0, true], ["horizontal", 0, true]]),
+        "the default layout has 6 separators: 2 vertical and 4 horizontal, each focusable and with a label",
+        vertical === 2 && horizontal === 4 && specs.every((s) => s[1] === 0 && s[2]),
+        JSON.stringify(specs),
     );
-    const hbox = { col: await sizeOf(H_COL), info: await sizeOf(H_INFO), office: await sizeOf(H_OFFICE) };
+    check("a handle is about 6 px wide (the hit area)", Math.round((await H_COL.boundingBox()).width) === 6);
     check(
-        "each handle is about 6 px wide (the hit area)",
-        hbox.col.w === 6 && hbox.info.w === 6 && hbox.office.h === 6,
-        JSON.stringify(hbox),
+        "the column handle has the value and the minimum of the layout as aria values",
+        (await H_COL.getAttribute("aria-valuenow")) === "320" && (await H_COL.getAttribute("aria-valuemin")) === "240",
+        `${await H_COL.getAttribute("aria-valuenow")} ${await H_COL.getAttribute("aria-valuemin")}`,
     );
-    const lineOpacity = (sel) => page.locator(sel).evaluate((e) => Number(getComputedStyle(e, "::after").opacity));
-    check("a handle shows no line when the pointer is away", (await lineOpacity(H_COL)) === 0);
-    await page.locator(H_COL).hover();
-    await page.waitForTimeout(250);
-    check("a handle shows its line on hover", (await lineOpacity(H_COL)) > 0.5);
-    await page.mouse.move(700, 600);
-    check(
-        "a handle has the value, the minimum and the maximum as aria values",
-        (await page.locator(H_COL).getAttribute("aria-valuenow")) === "320" &&
-            (await page.locator(H_COL).getAttribute("aria-valuemin")) === "160" &&
-            (await page.locator(H_COL).getAttribute("aria-valuemax")) === "640",
-    );
-
-    // 16a. The building column.
-    check("at 1280 x 800 the default column is 320 px", (await colW()) === 320);
+    const saves0 = (await calls("layout_save")).length;
+    check("at 1280 x 800 the left column of the default layout is 320 px", (await colW()) === 320);
     await drag(H_COL, 100, 0);
     check("a drag to the right makes the column 100 px wider", (await colW()) === 420, String(await colW()));
+    check("the centre column moves with it", (await leafBox("terminal")).x === 420, JSON.stringify(await leafBox("terminal")));
     await drag(H_COL, -900, 0);
-    check("a drag far to the left stops at the minimum of 160 px", (await colW()) === 160, String(await colW()));
-    await drag(H_COL, 1100, 0);
-    check("a drag far to the right stops at 50% of the window (640 px)", (await colW()) === 640, String(await colW()));
-    await key(H_COL, "ArrowLeft");
-    check("the Left key makes the column 16 px narrower", (await colW()) === 624, String(await colW()));
-    await key(H_COL, "ArrowRight");
-    await key(H_COL, "ArrowRight");
-    check("the Right key makes the column 16 px wider (and stops at the maximum)", (await colW()) === 640, String(await colW()));
-    await page.screenshot({ path: join(resizeShots, "2b-wide-column.png") });
-    await page.locator(H_COL).dblclick();
-    await page.waitForTimeout(60);
-    check("a double click on the handle resets the column to 320 px", (await colW()) === 320, String(await colW()));
-    await key(H_COL, "ArrowDown");
-    check("the Up and Down keys do nothing on a vertical handle", (await colW()) === 320);
-
+    check("a drag far to the left stops at the minimum of the column (240 px)", (await colW()) === 240, String(await colW()));
+    await H_COL.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(40);
+    check("the Right key makes the column 16 px wider", (await colW()) === 256, String(await colW()));
+    await page.waitForTimeout(600);
+    const saves = (await calls("layout_save")).slice(saves0);
+    const savedPx = saves.at(-1)?.args?.layout?.root?.children?.[0]?.size?.px;
+    check("the changes give one save of the changed copy of default, with the new width", saves.length === 1 && saves[0].args.name === "default" && savedPx === 256, JSON.stringify({ n: saves.length, savedPx }));
     // The pointer stays captured when the drag goes over the room (an SVG) and the terminal area.
     {
-        const b = await page.locator(H_COL).boundingBox();
+        const b = await H_COL.boundingBox();
         await page.mouse.move(b.x + 3, b.y + 300);
         await page.mouse.down();
         await page.mouse.move(b.x + 400, b.y + 150, { steps: 6 });
-        const captured = await page.locator(H_COL).evaluate((e) => e.hasPointerCapture(1));
+        const captured = await H_COL.evaluate((e) => e.hasPointerCapture(1));
         await page.mouse.move(b.x + 100, b.y + 500, { steps: 6 });
-        check("a drag uses pointer capture, and goes on over the room and the terminal", captured && (await colW()) === 320 + 97, `captured ${captured}, col ${await colW()}`);
+        check("a drag uses pointer capture, and goes on over the room and the terminal", captured && (await colW()) === 256 + 97, `captured ${captured}, col ${await colW()}`);
         await page.mouse.up();
         await page.waitForTimeout(60);
     }
-    await page.locator(H_COL).dblclick();
-
-    // 16b. The height of the office. A live terminal is open here (Ada), so the fit is visible.
-    await selectEmp("ceo");
-    await bar.locator("button.start").click();
-    await page.waitForSelector(".tab.active .dot[data-status=idle]");
-    await page.waitForSelector(".pane:not(.hidden) .xterm-rows > div");
-    const termRows = () => page.locator(".pane:not(.hidden) .xterm-rows > div").count();
-    await page.waitForTimeout(400);
-    check("the default office height is 336 px", (await officeH()) === 336, String(await officeH()));
-    await drag(H_OFFICE, 0, 60);
-    check("a drag down makes the office 60 px higher", (await officeH()) === 396, String(await officeH()));
-    await drag(H_OFFICE, 0, -900);
-    check("a drag far up stops at the minimum of 120 px", (await officeH()) === 120, String(await officeH()));
-    await page.screenshot({ path: join(resizeShots, "3-small-office.png") });
-    await drag(H_OFFICE, 0, 1200);
-    const areaH = (await sizeOf(".area")).h;
-    check(
-        "a drag far down stops where the terminal area keeps 160 px",
-        areaH >= 159 && areaH <= 175,
-        `office ${await officeH()}, terminal area ${areaH}`,
-    );
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: join(resizeShots, "4-large-office.png") });
-    await key(H_OFFICE, "ArrowUp");
-    const afterUp = await officeH();
-    await key(H_OFFICE, "ArrowDown");
-    check("the Up and Down keys move the office handle by 16 px", (await officeH()) - afterUp === 16, `${afterUp} -> ${await officeH()}`);
-    await page.locator(H_OFFICE).dblclick();
-    await page.waitForTimeout(60);
-    check("a double click resets the office to 336 px", (await officeH()) === 336, String(await officeH()));
-    await key(H_OFFICE, "ArrowRight");
-    check("the Left and Right keys do nothing on a horizontal handle", (await officeH()) === 336);
-
-    // The terminal fits its new size after a drag, and the process gets ONE pty_resize with it.
-    await page.waitForTimeout(300);
-    const resizeCount = async () => (await calls("pty_resize")).length;
-    const before = await resizeCount();
-    const rowsBefore16 = await termRows();
-    await drag(H_OFFICE, 0, -90, 18);
-    await page.waitForTimeout(500);
-    const sent = (await calls("pty_resize")).slice(before);
-    const rowsNow = await termRows();
-    check("the terminal has more rows after the office got smaller", rowsNow > rowsBefore16, `${rowsBefore16} -> ${rowsNow}`);
-    check(
-        "a drag of 18 steps sends exactly one pty_resize, with the new size",
-        sent.length === 1 && sent[0].args.rows === rowsNow,
-        `sent ${JSON.stringify(sent.map((c) => c.args))}, rows ${rowsNow}`,
-    );
-    const fit = await page.evaluate(() => {
-        const pane = document.querySelector(".pane:not(.hidden)");
-        const screenEl = pane.querySelector(".xterm-screen");
-        return { pane: pane.getBoundingClientRect().height, screen: screenEl.getBoundingClientRect().height };
-    });
-    check("the terminal screen fills its pane after the drag (less than one row of space left)", fit.screen <= fit.pane && fit.pane - fit.screen < 24, JSON.stringify(fit));
-    await page.locator(H_OFFICE).dblclick();
-    await page.waitForTimeout(500);
-
-    // 16c. The split between the info panel and the room.
-    check("the default info panel is 456 px wide at 1280 x 800", (await infoW()) === 456, String(await infoW()));
-    await drag(H_INFO, -100, 0);
-    check("a drag to the left makes the info panel 100 px narrower", (await infoW()) === 356, String(await infoW()));
-    await drag(H_INFO, -900, 0);
-    check("a drag far to the left stops at 200 px for the info panel", (await infoW()) === 200, String(await infoW()));
-    await page.screenshot({ path: join(resizeShots, "5-narrow-info.png") });
-    await drag(H_INFO, 1200, 0);
-    const officeWide = (await sizeOf(".office")).w;
-    check("a drag far to the right leaves 120 px to the room", (await infoW()) === officeWide - 120 - 1 || (await infoW()) === officeWide - 120, `info ${await infoW()}, office ${officeWide}`);
-    await key(H_INFO, "ArrowLeft");
-    await key(H_INFO, "ArrowLeft");
-    const afterTwo = await infoW();
-    await key(H_INFO, "ArrowRight");
-    check("the Left and Right keys move the info handle by 16 px", (await infoW()) - afterTwo === 16, `${afterTwo} -> ${await infoW()}`);
-    await page.locator(H_INFO).dblclick();
-    await page.waitForTimeout(60);
-    check("a double click resets the info panel to 456 px", (await infoW()) === 456, String(await infoW()));
-
-    // 16c2. The room follows the height of the office while the operator has not set the info
-    // width by hand. Measured before the repair (1280 x 800, office dragged to 585 px): the room
-    // picture stayed 503 x 335, because the default info width came from the DEFAULT office height.
-    {
-        const roomArt = async () => {
-            const b = await page.locator(".office .room svg > image").boundingBox();
-            return { w: Math.round(b.width), h: Math.round(b.height) };
-        };
-        await page.locator(H_OFFICE).dblclick();
-        await page.waitForTimeout(150);
-        const before = await roomArt();
-        await drag(H_OFFICE, 0, 130);
-        await page.waitForTimeout(150);
-        const taller = await roomArt();
-        const infoTaller = await infoW();
-        check(
-            "the room picture is larger after the office is dragged taller",
-            taller.w >= before.w + 100 && taller.h >= before.h + 60,
-            `before ${JSON.stringify(before)}, office ${await officeH()}, after ${JSON.stringify(taller)}`,
-        );
-        check(
-            "the room picture keeps its 3:2 shape",
-            Math.abs(taller.w / taller.h - 1.5) < 0.02,
-            JSON.stringify(taller),
-        );
-        check(
-            "the info panel takes the rest, and it keeps at least 300 px",
-            infoTaller >= 300 && infoTaller < 456,
-            `info ${infoTaller}`,
-        );
-        await page.screenshot({ path: join(resizeShots, "5b-room-follows-office.png") });
-        // A width that the operator sets by hand stays when the office changes.
-        await drag(H_INFO, -40, 0);
-        const byHand = await infoW();
-        await drag(H_OFFICE, 0, -100);
-        check(
-            "an info width that the operator set by hand stays when the office height changes",
-            byHand !== infoTaller && (await infoW()) === byHand,
-            `by hand ${byHand}, then ${await infoW()}`,
-        );
-        await page.locator(H_OFFICE).dblclick();
-        await page.locator(H_INFO).dblclick();
-        await page.waitForTimeout(100);
-        check("the default sizes come back after two double clicks", (await officeH()) === 336 && (await infoW()) === 456, `${await officeH()} ${await infoW()}`);
-    }
-
-    // 16d. The building and the room stay inside their containers.
-    const inside = (inner, outer, tol = 1) =>
-        inner.left >= outer.left - tol && inner.right <= outer.right + tol && inner.top >= outer.top - tol && inner.bottom <= outer.bottom + tol;
-    const fitReport = () =>
-        page.evaluate(() => {
-            const r = (el) => el.getBoundingClientRect();
-            const scroller = document.querySelector(".column .scroll");
-            const svg = document.querySelector("svg.building");
-            const sc = r(scroller);
-            const bs = r(svg);
-            const room = document.querySelector(".office .room");
-            const rc = r(room);
-            const art = r(room.querySelector("svg > image"));
-            const tagH = document.querySelector(".tag .tag-name")?.getBoundingClientRect().height ?? 0;
-            return {
-                scrollsY: scroller.scrollHeight > scroller.clientHeight + 1,
-                bldW: bs.width,
-                buildingInsideX: bs.left >= sc.left - 1 && bs.right <= sc.right + 1,
-                buildingInsideY: bs.top >= sc.top - 1 && bs.bottom <= sc.bottom + 1,
-                // The art of the room, inside its cell, and centred in the direction that has spare room.
-                roomInside: art.left >= rc.left - 1 && art.right <= rc.right + 1 && art.top >= rc.top - 1 && art.bottom <= rc.bottom + 1,
-                roomCentred: Math.abs(art.left - rc.left - (rc.right - art.right)) <= 2 && Math.abs(art.top - rc.top - (rc.bottom - art.bottom)) <= 2,
-                tagH,
-            };
-        });
-    const sizes16 = [
-        { name: "narrow column (160 px)", col: 160, office: 336, info: 456 },
-        { name: "default", col: 320, office: 336, info: 456 },
-        { name: "wide column (640 px)", col: 640, office: 336, info: 456 },
-        { name: "small office (120 px)", col: 320, office: 120, info: 456 },
-        { name: "large office (560 px)", col: 320, office: 560, info: 456 },
-        { name: "narrow room (info 700 px)", col: 320, office: 336, info: 700 },
-    ];
-    for (const sz of sizes16) {
-        await page.evaluate((v) => localStorage.setItem("agent-tower:layout", JSON.stringify(v)), { col: sz.col, office: sz.office, info: sz.info });
-        // Apply with the keyboard-free path: reload the page (the mock state is the same for floor lists).
-        await page.reload();
-        await page.waitForSelector(".storey.on");
-        await page.waitForTimeout(450);
-        const rep = await fitReport();
-        check(
-            `the building and the room stay inside their containers: ${sz.name}`,
-            rep.buildingInsideX && (rep.buildingInsideY || rep.scrollsY) && rep.roomInside && rep.roomCentred,
-            JSON.stringify(rep),
-        );
-        if (sz.col === 160) await page.screenshot({ path: join(resizeShots, "2-narrow-column.png") });
-        if (sz.office === 120) await page.screenshot({ path: join(resizeShots, "3b-small-office-fit.png") });
-        if (sz.office === 560) check("at the large office the name tags are readable (at least 8 px tall)", rep.tagH >= 8, `tag text ${rep.tagH.toFixed(1)} px`);
-    }
-
-    // 16e. 13 employees at a large size.
-    await page.evaluate(() => localStorage.setItem("agent-tower:layout", JSON.stringify({ col: 260, office: 560, info: 330 })));
+    await page.screenshot({ path: join(resizeShots, "1-wide-column.png") });
+    // A horizontal handle: the boundary between the room and the terminal.
+    const roomH = async () => (await leafBox("builtin/office-room")).h;
+    const H_ROOM = await (async () => {
+        const all = await handles.evaluateAll((els) => els.map((e, i) => ({ i, o: e.getAttribute("aria-orientation"), r: e.getBoundingClientRect() })));
+        const t = await leafBox("terminal");
+        const h = all.find((a) => a.o === "horizontal" && a.r.x >= t.x - 1 && Math.abs(a.r.y + a.r.height / 2 - t.y) <= 4);
+        return handles.nth(h.i);
+    })();
+    const room0 = await roomH();
+    await drag(H_ROOM, 0, 80);
+    check("a drag down on the handle of the room makes the room 80 px higher", (await roomH()) === room0 + 80, `${room0} -> ${await roomH()}`);
+    // A reload of the mock page starts from the built-in default again (the mock keeps the copies in memory).
     await page.reload();
-    await page.waitForSelector(".storey.on");
-    await clickStorey("/home/demo/big");
-    await page.waitForFunction(() => document.querySelectorAll(".emp").length === 13);
-    await page.waitForTimeout(450);
-    const rep13 = await fitReport();
-    check(
-        "13 employees at a large office: the room stays inside and the name text is readable",
-        rep13.roomInside && rep13.roomCentred && rep13.tagH >= 8,
-        JSON.stringify(rep13),
-    );
-    await page.screenshot({ path: join(resizeShots, "6-13-employees-large.png") });
-
-    // 16f. Many floors: the building keeps a readable width, and the column scrolls.
-    await page.evaluate(() => localStorage.removeItem("agent-tower:layout"));
-    await page.reload();
-    await page.waitForSelector(".storey.on");
-    const fourFloors = await fitReport();
-    check("with 4 floors the building fits the column without a scroll bar", !fourFloors.scrollsY && fourFloors.buildingInsideY && fourFloors.buildingInsideX, JSON.stringify(fourFloors));
-    for (let i = 0; i < 9; i++) {
-        await page.fill("#floor-path", `/home/demo/extra-${i}`);
-        await page.click(".open button.primary");
-        await page.waitForSelector(".create");
-        await page.click(".create button.primary");
-        await page.waitForSelector(`.storey.on[data-path="/home/demo/extra-${i}"]`);
-    }
-    // A low window: 13 floors do not fit at a readable size, so the column scrolls.
-    await page.setViewportSize({ width: 1280, height: 560 });
-    await page.waitForTimeout(400);
-    const manyFloors = await fitReport();
-    check(
-        "with 13 floors the building keeps a readable width (about 200 px), stays inside sideways, and the column scrolls",
-        (await page.locator(".storey").count()) === 13 && manyFloors.scrollsY && manyFloors.buildingInsideX && manyFloors.bldW >= 195 && manyFloors.bldW <= 205,
-        JSON.stringify(manyFloors),
-    );
-    await page.screenshot({ path: join(resizeShots, "7-many-floors.png") });
-    await page.setViewportSize({ width: 1280, height: 800 });
-
-    // 16g. The sizes survive a reload, and a restored size is clamped to the window.
-    await page.evaluate(() => localStorage.removeItem("agent-tower:layout"));
-    await page.reload();
-    await page.waitForSelector(".storey.on");
-    await page.waitForTimeout(300);
-    await drag(H_COL, -40, 0);
-    await drag(H_OFFICE, 0, -50);
-    await drag(H_INFO, 60, 0);
-    const mine = { col: await colW(), office: await officeH(), info: await infoW() };
-    // The info width before the drag is the default for the REAL office height (286 px): the work
-    // area is 1000 px wide, the room box is 1.5 x 286 = 429 px, and the info panel is 571 px.
-    // With the drag of 60 px it is 631 px. (Before the repair the default came from the default
-    // office height, and the result was 556 px.)
-    check("the three sizes changed by the drags", mine.col === 280 && mine.office === 286 && mine.info === 631, JSON.stringify(mine));
-    const storedText = await page.evaluate(() => localStorage.getItem("agent-tower:layout"));
-    check("the sizes are in localStorage", storedText === JSON.stringify({ col: 280, office: 286, info: 631, board: null, boardCollapsed: null }), String(storedText));
-    await page.reload();
-    await page.waitForSelector(".storey.on");
-    await page.waitForTimeout(400);
-    const restored = { col: await colW(), office: await officeH(), info: await infoW() };
-    check("the three sizes are the same after a reload", JSON.stringify(restored) === JSON.stringify(mine), JSON.stringify(restored));
-    await page.evaluate(() => localStorage.setItem("agent-tower:layout", JSON.stringify({ col: 5000, office: 9000, info: 9000 })));
-    await page.reload();
-    await page.waitForSelector(".storey.on");
-    await page.waitForTimeout(400);
-    const bigRestored = { col: await colW(), area: (await sizeOf(".area")).h, info: await infoW(), office: (await sizeOf(".office")).w };
-    check(
-        "stored sizes that are too large are clamped at the start (column 50%, terminal area 160 px, room 120 px)",
-        bigRestored.col === 640 && bigRestored.area >= 159 && bigRestored.area <= 175 && bigRestored.info === bigRestored.office - 120,
-        JSON.stringify(bigRestored),
-    );
-    await page.evaluate(() => localStorage.setItem("agent-tower:layout", "{this is not json"));
-    await page.reload();
-    await page.waitForSelector(".storey.on");
-    await page.waitForTimeout(300);
-    check("bad stored text gives the default sizes", (await colW()) === 320 && (await officeH()) === 336 && (await infoW()) === 456);
-    // A clamp when the window changes.
-    await key(H_COL, "ArrowRight");
-    for (let i = 0; i < 10; i++) await page.keyboard.press("ArrowRight");
-    await page.waitForTimeout(100);
-    check("11 Right keys widen the column by 16 px each", (await colW()) === 320 + 11 * 16, String(await colW()));
-    await page.setViewportSize({ width: 800, height: 560 });
-    await page.waitForTimeout(400);
-    check(
-        "when the window gets smaller the column is clamped to 50% of the new width",
-        (await colW()) === 400 && (await page.locator(H_COL).getAttribute("aria-valuemax")) === "400",
-        String(await colW()),
-    );
-    await page.evaluate(() => localStorage.setItem("agent-tower:layout", JSON.stringify({ office: 700 })));
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.reload();
-    await page.waitForSelector(".storey.on");
-    await page.setViewportSize({ width: 1280, height: 520 });
-    await page.waitForTimeout(400);
-    const small = (await sizeOf(".area")).h;
-    check("when the window gets lower the office shrinks so that the terminal area keeps 160 px", small >= 159 && small <= 175, String(small));
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.evaluate(() => localStorage.removeItem("agent-tower:layout"));
-    await page.reload();
-    await page.waitForSelector(".storey.on");
-    await page.waitForTimeout(300);
-
-    await page.evaluate(() => sessionStorage.removeItem("e2e-hide-board"));
-    await page.reload();
-    await page.waitForSelector(".storey.on");
+    await page.waitForSelector(".storey.on", { state: "attached" });
     await page.waitForTimeout(300);
 
     // ================= 17. A loading state when a session starts (Feature B) =================
@@ -1734,15 +1459,22 @@ try {
         const FLOOR = "/home/demo/tower";
         const boardShots = process.env.E2E_BOARD_SHOTS ?? "/tmp/agent-tower-review/m2b/board";
         mkdirSync(boardShots, { recursive: true });
-        const H_BOARD = '[role="separator"][aria-label="Resize the task board"]';
-        await page.evaluate(() => localStorage.removeItem("agent-tower:layout"));
+        // Changed on purpose (T-124): the board is the stack at the right of the default layout. Its handle is the
+        // vertical handle of the layout at the left of the board, and its width is saved in the layout copy.
+        const H_BOARD = '[data-testid="layout-host"] > [role="separator"][aria-orientation="vertical"] >> nth=1';
         await page.setViewportSize({ width: 1280, height: 800 });
         await page.reload();
-        await page.waitForSelector(".storey.on");
+        await page.waitForSelector(".storey.on", { state: "attached" });
         await page.waitForSelector('.board .card');
         await page.waitForTimeout(300);
-        const boardW = async () => Math.round((await page.locator(".board").boundingBox()).width);
-        const workW = async () => Math.round((await page.locator("main.work").boundingBox()).width);
+        const boardStrip = '[data-testid="stack-strip"][data-panel="builtin/task-board"]';
+        const boardW = async () =>
+            Math.round((await page.locator((await page.locator(boardStrip).count()) > 0 ? boardStrip : '[data-leaf="builtin/task-board"]').boundingBox()).width);
+        const workW = async () => Math.round((await page.locator('[data-leaf="terminal"]').boundingBox()).width);
+        const savedBoard = async () => {
+            const last = (await calls("layout_save")).at(-1)?.args?.layout?.root?.children?.[2];
+            return last ? { px: last.size?.px, collapsed: last.collapsed === true } : null;
+        };
         const groupNames = () => page.$$eval(".board .group .g-name", (els) => els.map((e) => e.textContent.trim()));
         const cardIds = (status) =>
             page.$$eval(`.board .group[data-status="${status}"] .card`, (els) => els.map((e) => Number(e.dataset.task)));
@@ -1751,8 +1483,8 @@ try {
         // 19a. The default board: 260 px at the right, the terminal keeps its room.
         check("the board is at the right of the work area, 260 px wide", (await boardW()) === 260, String(await boardW()));
         const boxes = await page.evaluate(() => {
-            const b = document.querySelector(".board").getBoundingClientRect();
-            const w = document.querySelector("main.work").getBoundingClientRect();
+            const b = document.querySelector('[data-leaf="builtin/task-board"]').getBoundingClientRect();
+            const w = document.querySelector('[data-leaf="terminal"]').getBoundingClientRect();
             return { boardLeft: b.left, boardRight: b.right, workRight: w.right, win: window.innerWidth };
         });
         check("the board touches the right edge of the window and starts where the work area ends",
@@ -1760,7 +1492,7 @@ try {
         check("at 1280 x 800 the terminal area is at least 480 px wide", (await workW()) >= 480, String(await workW()));
         const termW = await page.locator(".area").boundingBox();
         check("the terminal area is not cut: it is inside the window", termW.x + termW.width <= 1280 - 259, JSON.stringify(termW));
-        check("there are 4 separators: the board has one", (await page.$$('[role="separator"]')).length === 4);
+        check("the board has its handle: the second vertical separator of the layout", (await page.locator(H_BOARD).count()) === 1 && Math.round((await page.locator(H_BOARD).boundingBox()).x + 3) === 1020);
         check("the page has no horizontal scroll", await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
 
         // 19b. The groups and the cards.
@@ -1903,65 +1635,69 @@ try {
         await page.getByRole("button", { name: /Back/ }).click();
 
         // 19g. The resize handle, like the other panes.
-        check("the board handle is a vertical separator with a label and 260 as its value",
-            (await page.locator(H_BOARD).getAttribute("aria-orientation")) === "vertical" && (await page.locator(H_BOARD).getAttribute("aria-valuenow")) === "260");
+        // Changed on purpose (T-124): the value of a layout handle is the size of the pane at its left (the centre).
+        check("the board handle is a vertical separator with a label and the centre width as its value",
+            (await page.locator(H_BOARD).getAttribute("aria-orientation")) === "vertical" && (await page.locator(H_BOARD).getAttribute("aria-valuenow")) === "700" &&
+            !!(await page.locator(H_BOARD).getAttribute("aria-label")));
         await drag(H_BOARD, -60, 0);
         check("a drag to the left makes the board 60 px wider", (await boardW()) === 320, String(await boardW()));
         check("the terminal area shrinks by the same amount", (await workW()) === 640, String(await workW()));
         await drag(H_BOARD, -900, 0);
         check("a drag far to the left stops where the terminal keeps 480 px", (await boardW()) === 480 && (await workW()) === 480, `${await boardW()} ${await workW()}`);
         await drag(H_BOARD, 900, 0);
-        check("a drag far to the right stops at 200 px", (await boardW()) === 200, String(await boardW()));
+        const centreMax = Number(await page.locator(H_BOARD).getAttribute("aria-valuemax"));
+        check("a drag far to the right stops at the minimum of the board", (await boardW()) === 1280 - 320 - centreMax && (await boardW()) >= 120, `${await boardW()} (max of the centre ${centreMax})`);
+        await drag(H_BOARD, -(240 - (await boardW())), 0);
+        check("a drag back gives the board 240 px", (await boardW()) === 240, String(await boardW()));
         await key(H_BOARD, "ArrowLeft");
-        check("the Left key widens the board by 16 px", (await boardW()) === 216, String(await boardW()));
+        check("the Left key widens the board by 16 px", (await boardW()) === 256, String(await boardW()));
         await key(H_BOARD, "ArrowRight");
-        check("the Right key narrows it by 16 px", (await boardW()) === 200, String(await boardW()));
-        await drag(H_BOARD, -40, 0);
-        const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("agent-tower:layout")));
-        check("the width is in localStorage like the other sizes", stored.board === 240 && stored.col === null, JSON.stringify(stored));
-        await page.reload();
-        await page.waitForSelector(".storey.on");
-        await page.waitForSelector(".board .card");
-        check("the width is the same after a reload", (await boardW()) === 240, String(await boardW()));
+        check("the Right key narrows it by 16 px", (await boardW()) === 240, String(await boardW()));
+        await page.waitForTimeout(600);
+        // Changed on purpose (T-124): the width is in the copy of the layout (layout_save), not in localStorage. The
+        // mock keeps the copies in memory, so a reload of the mock page starts from the built-in default.
+        check("the width is saved in the copy of the layout", (await savedBoard())?.px === 240, JSON.stringify(await savedBoard()));
         await page.locator(H_BOARD).dblclick();
+        await page.waitForTimeout(200);
         check("a double click resets the board to 260 px", (await boardW()) === 260, String(await boardW()));
 
         // 19h. Collapse: a narrow strip with the number of open tasks.
         const openNow = (await page.locator(".board .open-count").innerText()).replace(" open", "");
         await page.getByRole("button", { name: "Collapse the task board" }).click();
-        await page.waitForSelector(".board.collapsed");
+        await page.waitForSelector(boardStrip);
         check("the collapsed board is a strip of 36 px", (await boardW()) === 36, String(await boardW()));
         check("the strip shows the count of open tasks", (await page.locator('[data-testid="board-count"]').innerText()) === openNow, `${await page.locator('[data-testid="board-count"]').innerText()} vs ${openNow}`);
         check("the terminal gets the room", (await workW()) === 1280 - 320 - 36, String(await workW()));
-        check("the strip has no handle and no cards", (await page.locator(H_BOARD).count()) === 0 && (await page.locator(".board .card").count()) === 0);
+        check("the strip has no handle and no visible cards", (await page.locator(H_BOARD).count()) === 0 && (await page.locator(".board .card:visible").count()) === 0);
         await page.screenshot({ path: join(boardShots, "4-collapsed.png") });
         // The count follows the events while the board is collapsed.
         await page.evaluate((p) => window.__towerMock.taskByEmployee(p, "pm", { create: "While collapsed" }), FLOOR);
         await page.waitForFunction((n) => Number(document.querySelector('[data-testid="board-count"]').textContent) === n + 1, Number(openNow));
         check("the count of the strip goes up when a task is made", true);
-        await page.reload();
-        await page.waitForSelector(".board.collapsed");
-        check("the collapsed state is the same after a reload", (await boardW()) === 36);
+        await page.waitForTimeout(600);
+        check("the collapsed state is saved in the copy of the layout", (await savedBoard())?.collapsed === true, JSON.stringify(await savedBoard()));
         await page.getByRole("button", { name: /Open the task board/ }).click();
         await page.waitForSelector(".board .card");
         check("a click on the strip opens the board again, with its width", (await boardW()) === 260, String(await boardW()));
 
-        // 19i. A narrow window: the board is collapsed at the start, and the terminal keeps 480 px.
-        await page.evaluate(() => localStorage.removeItem("agent-tower:layout"));
+        // 19i. A narrow window: the terminal keeps 480 px.
+        // Changed on purpose (T-124): the resolver gives each pane its minimum first (spec 11.4 rule 7). At 980 px the
+        // minimums fit (240 + 480 + 200), so the board stays open and narrower. Below that the resolver collapses the
+        // edge stack to a strip. That strip is an automatic one: it opens again when the window is wide enough.
         await page.setViewportSize({ width: 980, height: 700 });
         await page.reload();
-        await page.waitForSelector(".storey.on");
+        await page.waitForSelector(".storey.on", { state: "attached" });
         await page.waitForTimeout(300);
-        check("below the room for a 260 px board the board starts collapsed", (await page.locator(".board.collapsed").count()) === 1 && (await workW()) >= 480, String(await workW()));
-        await page.getByRole("button", { name: /Open the task board/ }).click();
-        await page.waitForTimeout(200);
-        const narrowOpen = { board: await boardW(), work: await workW() };
-        check("an open board in a narrow window is not narrower than 200 px", narrowOpen.board >= 200, JSON.stringify(narrowOpen));
+        const narrowOpen = { board: await boardW(), work: await workW(), strip: await page.locator(boardStrip).count() };
+        check("at 980 px the board stays open with at least 200 px, and the terminal keeps 480 px", narrowOpen.strip === 0 && narrowOpen.board >= 200 && narrowOpen.work >= 480, JSON.stringify(narrowOpen));
+        await page.setViewportSize({ width: 900, height: 700 });
+        await page.waitForTimeout(300);
+        check("at 900 px the board is collapsed, and the terminal keeps 480 px", (await page.locator(boardStrip).count()) === 1 && (await workW()) >= 480, String(await workW()));
+        check("the automatic strip says why it cannot open", (await page.locator(boardStrip).isDisabled()) && /too small/.test((await page.locator(boardStrip).getAttribute("title")) ?? ""));
         await page.screenshot({ path: join(boardShots, "5-narrow.png") });
-        await page.evaluate(() => localStorage.removeItem("agent-tower:layout"));
         await page.setViewportSize({ width: 1280, height: 800 });
         await page.reload();
-        await page.waitForSelector(".storey.on");
+        await page.waitForSelector(".storey.on", { state: "attached" });
         await page.waitForSelector(".board .card");
         check("at 1280 x 800 again the board is open by default", (await boardW()) === 260);
     }
@@ -1974,7 +1710,7 @@ try {
         await page.evaluate(() => localStorage.removeItem("agent-tower:layout"));
         await page.setViewportSize({ width: 1280, height: 800 });
         await page.reload();
-        await page.waitForSelector(".storey.on");
+        await page.waitForSelector(".storey.on", { state: "attached" });
         await page.waitForSelector(".board .card");
         const detail = page.locator('.board [aria-label="Task detail"]');
         const mark = (id) => page.locator(`.board .card[data-task="${id}"] [data-testid="branch-mark"]`);
@@ -2188,29 +1924,32 @@ try {
     if (only === "") await repairChecks({ page, check, url, shots: repairShots });
 
     // 22. The last repairs of the review "final-b2" (N1 to N3, the one row of buttons, the Team activity list).
-    if (only !== "toast" && only !== "sandbox" && only !== "exchange" && only !== "attention" && only !== "appbar") await lastChecks({ page, check, url, shots: lastShots });
+    if (only !== "toast" && only !== "sandbox" && only !== "exchange" && only !== "attention" && only !== "appbar" && only !== "layout") await lastChecks({ page, check, url, shots: lastShots });
 
     // 23. The four items of 2026-11-21: Browse..., the notification switch, test and reset of the programs.
-    if (only !== "toast" && only !== "sandbox" && only !== "exchange" && only !== "attention" && only !== "appbar") await fourChecks({ page, check, url, shots: fourShots });
+    if (only !== "toast" && only !== "sandbox" && only !== "exchange" && only !== "attention" && only !== "appbar" && only !== "layout") await fourChecks({ page, check, url, shots: fourShots });
 
     // 24. The last repairs of the review "final-b4": the toast stack, the bar and the roster, the messages in Team activity.
-    if (only !== "toast" && only !== "sandbox" && only !== "exchange" && only !== "attention" && only !== "appbar") await last3Checks({ page, check, url, shots: last3Shots });
+    if (only !== "toast" && only !== "sandbox" && only !== "exchange" && only !== "attention" && only !== "appbar" && only !== "layout") await last3Checks({ page, check, url, shots: last3Shots });
 
     // 25. The toast place (top right of the terminal area), the toasts under a modal, the errors of refused actions inside the
     // modals, the fold of the status rows, "resume" in the bar, and the main button of the header at 200 px.
-    if (only !== "sandbox" && only !== "exchange" && only !== "attention" && only !== "appbar") await toastChecks({ page, check, url, shots: toastShots });
+    if (only !== "sandbox" && only !== "exchange" && only !== "attention" && only !== "appbar" && only !== "layout") await toastChecks({ page, check, url, shots: toastShots });
 
     // 26. The section "Codex sandbox" of Settings (decision O7, option A): the probe states, "Test again", the switch.
-    if (only !== "exchange" && only !== "attention" && only !== "appbar") await sandboxChecks({ page, check, url, shots: sandboxShots });
+    if (only !== "exchange" && only !== "attention" && only !== "appbar" && only !== "layout") await sandboxChecks({ page, check, url, shots: sandboxShots });
 
     // 27. The notice `exchange_stopped`: the toast that stays with the button "Open", and the row in Team activity.
-    if (only !== "toast" && only !== "sandbox" && only !== "attention" && only !== "appbar") await exchangeChecks({ page, check, url, shots: exchangeShots });
+    if (only !== "toast" && only !== "sandbox" && only !== "attention" && only !== "appbar" && only !== "layout") await exchangeChecks({ page, check, url, shots: exchangeShots });
 
     // 28. The focus of a selected tab, the tabs Floor and Hierarchy, and the requests for the operator (docs/ipc-final.md).
     if (only === "" || only === "attention") await attentionChecks({ page, check, url, shots: attentionShots });
 
     // 29. The app bar of V1-M1 (T-117): its place, the floor menu, the place of the project tabs, and L-8 on the default screen.
     if (only === "" || only === "appbar") await appbarChecks({ page, check, url, shots: appbarShots });
+
+    // 30. The layout host of V1-M1 (T-124): the proofs L-5, L-6, L-8, L-9 and L-12.
+    if (only === "" || only === "layout") await layoutChecks({ page, check, url, shots: layoutShots });
 
     await page.screenshot({ path: shot });
     console.log("screenshot:", shot);

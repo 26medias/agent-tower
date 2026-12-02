@@ -17,6 +17,10 @@
     import { store } from "$lib/store.svelte";
     import StatusDot from "./StatusDot.svelte";
 
+    // `visible`: the tab of the chart shows. The layout host keeps a hidden panel mounted (spec 11.4 rule 5), so the chart
+    // "opens" each time its tab shows.
+    let { visible = true }: { visible?: boolean } = $props();
+
     const roots = $derived(buildHierarchy(store.floorView?.employees ?? []));
     const selectedSlug = $derived(store.selectedEmployee?.slug ?? null);
 
@@ -26,7 +30,7 @@
     $effect(() => {
         void store.openKey;
         const el = chartEl;
-        if (!el) return;
+        if (!el || !visible) return;
         const frame = requestAnimationFrame(() => {
             const first = el.querySelector(".tree > li > .node, .tree > li > .unit > .node");
             if (!first) return;
