@@ -164,7 +164,7 @@ pub struct SessionView {
     pub draft: bool,
     pub message_waiting: bool,
     pub can_resume: bool,
-    // W1 (`docs/ipc-w1.md` section 1). `messageInInputBox` has a fixed `false` until W1.9.
+    // W1 (`docs/ipc-w1.md` section 1).
     pub cli: Option<Cli>,
     pub model: Option<String>,
     pub effort: Option<String>,
@@ -188,7 +188,7 @@ impl From<&app::SessionView> for SessionView {
             effort: view.effort.clone(),
             reported_model: view.reported_model.clone(),
             account_tools: view.account_tools,
-            message_in_input_box: false,
+            message_in_input_box: view.message_in_input_box,
         }
     }
 }

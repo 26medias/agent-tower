@@ -627,6 +627,41 @@ impl Rig {
         (!answer.is_empty()).then(|| serde_json::from_str(&answer).expect("a JSON answer"))
     }
 
+    /// Send a `PostToolUse` event that asks for an answer, as `tower-hook` does for a Claude
+    /// session (W1.10), and return the answer line. `None` means the app closed the connection
+    /// with no answer.
+    pub fn post_tool_request(&self, session_id: &str) -> Option<serde_json::Value> {
+        use std::io::{BufRead, BufReader, Write};
+        let line = serde_json::json!({
+            "session": session_id,
+            "event": {"hook_event_name": "PostToolUse", "tool_name": "Bash"},
+            "reply": true,
+        });
+        let mut stream = std::os::unix::net::UnixStream::connect(&self.socket).expect("connect");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        writeln!(stream, "{line}").expect("write the request");
+        let mut answer = String::new();
+        BufReader::new(stream)
+            .read_line(&mut answer)
+            .expect("the app answers or closes");
+        (!answer.is_empty()).then(|| serde_json::from_str(&answer).expect("a JSON answer"))
+    }
+
+    /// Send a `PostToolUse` request, then close at once without reading.
+    pub fn post_tool_request_and_leave(&self, session_id: &str) {
+        use std::io::Write;
+        let line = serde_json::json!({
+            "session": session_id,
+            "event": {"hook_event_name": "PostToolUse", "tool_name": "Bash"},
+            "reply": true,
+        });
+        let mut stream = std::os::unix::net::UnixStream::connect(&self.socket).expect("connect");
+        writeln!(stream, "{line}").expect("write the request");
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+    }
+
     /// Send a `Stop` request, then close at once without reading (the hook program is gone).
     pub fn stop_request_and_leave(&self, session_id: &str) {
         use std::io::Write;

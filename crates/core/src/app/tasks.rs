@@ -456,7 +456,7 @@ impl TowerCore {
         Ok((task, events))
     }
 
-    fn create_task_as(
+    pub(super) fn create_task_as(
         &self,
         floor: &Arc<FloorHandle>,
         actor: &Actor,
@@ -488,7 +488,7 @@ impl TowerCore {
     }
 
     /// `task_assign` for an employee or the operator. Returns the text for the caller.
-    fn assign_task_as(
+    pub(super) fn assign_task_as(
         &self,
         floor: &Arc<FloorHandle>,
         team: &[Employee],

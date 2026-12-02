@@ -395,8 +395,8 @@ try {
     await page.waitForSelector(".tab.active .mark.waiting");
     const waitTitle = (await page.locator(".tab.active .mark.waiting").getAttribute("title")) ?? "";
     check(
-        '"message waiting" mark appears, with the agreed tooltip',
-        waitTitle === "A message waits. Click to clear your draft flag so it can be delivered.",
+        '"message waiting" mark appears, with the wait text of the W note (1.2)',
+        waitTitle === "Waits: you have unsent text here.",
         waitTitle,
     );
     await page.click(".tab.active .mark.waiting");
