@@ -34,6 +34,8 @@ export interface Resolved {
     header: number;
     /** A column whose minimum heights do not fit: the height of its content. 0: no scroll. */
     scroll: number;
+    /** The minimum size of the node on the axis of its parent split (0 for the root and in a stack). The resize handles use it. */
+    min: number;
     children: Resolved[];
 }
 
@@ -136,10 +138,10 @@ export function resolveLayout(root: LayoutNode, width: number, height: number, o
 
     const place = (node: LayoutNode, path: Path, rect: Rect, parent?: LayoutNode): Resolved => {
         const header = headerOf(node, parent, editMode);
-        const out: Resolved = { path, node, rect, collapsed: collapsed.has(key(path)), header, scroll: 0, children: [] };
+        const out: Resolved = { path, node, rect, collapsed: collapsed.has(key(path)), header, scroll: 0, min: 0, children: [] };
         if (isStack(node)) {
             const body = out.collapsed ? { ...rect, w: 0, h: 0 } : { x: rect.x, y: rect.y + header, w: rect.w, h: Math.max(0, rect.h - header) };
-            out.children = node.children.map((c, i) => ({ path: [...path, i], node: c, rect: body, collapsed: false, header: 0, scroll: 0, children: [] }));
+            out.children = node.children.map((c, i) => ({ path: [...path, i], node: c, rect: body, collapsed: false, header: 0, scroll: 0, min: 0, children: [] }));
             return out;
         }
         if (!isSplit(node)) return out;
@@ -157,7 +159,9 @@ export function resolveLayout(root: LayoutNode, width: number, height: number, o
         out.children = node.children.map((child, i) => {
             const box = row ? { x: at, y: rect.y, w: sizes[i], h: rect.h } : { x: rect.x, y: at, w: rect.w, h: sizes[i] };
             at += sizes[i];
-            return place(child, [...path, i], box, node);
+            const resolved = place(child, [...path, i], box, node);
+            resolved.min = parts[i].min;
+            return resolved;
         });
         return out;
     };

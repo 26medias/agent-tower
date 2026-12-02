@@ -5,6 +5,7 @@
 //   channel message (base64) -> bytes -> term.write(bytes), in order.
 // Input path: term.onData (string, UTF-8 encode) and term.onBinary (binary string, 1 char = 1 byte)
 //   -> bytes -> WriteQueue -> base64 -> pty_write. Nothing is filtered or rewritten.
+import { restorePlace, scrollPlace } from "./scroll-place";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { base64ToBytes, binaryStringToBytes, utf8Encode, WriteQueue } from "./codec";
@@ -181,11 +182,15 @@ export class SessionTerminal {
     fitNow(): boolean {
         if (this.disposed) return false;
         if (this.host.clientWidth < 40 || this.host.clientHeight < 30) return false;
+        // A new width wraps the lines again. Keep the first logical line of the view at the top (spec 11.4 rule 11).
+        const place = scrollPlace(this.term.buffer.active);
+        const cols = this.term.cols;
         try {
             this.fitAddon.fit();
         } catch {
             return false;
         }
+        if (this.term.cols !== cols) restorePlace(this.term, place);
         this.hooks.onSize(this.term.rows, this.term.cols);
         return true;
     }

@@ -159,5 +159,7 @@ export function buildingScale(availW: number, availH: number, count: number): nu
     const byWidth = availW / ART.w;
     if (!(availH > 0)) return byWidth;
     const byHeight = availH / buildingHeight(count);
-    return Math.min(byWidth, Math.max(byHeight, BUILDING_MIN_W / ART.w));
+    // A building that must scroll uses the full width: a narrower one scrolls too, and its plates are smaller (T-124:
+    // the short building panel of the default layout gave plates of 7 px).
+    return ART.w * byHeight >= BUILDING_MIN_W ? Math.min(byWidth, byHeight) : byWidth;
 }

@@ -28,8 +28,8 @@ export async function appbarChecks({ page, check, url, shots }) {
     const place = await page.evaluate(() => {
         const el = document.querySelector('[data-testid="top-strip"]');
         const r = el.getBoundingClientRect();
-        const app = document.querySelector(".app").getBoundingClientRect();
-        return { x: r.x, y: r.y, w: r.width, h: r.height, inLayout: el.closest(".app, .work, .column") !== null, appTop: app.top };
+        const app = document.querySelector('[data-testid="layout-host"]').getBoundingClientRect();
+        return { x: r.x, y: r.y, w: r.width, h: r.height, inLayout: el.closest('[data-testid="layout-host"]') !== null, appTop: app.top };
     });
     check("app bar: one row of 30 px over the full width of the window, at the top", place.x === 0 && place.y === 0 && place.w === 1280 && place.h === 30, JSON.stringify(place));
     check("app bar: it is outside the layout, and the layout starts under it", !place.inLayout && place.appTop === 30, JSON.stringify(place));

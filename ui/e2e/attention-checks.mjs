@@ -8,6 +8,7 @@
 //   Usage: pnpm dev (in another shell), then: E2E_URL=http://127.0.0.1:1420 node e2e/attention-checks.mjs
 //   Env: E2E_URL, E2E_CHROME (path of a chromium or chrome binary), E2E_ATTENTION_SHOTS (folder for the screenshots).
 // The mock has no tools for employees, so the checks send the request through `window.__towerMock.operatorRequest`.
+import { showPanel } from "./panels.mjs";
 import { chromium } from "playwright-core";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -45,7 +46,7 @@ export async function attentionChecks({ page, check, url, shots }) {
     /** The element that has the focus now, as a short text. */
     const focusNow = () => page.evaluate(() => (document.activeElement ? `${document.activeElement.tagName}#${document.activeElement.id}.${document.activeElement.className}` : "none"));
     const openFloor = async (path) => {
-        if ((await page.locator("details.floors[open]").count()) === 0) await page.locator("details.floors > summary").click();
+        await showPanel(page, "builtin/floors");
         await page.locator(`li[data-path="${path}"] [data-testid="floor-open"]`).click();
         await page.waitForFunction((p) => document.querySelector(`li[data-path="${p}"]`)?.classList.contains("open"), path);
     };
@@ -53,7 +54,7 @@ export async function attentionChecks({ page, check, url, shots }) {
     await page.evaluate(() => localStorage.clear());
     await page.setViewportSize({ width: 2560, height: 1400 });
     await page.goto(url);
-    await page.waitForSelector(".storey.on");
+    await page.waitForSelector(".storey.on", { state: "attached" });
     await M("freeze", true);
 
     // ---- 1. The focus ----
@@ -114,20 +115,22 @@ export async function attentionChecks({ page, check, url, shots }) {
 
     // ---- 2. The tabs Floor and Hierarchy ----
 
-    const tabs = page.locator('[data-testid="office-tabs"] [role="tab"]');
-    check("hierarchy: the floor view has two tabs, Floor and Hierarchy", (await tabs.count()) === 2 && (await tabs.nth(0).innerText()) === "Floor" && (await tabs.nth(1).innerText()) === "Hierarchy");
+    // Changed on purpose (T-124): the two tabs are the tab row of a stack of the layout host. The tab of the room reads
+    // "Floor view" (design note 2), and a hidden tab stays mounted with `visibility: hidden` (spec 11.4 rule 5).
+    const tabs = page.locator('[data-testid="stack-head"]:has([data-panel="builtin/office-room"]) [role="tab"]');
+    check("hierarchy: the floor view has two tabs, Floor view and Hierarchy", (await tabs.count()) === 2 && (await tabs.nth(0).innerText()) === "Floor view" && (await tabs.nth(1).innerText()) === "Hierarchy");
     check("hierarchy: Floor is the default tab, and the room shows", (await tabs.nth(0).getAttribute("aria-selected")) === "true" && (await tabs.nth(1).getAttribute("aria-selected")) === "false" && (await page.locator('.emp[data-slug="ceo"]').isVisible()));
-    check("hierarchy: the Hierarchy panel is not drawn under the Floor tab", (await chart.count()) === 0);
+    check("hierarchy: the Hierarchy panel is hidden under the Floor view tab", (await chart.count()) === 0 || !(await chart.first().isVisible()));
 
     // The keyboard: the arrow keys move between the tabs.
     await tabs.nth(0).focus();
     await page.keyboard.press("ArrowRight");
-    check("hierarchy: the arrow key selects the Hierarchy tab and moves the focus to it", (await tabs.nth(1).getAttribute("aria-selected")) === "true" && (await page.evaluate(() => document.activeElement?.id)) === "office-tab-hierarchy");
+    check("hierarchy: the arrow key selects the Hierarchy tab and moves the focus to it", (await tabs.nth(1).getAttribute("aria-selected")) === "true" && (await page.evaluate(() => document.activeElement?.dataset.panel)) === "builtin/hierarchy");
     await page.keyboard.press("ArrowRight");
     check("hierarchy: the arrow key wraps to the Floor tab", (await tabs.nth(0).getAttribute("aria-selected")) === "true");
     await page.keyboard.press("End");
     check("hierarchy: End selects the last tab", (await tabs.nth(1).getAttribute("aria-selected")) === "true");
-    check("hierarchy: the chart shows under the Hierarchy tab, and the room is hidden", (await chart.count()) === 1 && !(await page.locator('.emp[data-slug="ceo"]').isVisible()));
+    check("hierarchy: the chart shows under the Hierarchy tab, and the room is hidden", (await chart.count()) === 1 && (await chart.isVisible()) && !(await page.locator('.emp[data-slug="ceo"]').isVisible()));
 
     // One node for each employee, a report below its manager.
     const slugs = ["ceo", "pm", "eng-sam", "eng-lin"];
@@ -171,6 +174,10 @@ export async function attentionChecks({ page, check, url, shots }) {
     const group = page.locator('[data-testid="h-group"]');
     check("hierarchy: the 17 reports with no reports of their own are one block of cards, below Maya", (await group.count()) === 1 && (await group.locator('[data-testid="h-node"]').count()) === 17 && (await group.boundingBox()).y >= (await box("pm")).y + (await box("pm")).height);
     // The chart opens with the first top employee in view, also when it is wider than the area.
+    // Changed on purpose (T-124): at 2560 the room panel of the default layout is 1980 px wide and holds the chart, so a
+    // window of 1280 x 800 makes the chart wider than its area.
+    const sizeBefore = page.viewportSize();
+    await page.setViewportSize({ width: 1280, height: 800 });
     await tabs.nth(0).click();
     await tabs.nth(1).click();
     await chart.waitFor();
@@ -193,6 +200,7 @@ export async function attentionChecks({ page, check, url, shots }) {
     const page2 = await page.evaluate(() => ({ sw: document.scrollingElement.scrollWidth, iw: window.innerWidth, sh: document.scrollingElement.scrollHeight, ih: window.innerHeight, y: window.scrollY, x: window.scrollX }));
     check("hierarchy: the page itself never scrolls", page2.sw <= page2.iw && page2.sh <= page2.ih && page2.x === 0 && page2.y === 0, JSON.stringify(page2));
     await chart.evaluate((el) => (el.scrollLeft = 0));
+    await page.setViewportSize(sizeBefore);
 
     // A cycle in the manager fields does not hang the page. The two employees of the cycle are top employees.
     await M("patchFloor", FLOOR, { employee: { slug: "ceo", patch: { manager: "pm" } } });
@@ -215,7 +223,7 @@ export async function attentionChecks({ page, check, url, shots }) {
     await page.waitForFunction(() => document.querySelectorAll('[data-testid="h-node"]').length === 21);
 
     await tabs.nth(0).click();
-    check("hierarchy: a click on Floor shows the room again", (await tabs.nth(0).getAttribute("aria-selected")) === "true" && (await page.locator('.emp[data-slug="ceo"]').isVisible()) && (await chart.count()) === 0);
+    check("hierarchy: a click on Floor shows the room again", (await tabs.nth(0).getAttribute("aria-selected")) === "true" && (await page.locator('.emp[data-slug="ceo"]').isVisible()) && !(await chart.isVisible()));
 
     // ---- 3. Questions for the operator ----
     // Changed on purpose (W1.7): `ask_operator` makes a stored question. The amber button of the strip and the question
@@ -236,9 +244,9 @@ export async function attentionChecks({ page, check, url, shots }) {
     check("request: the roster row of Maya has the amber mark", (await page.locator('.row.needs[data-slug="pm"] [data-testid="roster-needs"]').count()) === 1);
     check("request: the tab of Maya has the amber mark", (await tabOf(pm).locator('[data-testid="tab-needs"]').count()) === 1 && (await tabOf(pm).getAttribute("class")).includes("needs"));
     check("request: the tab of Ada has no mark", (await tabOf(ceo).locator('[data-testid="tab-needs"]').count()) === 0);
-    await page.locator('[data-testid="office-tab-hierarchy"]').click();
+    await page.locator('[data-testid="stack-tab"][data-panel="builtin/hierarchy"]').click();
     check("request: the node of Maya in the hierarchy has the amber mark and the word", (await node("pm").getAttribute("data-needs")) === "true" && (await node("pm").locator('[data-testid="h-needs"]').count()) === 1);
-    await page.locator('[data-testid="office-tab-floor"]').click();
+    await page.locator('[data-testid="stack-tab"][data-panel="builtin/office-room"]').click();
     await page.screenshot({ path: join(shots, "request-2560.png") });
 
     // A click on the row of Team activity goes to the tab of Maya.
@@ -272,7 +280,7 @@ export async function attentionChecks({ page, check, url, shots }) {
     // ---- the screenshots at 1280 x 800 ----
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(url);
-    await page.waitForSelector(".storey.on");
+    await page.waitForSelector(".storey.on", { state: "attached" });
     await M("freeze", true);
     const a = await M("startSession", FLOOR, "ceo");
     const b = await M("startSession", FLOOR, "pm");
@@ -291,12 +299,12 @@ export async function attentionChecks({ page, check, url, shots }) {
     await M("setStatus", c, "question");
     await page.waitForFunction(() => document.querySelector('[data-testid="question-button"]')?.textContent?.trim() === "2 questions");
     await page.screenshot({ path: join(shots, "strip-question-and-request-1280.png") });
-    await page.locator('[data-testid="office-tab-hierarchy"]').click();
+    await page.locator('[data-testid="stack-tab"][data-panel="builtin/hierarchy"]').click();
     await chart.waitFor();
     await page.screenshot({ path: join(shots, "hierarchy-21-1280.png") });
     await M("patchFloor", FLOOR, { employee: { slug: "gen-10", patch: { manager: "pm" } } });
     await page.reload();
-    await page.waitForSelector(".storey.on");
+    await page.waitForSelector(".storey.on", { state: "attached" });
 }
 
 // ---- standalone run ----
@@ -330,7 +338,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     });
     try {
         await page.goto(url);
-        await page.waitForSelector(".storey.on");
+        await page.waitForSelector(".storey.on", { state: "attached" });
         await attentionChecks({ page, check, url, shots });
     } catch (e) {
         check("no script error", false, e.message.split("\n").slice(0, 3).join(" | "));

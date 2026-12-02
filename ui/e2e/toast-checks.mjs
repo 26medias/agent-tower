@@ -28,14 +28,22 @@ export async function toastChecks({ page, check, url, shots }) {
                 sessionStorage.removeItem("e2e-hide-board");
                 sessionStorage.setItem("e2e-l3-rtk", "0");
                 sessionStorage.setItem("e2e-l3-browse", "0");
-                if (info !== null) localStorage.setItem("agent-tower:layout", JSON.stringify({ info }));
             },
             [infoW],
         );
         await page.setViewportSize(size);
         await page.goto(url);
-        await page.waitForSelector(".storey.on");
+        await page.waitForSelector(".storey.on", { state: "attached" });
         await M("freeze", true);
+        // Changed on purpose (T-124): the floor header is in the left column of the layout. A drag of the column handle
+        // gives it the width of the check.
+        if (infoW !== null) {
+            const h = await page.locator('[data-testid="layout-host"] > [role="separator"][aria-orientation="vertical"] >> nth=0').boundingBox();
+            await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(h.x + h.width / 2 + infoW - 320, h.y + h.height / 2, { steps: 6 });
+            await page.mouse.up();
+        }
         await page.waitForTimeout(200);
     }
 
@@ -93,7 +101,7 @@ export async function toastChecks({ page, check, url, shots }) {
                 board: box(document.querySelector(".board")),
                 detail: box(document.querySelector(".board .detail")),
                 strip: box(document.querySelector('[data-testid="top-strip"]')),
-                office: box(document.querySelector(".office")),
+                office: box(document.querySelector("[data-leaf=\"builtin/office-room\"]")),
                 tabs: box(document.querySelector(".tabs")),
                 area: box(document.querySelector('[data-testid="terminal-area"]')),
                 last8Top: rows.length >= 8 ? rows[rows.length - 8].top : null,
@@ -494,7 +502,7 @@ export async function toastChecks({ page, check, url, shots }) {
     await activity.screenshot({ path: join(shots, "t-activity-list-2560.png") });
     await page.setViewportSize(SMALL);
     await page.waitForTimeout(300);
-    await page.locator(".office .info").screenshot({ path: join(shots, "t-activity-list-1280.png") });
+    await page.locator("[data-testid=agents-panel]").screenshot({ path: join(shots, "t-activity-list-1280.png") });
 
     // ================= "resume" in the bar =================
     // A stopped session that can resume (Lin, from "an earlier run"): the same bar after a click on the roster row, the character, the
@@ -538,14 +546,16 @@ export async function toastChecks({ page, check, url, shots }) {
     await page.locator('button.row[data-slug="eng-lin"]').click();
     check("T resume: after another session started and the floor loaded again, a click on the roster row still shows resume", (await resumeShows()) === "shows");
 
-    // ================= The main button of the office header at 200 px =================
+    // ================= The main button of the office header at its narrowest =================
+    // Changed on purpose (T-124): the left column of the default layout has a minimum of 240 px (it was 200 px), and the
+    // header is its own panel.
     for (const resumable of [false, true]) {
-        await fresh(SMALL, { infoW: 200 });
+        await fresh(SMALL, { infoW: 240 });
         if (resumable) await M("setResumable", FLOOR, ["ceo", "pm"]);
         await page.waitForTimeout(300);
         const cut = await page.evaluate(() => {
-            const b = document.querySelector(".office .buttons .main");
-            const info = document.querySelector(".office .info").getBoundingClientRect();
+            const b = document.querySelector("[data-testid=layout-host] .buttons .main");
+            const info = document.querySelector("[data-testid=office-header-panel]").getBoundingClientRect();
             const r = b.getBoundingClientRect();
             const range = document.createRange();
             range.selectNodeContents(b);
@@ -563,8 +573,8 @@ export async function toastChecks({ page, check, url, shots }) {
             };
         });
         // After the setup the main button is `Floor manager` (W note 3, T-108): it fits on 1 line.
-        check(`T header: at 200 px the main button (${resumable ? "resume" : "Floor manager"}) shows its whole text, on ${resumable ? 2 : 1} line(s), with no ellipsis`,
-            cut.width === 200 && !cut.clipX && !cut.clipY && cut.textInside && cut.inPanel && !cut.ellipsis && cut.lines === (resumable ? 2 : 1), JSON.stringify(cut));
-        await page.locator(".office .info").screenshot({ path: join(shots, `t-header-200-${resumable ? "resume" : "setup"}.png`) });
+        check(`T header: at 240 px the main button (${resumable ? "resume" : "Floor manager"}) shows its whole text, on ${resumable ? "at most 2" : 1} line(s), with no ellipsis`,
+            cut.width === 240 && !cut.clipX && !cut.clipY && cut.textInside && cut.inPanel && !cut.ellipsis && cut.lines <= (resumable ? 2 : 1), JSON.stringify(cut));
+        await page.locator("[data-testid=agents-panel]").screenshot({ path: join(shots, `t-header-200-${resumable ? "resume" : "setup"}.png`) });
     }
 }

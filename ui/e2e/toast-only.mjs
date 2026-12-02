@@ -33,7 +33,7 @@ const browser = await chromium.launch({ headless: true, executablePath: findChro
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 try {
     await page.goto(url);
-    await page.waitForSelector(".storey.on");
+    await page.waitForSelector(".storey.on", { state: "attached" });
     await toastChecks({ page, check, url, shots });
 } catch (e) {
     check("no script error", false, e.message.split("\n")[0]);

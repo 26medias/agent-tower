@@ -46,7 +46,7 @@ export async function sandboxChecks({ page, check, url, shots }) {
         await page.evaluate(() => localStorage.clear());
         await page.setViewportSize({ width: 1280, height: 800 });
         await page.goto(url);
-        await page.waitForSelector(".storey.on");
+        await page.waitForSelector(".storey.on", { state: "attached" });
         await config({ sandboxProbe: probe });
     }
     // The test ended, and the line "In effect now" shows its state (on, off or refused).

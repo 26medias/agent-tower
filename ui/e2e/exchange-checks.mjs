@@ -16,7 +16,7 @@ export async function exchangeChecks({ page, check, url, shots }) {
     await page.evaluate(() => localStorage.clear());
     await page.setViewportSize({ width: 2560, height: 1400 });
     await page.goto(url);
-    await page.waitForSelector(".storey.on");
+    await page.waitForSelector(".storey.on", { state: "attached" });
     await M("freeze", true);
     const ceo = await M("startSession", FLOOR, "ceo");
     const pm = await M("startSession", FLOOR, "pm");

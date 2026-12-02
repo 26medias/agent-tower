@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { layout } from "./layout.svelte";
 import { ART, T, buildingHeight } from "./office-layout";
 import {
     BOARD_DEFAULT,
@@ -114,41 +113,6 @@ describe("infoRange and defaultInfo", () => {
         expect(defaultInfo(960, 2000)).toBe(INFO_DEFAULT_MIN);
         // The room never grows more than this, and the range still allows the operator to go lower.
         expect(infoRange(960).min).toBeLessThan(INFO_DEFAULT_MIN);
-    });
-});
-
-describe("layout: the default info width follows the real office height", () => {
-    it("is the old default at the default height, and the room grows with the office", () => {
-        layout.resetOffice();
-        layout.resetInfo();
-        layout.measure(1280, 800, 960, 740);
-        expect(layout.officeH).toBe(336);
-        expect(layout.infoW).toBe(456);
-        const roomAt = (h: number) => {
-            layout.setOffice(h);
-            return 960 - layout.infoW;
-        };
-        // Measured before the repair at 1280 x 800: the office at 585 px gave a 503 px room.
-        expect(roomAt(336)).toBe(504);
-        expect(roomAt(400)).toBe(600);
-        expect(roomAt(500)).toBe(960 - INFO_DEFAULT_MIN);
-        expect(layout.infoW).toBe(INFO_DEFAULT_MIN);
-    });
-
-    it("keeps a width that the operator set by hand when the office height changes", () => {
-        layout.resetOffice();
-        layout.resetInfo();
-        layout.measure(1280, 800, 960, 740);
-        layout.setInfo(380);
-        layout.setOffice(500);
-        expect(layout.infoW).toBe(380);
-        layout.setOffice(250);
-        expect(layout.infoW).toBe(380);
-        // A reset gives the default back, and it follows the office again.
-        layout.resetInfo();
-        expect(layout.infoW).toBe(960 - Math.round(250 * 1.5));
-        layout.resetOffice();
-        layout.resetInfo();
     });
 });
 
@@ -272,9 +236,10 @@ describe("buildingScale", () => {
         }
     });
 
-    it("keeps a readable width with many floors, so the column scrolls", () => {
+    // Changed on purpose (T-124): a building that must scroll uses the full width, not BUILDING_MIN_W.
+    it("uses the full width with many floors, so the column scrolls", () => {
         const s = buildingScale(300, 400, 13);
-        expect(ART.w * s).toBeCloseTo(BUILDING_MIN_W, 6);
+        expect(ART.w * s).toBeCloseTo(300, 6);
         expect(buildingHeight(13) * s).toBeGreaterThan(400);
         expect(buildingHeight(13)).toBe(ART.h + 12 * T.h);
     });

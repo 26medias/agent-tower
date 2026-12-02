@@ -2,6 +2,7 @@
 // does not overflow the info panel), D-c (message rows and folded status rows in "Team activity", the MSG mark of a tab)
 // and the polish items (the roster, "+ employee", the examples of the rules, the start folder of Browse).
 // `mock-page.mjs` calls `last3Checks` after `fourChecks`, with its own browser page and the mock backend.
+import { showPanel } from "./panels.mjs";
 import { join } from "node:path";
 
 const FLOOR = "/home/demo/tower";
@@ -39,14 +40,23 @@ export async function last3Checks({ page, check, url, shots }) {
                 sessionStorage.removeItem("e2e-hide-board");
                 sessionStorage.setItem("e2e-l3-rtk", r ? "1" : "0");
                 sessionStorage.setItem("e2e-l3-browse", b ? "1" : "0");
-                if (info !== null) localStorage.setItem("agent-tower:layout", JSON.stringify({ info }));
             },
             [infoW, rtk, browse],
         );
         await page.setViewportSize(size);
         await page.goto(url);
-        await page.waitForSelector(".storey.on");
+        await page.waitForSelector(".storey.on", { state: "attached" });
         if (freeze) await M("freeze", true);
+        // Changed on purpose (T-124): the agents panel is in the left column of the layout. A drag of the column
+        // handle gives it the width of the check. The path field is in the panel "Floors": show its tab.
+        if (infoW !== null) {
+            const h = await page.locator('[data-testid="layout-host"] > [role="separator"][aria-orientation="vertical"] >> nth=0').boundingBox();
+            await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(h.x + h.width / 2 + infoW - 320, h.y + h.height / 2, { steps: 6 });
+            await page.mouse.up();
+        }
+        await showPanel(page, "builtin/floors");
         await page.waitForTimeout(200);
     }
 
@@ -82,7 +92,7 @@ export async function last3Checks({ page, check, url, shots }) {
                 stack: box(document.querySelector('[data-testid="toasts"]')),
                 board: box(document.querySelector(".board")),
                 strip: box(document.querySelector('[data-testid="top-strip"]')),
-                office: box(document.querySelector(".office")),
+                office: box(document.querySelector("[data-leaf=\"builtin/office-room\"]")),
                 tabs: box(document.querySelector(".tabs")),
                 area: box(document.querySelector('[data-testid="terminal-area"]')),
                 // The top of the 8th line from the bottom: the last 8 lines of the terminal (the input of the CLI and its status lines) are under it.
@@ -199,7 +209,7 @@ export async function last3Checks({ page, check, url, shots }) {
     // For each state of the bar and each width of the info panel: no horizontal scroll, and each button inside the panel.
     const overflow = () =>
         page.evaluate(() => {
-            const info = document.querySelector(".office .info");
+            const info = document.querySelector("[data-testid=agents-panel]");
             const box = info.getBoundingClientRect();
             const outside = [...info.querySelectorAll("button")]
                 .filter((b) => b.getClientRects().length > 0)
@@ -241,7 +251,8 @@ export async function last3Checks({ page, check, url, shots }) {
             await page.waitForSelector('.bar[data-slug="pm"]');
         }],
     ];
-    for (const width of [200, 278, 456]) {
+    // Changed on purpose (T-124): the left column of the default layout has a minimum of 240 px (it was 200 px).
+    for (const width of [240, 278, 456]) {
         await fresh(SMALL, { infoW: width });
         for (const [name, enter] of states) {
             await enter();
@@ -250,7 +261,7 @@ export async function last3Checks({ page, check, url, shots }) {
             const widthOk = Math.abs(o.width - width) <= 2;
             check(`D-b info panel ${width} px, bar state "${name}": no horizontal scroll (scrollWidth <= clientWidth), each button inside the panel, the bar inside`,
                 widthOk && o.sw <= o.cw && o.outside.length === 0 && o.barInside, JSON.stringify(o));
-            await page.locator(".office .info").screenshot({ path: join(shots, `bar-${name}-${width}.png`) });
+            await page.locator("[data-testid=agents-panel]").screenshot({ path: join(shots, `bar-${name}-${width}.png`) });
         }
     }
     // The bar of a selected employee has no "+ employee". The roster has it, as its last item.
@@ -276,12 +287,14 @@ export async function last3Checks({ page, check, url, shots }) {
         return { name: name.textContent, whole: name.scrollWidth <= name.clientWidth, roleShown: !!row.querySelector(".r-role"), asks: row.querySelector('[data-testid="roster-asks"]')?.textContent };
     });
     check("polish: a row that asks shows the whole name and the word ASKS, and hides the job title", asking.name === "Maya" && asking.whole && !asking.roleShown && asking.asks === "asks", JSON.stringify(asking));
-    await page.locator(".office .info").screenshot({ path: join(shots, "roster-asks-1280.png") });
+    await page.locator("[data-testid=agents-panel]").screenshot({ path: join(shots, "roster-asks-1280.png") });
 
     // At 2560 the columns are wide: no job title is cut, each column is at least 240 px.
-    await fresh(LARGE);
+    // Changed on purpose (T-124): the agents panel has the width of the left column, at each window width. The
+    // operator makes it wide with the handle: here 640 px.
+    await fresh(LARGE, { infoW: 640 });
     await page.locator(`.storey[data-path="${BIG}"]`).evaluate((g) => g.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    await page.waitForSelector(`.storey.on[data-path="${BIG}"]`);
+    await page.waitForSelector(`.storey.on[data-path="${BIG}"]`, { state: "attached" });
     await page.waitForFunction(() => document.querySelectorAll(".roster .row").length >= 13);
     // Long job titles, as a real team has them.
     const slugs = await page.locator(".roster .row").evaluateAll((els) => els.map((e) => e.dataset.slug));
@@ -297,7 +310,7 @@ export async function last3Checks({ page, check, url, shots }) {
         };
     });
     check("polish: at 2560 no job title of the roster is cut, and each column is at least 240 px wide", wide.cut.length === 0 && Math.min(...wide.widths) >= 240 && wide.roles.some((r) => r.length >= 14), JSON.stringify({ cut: wide.cut, min: Math.min(...wide.widths) }));
-    await page.locator(".office .info").screenshot({ path: join(shots, "roster-2560-long-titles.png") });
+    await page.locator("[data-testid=agents-panel]").screenshot({ path: join(shots, "roster-2560-long-titles.png") });
 
     // ================= Polish: the examples of the rules in Settings =================
     const openRules = async () => {
