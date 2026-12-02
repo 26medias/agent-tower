@@ -467,6 +467,13 @@ An employee that is blocked and waits for the operator (a `sudo` command, a deci
 calls the MCP tool `ask_operator(text)`. The app keeps the request in memory and shows it until
 the operator clears it. A restart of the app drops the requests.
 
+**Changed in W1.6 (`docs/ipc-w1.md` section 2).** A request is now an open question of the
+store: `id` is the ID of the question, a restart keeps it, `text` is the subject and the context
+(2,000 characters at most), and an employee can have 3 (a call with another subject adds a
+question; a call with the same subject updates it). `operator_request_clear` marks the question
+`answered` with no message to the agent (the operator answered in the terminal). The dialog of
+W1.7 replaces `requests` and `operator_request_clear`.
+
 ```ts
 interface OperatorRequest {
     id: number;          // unique in this app run

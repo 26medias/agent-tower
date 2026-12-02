@@ -85,7 +85,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
-pub use attention::{OperatorAsked, OperatorRequest, REQUEST_MAX_CHARS, request_body};
+pub use attention::{
+    CHOICE_MAX_CHARS, CHOICES_MAX, CONTEXT_MAX_CHARS, OPEN_QUESTIONS_MAX, OperatorAsked,
+    OperatorQuestion, OperatorRequest, REQUEST_MAX_CHARS, SUBJECT_MAX_CHARS, answer_text,
+    closed_text, request_body, talk_text,
+};
 pub use bus::{
     EXCHANGE_LIMIT, EXCHANGE_NOTE_AT, EXCHANGE_WINDOW, START_LIMIT, START_WINDOW, STOP_HOOK_HEADER,
     TestHooks,
@@ -312,7 +316,8 @@ pub struct FloorView {
     /// The employees that had a live session at the last close of the app, that have no live
     /// session now, and that can resume (M3). The order is the order of the resume: managers first.
     pub resumable: Vec<String>,
-    /// The open requests of the employees for the operator, oldest first (memory only).
+    /// The open questions of the employees for the operator, as requests, oldest first (W1.6:
+    /// from the store).
     pub requests: Vec<OperatorRequest>,
     /// The background resume of the last team runs now (M3).
     pub resume_progress: Option<ResumeProgress>,
@@ -362,6 +367,9 @@ pub trait Observer: Send + Sync {
     /// A task was made or changed, or an event was added (by a tool of an employee or by a
     /// command of the operator). `path` is the key of the floor. The default does nothing.
     fn tasks_changed(&self, _path: &Path) {}
+    /// A question for the operator was added, changed, answered, closed or withdrawn (W1.6).
+    /// The default does nothing.
+    fn questions_changed(&self, _path: &Path) {}
     /// Something that the operator must see, and that is not a state of a session or a task: a
     /// merge that was blocked, or a session that the resume of the team could not start. `kind`
     /// is `task_blocked`, `resume_failed` or `sandbox_down`. `text` is the message. The default does nothing.
@@ -506,8 +514,6 @@ struct FloorHandle {
     git: Mutex<()>,
     /// The resume of the last team that runs now (memory only).
     resume: Mutex<Option<ResumeProgress>>,
-    /// The open requests for the operator (memory only, see `attention.rs`).
-    requests: Mutex<Vec<OperatorRequest>>,
     /// The watcher told the observer that the folder is gone, and did not tell yet that it is
     /// back (see `floor_watch`).
     announced_gone: AtomicBool,
@@ -527,7 +533,6 @@ impl FloorHandle {
             logo: Mutex::default(),
             git: Mutex::new(()),
             resume: Mutex::new(None),
-            requests: Mutex::default(),
             announced_gone: AtomicBool::new(false),
             stale: AtomicBool::new(false),
             last_view: Mutex::new(None),
@@ -1193,6 +1198,7 @@ impl TowerCore {
         } else {
             resume::resumable_slugs(&marks, &loaded.employees, &sessions, &other_cli)
         };
+        let requests = self.open_requests(floor, &loaded.employees);
         let view = FloorView {
             path: floor.path.clone(),
             name,
@@ -1207,7 +1213,7 @@ impl TowerCore {
             setup_session_id,
             defaults,
             resumable,
-            requests: locked(&floor.requests).clone(),
+            requests,
             resume_progress,
             gone: false,
         };

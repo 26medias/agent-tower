@@ -73,7 +73,11 @@ interface OperatorQuestion {
 
 A CLI permission prompt (a session in `question`) is an item of the same queue in the UI (G6). It is not in `questions_list`: the UI makes it from `SessionView.status`, and it only opens the terminal.
 
-`FloorView.requests`, the event `operator-request` and the command `operator_request_clear` (`docs/ipc-final.md`) stay until W1.6, which replaces them with the queue. W1.6 removes them.
+`FloorView.requests`, the event `operator-request` and the command `operator_request_clear` (`docs/ipc-final.md`) stay until the dialog of W1.7, so the operator can see and clear a question in the request list of today. Since W1.6 they are made from the open questions of the store (see the note in `docs/ipc-final.md`). W1.7 removes them.
+
+Until W1.12, `question_talk` sends its text as a message from the operator (the delivery of messages of today), not as operator input by the delivery of Part A.
+
+An answer, a close and a talk reach the agent as a message with the header `[message from the operator]`. The body has `> ` before each line, as in every message. The last line tells the agent not to answer with `send` and to call `ask_operator` if it needs more. An employee with no live session is started for it; the start is not counted.
 
 Built in: W1.6 (the store, the commands in `src-tauri`), W1.7 (the dialog), W1.12 (`question_talk`).
 

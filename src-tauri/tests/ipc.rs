@@ -180,6 +180,7 @@ fn app_full(watch: Option<Duration>, tools: Option<&Path>) -> App {
         "tasks-changed",
         "notice",
         "message-delivered",
+        "questions-changed",
     ] {
         let events = Arc::clone(&events);
         app.listen(name, move |event| {
@@ -1544,4 +1545,129 @@ fn a_question_makes_one_notification_and_the_switch_stops_it() {
     }
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(count(), 1, "the switch is off: no second notification");
+}
+
+/// `docs/ipc-w1.md` section 2 (W1.6): an agent asks with `ask_operator`, and the operator reads,
+/// answers and closes the question through the IPC, with the names and the shapes of the
+/// contract. Each change sends `questions-changed`. The request list of today shows the question.
+#[test]
+fn the_question_commands_work_through_the_ipc_with_the_contract_shapes() {
+    let app = app();
+    let path = app.path();
+    app.call("floor_create", json!({ "path": path, "name": "Tower" }))
+        .unwrap();
+    app.call(
+        "session_start",
+        json!({ "path": path, "slug": "ceo", "firstMessage": null, "rows": 24, "cols": 80 }),
+    )
+    .unwrap();
+    let token = app
+        .tokens
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .rev()
+        .find(|(slug, _)| slug == "ceo")
+        .map(|(_, token)| token.clone())
+        .expect("the session has a token");
+    let asked = mcp_call(
+        &app.mcp_url,
+        &token,
+        "ask_operator",
+        json!({"subject": "Which colour?", "context": "For the logo.", "choices": ["Teal", "Orange"]}),
+    );
+    assert_eq!(asked["result"]["isError"], false, "{asked}");
+    app.wait_named("questions-changed", "the question", |e| {
+        e == &json!({"path": path})
+    });
+
+    let list = app.call("questions_list", json!({ "path": path })).unwrap();
+    let question = &list[0];
+    let id = question["id"].as_i64().unwrap();
+    let mut keys: Vec<&str> = question
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "allowText",
+            "answer",
+            "answeredAt",
+            "askedAt",
+            "choices",
+            "context",
+            "id",
+            "name",
+            "path",
+            "role",
+            "slug",
+            "state",
+            "subject",
+            "taskId"
+        ]
+    );
+    assert_eq!(question["path"], json!(path));
+    assert_eq!(question["slug"], "ceo");
+    assert_eq!(question["subject"], "Which colour?");
+    assert_eq!(question["choices"], json!(["Teal", "Orange"]));
+    assert_eq!(question["allowText"], false);
+    assert_eq!(question["state"], "open");
+    // The request list of today shows it.
+    let floor = app.call("floor_open", json!({ "path": path })).unwrap();
+    assert_eq!(floor["requests"][0]["id"], json!(id));
+
+    // The errors are texts with the prefixes of the contract.
+    let bad = app
+        .call(
+            "question_answer",
+            json!({ "path": path, "id": id, "choice": "Pink", "text": null }),
+        )
+        .unwrap_err();
+    assert!(bad.starts_with("BAD_ARGS:"), "{bad}");
+    let missing = app
+        .call("question_close", json!({ "path": path, "id": 999 }))
+        .unwrap_err();
+    assert!(missing.starts_with("NOT_FOUND:"), "{missing}");
+
+    let answered = app
+        .call(
+            "question_answer",
+            json!({ "path": path, "id": id, "choice": "Teal", "text": null }),
+        )
+        .unwrap();
+    assert_eq!(answered["state"], "answered");
+    assert_eq!(
+        answered["answer"],
+        "Answer to your question \"Which colour?\": Teal."
+    );
+    let again = app
+        .call("question_close", json!({ "path": path, "id": id }))
+        .unwrap_err();
+    assert!(again.starts_with("NOT_OPEN:"), "{again}");
+    assert_eq!(
+        app.call("questions_list", json!({ "path": path })).unwrap(),
+        json!([])
+    );
+
+    // `operator_request_clear` of today ends a question too.
+    let second = mcp_call(
+        &app.mcp_url,
+        &token,
+        "ask_operator",
+        json!({"text": "Run sudo x"}),
+    );
+    assert_eq!(second["result"]["isError"], false, "{second}");
+    let id = app.call("questions_list", json!({ "path": path })).unwrap()[0]["id"].clone();
+    app.call("operator_request_clear", json!({ "path": path, "id": id }))
+        .unwrap();
+    assert_eq!(
+        app.call("questions_list", json!({ "path": path })).unwrap(),
+        json!([])
+    );
+    let count = app.events_named("questions-changed").len();
+    assert!(count >= 3, "each change sends the event: {count}");
 }

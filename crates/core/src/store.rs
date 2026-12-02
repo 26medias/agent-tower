@@ -388,6 +388,23 @@ const MIGRATIONS: &[&str] = &[
     // start. NULL: the default of the CLI, or a row before W1.5.
     "ALTER TABLE sessions ADD COLUMN model TEXT;
     ALTER TABLE sessions ADD COLUMN effort TEXT;",
+    // 7 -> 8 (W1.6, W spec C.3): the questions of the employees for the operator. A restart keeps
+    // them. `choices` is a JSON list of texts. `state` is `open`, `discussing`, `answered`,
+    // `closed` (the operator, with no answer) or `withdrawn` (the agent).
+    "CREATE TABLE operator_questions (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        slug        TEXT NOT NULL,
+        subject     TEXT NOT NULL,
+        context     TEXT NOT NULL,
+        choices     TEXT NOT NULL,
+        allow_text  INTEGER NOT NULL,
+        task_id     INTEGER,
+        asked_at    INTEGER NOT NULL,
+        state       TEXT NOT NULL,
+        answer      TEXT,
+        answered_at INTEGER
+    );
+    CREATE INDEX operator_questions_by_state ON operator_questions (state, slug);",
 ];
 
 /// Schema version that this build writes and reads.
@@ -1745,6 +1762,210 @@ impl FloorList {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The questions for the operator (W spec C.3)
+// ---------------------------------------------------------------------------------------------
+
+/// The state of a question for the operator (W spec C.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuestionState {
+    Open,
+    /// The operator talks about it with the agent ("Talk about it").
+    Discussing,
+    Answered,
+    /// The operator closed it with no answer.
+    Closed,
+    /// The agent closed it (`withdraw_question`).
+    Withdrawn,
+}
+
+impl QuestionState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            QuestionState::Open => "open",
+            QuestionState::Discussing => "discussing",
+            QuestionState::Answered => "answered",
+            QuestionState::Closed => "closed",
+            QuestionState::Withdrawn => "withdrawn",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<QuestionState> {
+        Some(match text {
+            "open" => QuestionState::Open,
+            "discussing" => QuestionState::Discussing,
+            "answered" => QuestionState::Answered,
+            "closed" => QuestionState::Closed,
+            "withdrawn" => QuestionState::Withdrawn,
+            _ => return None,
+        })
+    }
+
+    /// `open` and `discussing`: the question waits for the operator.
+    pub fn is_open(self) -> bool {
+        matches!(self, QuestionState::Open | QuestionState::Discussing)
+    }
+}
+
+/// One row of `operator_questions`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestionRecord {
+    pub id: i64,
+    pub slug: String,
+    pub subject: String,
+    pub context: String,
+    pub choices: Vec<String>,
+    pub allow_text: bool,
+    pub task_id: Option<i64>,
+    /// Unix milliseconds.
+    pub asked_at: i64,
+    pub state: QuestionState,
+    /// The text that went to the agent, for `answered`.
+    pub answer: Option<String>,
+    pub answered_at: Option<i64>,
+}
+
+/// The content of a question that an agent asks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestionAsk {
+    pub subject: String,
+    pub context: String,
+    pub choices: Vec<String>,
+    pub allow_text: bool,
+    pub task_id: Option<i64>,
+}
+
+/// What `ask_question` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    /// A new question, with its ID.
+    New(i64),
+    /// An open question with the same subject was updated.
+    Updated(i64),
+    /// The employee has `limit` open questions already. Nothing was stored.
+    Full,
+}
+
+const QUESTION_COLUMNS: &str = "id, slug, subject, context, choices, allow_text, task_id, asked_at, state, answer, answered_at";
+
+fn question_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<QuestionRecord> {
+    let choices: String = row.get(4)?;
+    let state: String = row.get(8)?;
+    Ok(QuestionRecord {
+        id: row.get(0)?,
+        slug: row.get(1)?,
+        subject: row.get(2)?,
+        context: row.get(3)?,
+        choices: serde_json::from_str(&choices).unwrap_or_default(),
+        allow_text: row.get(5)?,
+        task_id: row.get(6)?,
+        asked_at: row.get(7)?,
+        // An unknown word (a later build) reads as closed: the question is not shown.
+        state: QuestionState::parse(&state).unwrap_or(QuestionState::Closed),
+        answer: row.get(9)?,
+        answered_at: row.get(10)?,
+    })
+}
+
+impl Database {
+    /// Store a question of `slug`, in one transaction. An open question of `slug` with the same
+    /// subject (case and outer spaces do not count) is updated, and keeps its ID and its time.
+    /// Else a new question is stored, when `slug` has fewer than `limit` open questions.
+    pub fn ask_question(
+        &self,
+        slug: &str,
+        ask: &QuestionAsk,
+        at: i64,
+        limit: usize,
+    ) -> Result<Asked, StoreError> {
+        let tx = self.write_transaction()?;
+        let open: Vec<(i64, String)> = {
+            let mut statement = tx.prepare(
+                "SELECT id, subject FROM operator_questions
+                 WHERE slug = ?1 AND state IN ('open', 'discussing') ORDER BY id",
+            )?;
+            let rows = statement.query_map(params![slug], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let key = |text: &str| text.trim().to_lowercase();
+        let choices = serde_json::to_string(&ask.choices).unwrap_or_else(|_| "[]".to_owned());
+        let asked = if let Some((id, _)) = open.iter().find(|(_, s)| key(s) == key(&ask.subject)) {
+            tx.execute(
+                "UPDATE operator_questions SET subject = ?2, context = ?3, choices = ?4,
+                     allow_text = ?5, task_id = ?6 WHERE id = ?1",
+                params![
+                    id,
+                    ask.subject,
+                    ask.context,
+                    choices,
+                    ask.allow_text,
+                    ask.task_id
+                ],
+            )?;
+            Asked::Updated(*id)
+        } else if open.len() >= limit {
+            Asked::Full
+        } else {
+            tx.execute(
+                "INSERT INTO operator_questions
+                     (slug, subject, context, choices, allow_text, task_id, asked_at, state)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'open')",
+                params![
+                    slug,
+                    ask.subject,
+                    ask.context,
+                    choices,
+                    ask.allow_text,
+                    ask.task_id,
+                    at
+                ],
+            )?;
+            Asked::New(tx.last_insert_rowid())
+        };
+        tx.commit()?;
+        Ok(asked)
+    }
+
+    /// One question, or `None`.
+    pub fn question(&self, id: i64) -> Result<Option<QuestionRecord>, StoreError> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {QUESTION_COLUMNS} FROM operator_questions WHERE id = ?1"),
+                params![id],
+                question_from_row,
+            )
+            .optional()?)
+    }
+
+    /// The questions in `open` or `discussing`, oldest first.
+    pub fn open_questions(&self) -> Result<Vec<QuestionRecord>, StoreError> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT {QUESTION_COLUMNS} FROM operator_questions
+             WHERE state IN ('open', 'discussing') ORDER BY id"
+        ))?;
+        let rows = statement.query_map([], question_from_row)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// Move an open question (`open` or `discussing`) to `state`. `answer` and `at` are stored
+    /// for an end state. Returns `false` when the question is not open: nothing changed.
+    pub fn set_question_state(
+        &self,
+        id: i64,
+        state: QuestionState,
+        answer: Option<&str>,
+        at: Option<i64>,
+    ) -> Result<bool, StoreError> {
+        let changed = self.conn.execute(
+            "UPDATE operator_questions SET state = ?2, answer = ?3, answered_at = ?4
+             WHERE id = ?1 AND state IN ('open', 'discussing')",
+            params![id, state.as_str(), answer, at],
+        )?;
+        Ok(changed == 1)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2335,8 +2556,8 @@ mod tests {
         let tables: Vec<_> = schema.iter().filter(|s| s.starts_with("table:")).collect();
         assert_eq!(
             tables.len(),
-            8,
-            "sessions, status_events, messages, tasks, task_events, resume_marks, stop_marks, sqlite_sequence: {tables:?}"
+            9,
+            "sessions, status_events, messages, tasks, task_events, resume_marks, stop_marks, operator_questions, sqlite_sequence: {tables:?}"
         );
         drop(first);
 
@@ -2380,7 +2601,7 @@ mod tests {
         assert!(!Database::backup_path(&path, 4).exists());
         assert!(!Database::backup_path(&path, 5).exists());
         assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
-        assert_eq!(SCHEMA_VERSION, 7);
+        assert_eq!(SCHEMA_VERSION, 8);
         let old = db.all_messages().unwrap();
         assert_eq!(old.len(), 2);
         assert_eq!(
@@ -2497,6 +2718,71 @@ mod tests {
     }
 
     /// T-29: a version 4 file keeps its sessions. An old row has no CLI, a new row has one.
+    /// W1.6 (W spec C.3): a version 7 file gets the table `operator_questions`, with the copy
+    /// `floor.db.before-v8` first (T-29). The rules of `ask_question`: an update by subject, and
+    /// the limit of open questions.
+    #[test]
+    fn a_version_7_database_migrates_to_version_8_and_keeps_questions() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("floor.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            for step in &MIGRATIONS[..7] {
+                conn.execute_batch(step).unwrap();
+            }
+            conn.execute_batch("PRAGMA user_version = 7;").unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 8);
+        assert!(Database::backup_path(&path, 8).exists());
+        let ask = |subject: &str| QuestionAsk {
+            subject: subject.to_owned(),
+            context: String::new(),
+            choices: vec!["A".to_owned(), "B".to_owned()],
+            allow_text: false,
+            task_id: None,
+        };
+        let Asked::New(first) = db.ask_question("eng", &ask("One?"), 1, 2).unwrap() else {
+            panic!("a new question");
+        };
+        assert_eq!(
+            db.ask_question("eng", &ask(" one? "), 2, 2).unwrap(),
+            Asked::Updated(first)
+        );
+        assert!(matches!(
+            db.ask_question("eng", &ask("Two?"), 3, 2).unwrap(),
+            Asked::New(_)
+        ));
+        assert_eq!(
+            db.ask_question("eng", &ask("Three?"), 4, 2).unwrap(),
+            Asked::Full
+        );
+        assert!(matches!(
+            db.ask_question("pm", &ask("Three?"), 5, 2).unwrap(),
+            Asked::New(_)
+        ));
+        drop(db);
+        let again = Database::open(&path).unwrap();
+        let open = again.open_questions().unwrap();
+        assert_eq!(open.len(), 3, "the questions are in the file");
+        assert_eq!(open[0].choices, ["A", "B"]);
+        assert!(
+            again
+                .set_question_state(first, QuestionState::Answered, Some("x"), Some(9))
+                .unwrap()
+        );
+        assert!(
+            !again
+                .set_question_state(first, QuestionState::Closed, None, None)
+                .unwrap(),
+            "ended"
+        );
+        assert_eq!(
+            again.question(first).unwrap().unwrap().answer.as_deref(),
+            Some("x")
+        );
+    }
+
     /// W1.5 (W spec C.4): a version 6 file gets `sessions.model` and `sessions.effort`, with the
     /// copy `floor.db.before-v7` first (T-29). An old row reads as `None`; a new row keeps them.
     #[test]
@@ -2516,7 +2802,7 @@ mod tests {
             .unwrap();
         }
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 7);
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         let backup = Database::backup_path(&path, 7);
         assert_eq!(backup.file_name().unwrap(), "floor.db.before-v7");
         let version: i64 = Connection::open(&backup)

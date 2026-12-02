@@ -13,9 +13,9 @@
 //!   so the last size wins). It is one ioctl.
 
 use crate::views::{
-    AttachResult, Cli, Employee, FloorDefaults, FloorEntry, FloorView, ModelCatalog, OutputMessage,
-    PermissionsSaved, ProgramTestResult, Programs, ResumeProgress, SandboxProbe, SessionView,
-    Settings, TaskDetail, TaskDiff, TaskMerge, TaskStatus, TaskView,
+    AttachResult, Cli, Employee, FloorDefaults, FloorEntry, FloorView, ModelCatalog,
+    OperatorQuestion, OutputMessage, PermissionsSaved, ProgramTestResult, Programs, ResumeProgress,
+    SandboxProbe, SessionView, Settings, TaskDetail, TaskDiff, TaskMerge, TaskStatus, TaskView,
 };
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -577,6 +577,67 @@ pub async fn floor_permissions_proposed(
 pub async fn team_resume(tower: State<'_, Shared>, path: String) -> Result<ResumeProgress, String> {
     blocking(&tower, move |t| {
         t.team_resume(&path_of(&path)).map(ResumeProgress::from)
+    })
+    .await
+}
+
+/// The open questions of the floor, oldest first (`docs/ipc-w1.md` section 2).
+#[tauri::command]
+pub async fn questions_list(
+    tower: State<'_, Shared>,
+    path: String,
+) -> Result<Vec<OperatorQuestion>, String> {
+    blocking(&tower, move |t| {
+        let floor = path_of(&path);
+        Ok(t.questions_list(&floor)?
+            .into_iter()
+            .map(|q| OperatorQuestion::new(&floor, q))
+            .collect())
+    })
+    .await
+}
+
+/// The operator answers a question (`docs/ipc-w1.md` section 2).
+#[tauri::command]
+pub async fn question_answer(
+    tower: State<'_, Shared>,
+    path: String,
+    id: i64,
+    choice: Option<String>,
+    text: Option<String>,
+) -> Result<OperatorQuestion, String> {
+    blocking(&tower, move |t| {
+        let floor = path_of(&path);
+        let q = t.question_answer(&floor, id, choice.as_deref(), text.as_deref())?;
+        Ok(OperatorQuestion::new(&floor, q))
+    })
+    .await
+}
+
+/// The operator closes a question with no answer (`docs/ipc-w1.md` section 2).
+#[tauri::command]
+pub async fn question_close(
+    tower: State<'_, Shared>,
+    path: String,
+    id: i64,
+) -> Result<OperatorQuestion, String> {
+    blocking(&tower, move |t| {
+        let floor = path_of(&path);
+        Ok(OperatorQuestion::new(&floor, t.question_close(&floor, id)?))
+    })
+    .await
+}
+
+/// "Talk about it" (`docs/ipc-w1.md` section 2).
+#[tauri::command]
+pub async fn question_talk(
+    tower: State<'_, Shared>,
+    path: String,
+    id: i64,
+) -> Result<OperatorQuestion, String> {
+    blocking(&tower, move |t| {
+        let floor = path_of(&path);
+        Ok(OperatorQuestion::new(&floor, t.question_talk(&floor, id)?))
     })
     .await
 }
