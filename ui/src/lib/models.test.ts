@@ -14,6 +14,7 @@ import {
     modelChoices,
     modelDisplay,
     modelText,
+    sessionLine,
 } from "./models";
 import type { FloorDefaults, ModelCatalog, ModelOption } from "./types";
 
@@ -205,5 +206,41 @@ describe("OpenCode", () => {
         expect(floorDefaultLabel(defaults, "opencode")).toBe("floor default (zai-coding-plan/glm-5.4)");
         expect(modelDisplay({ cli: "opencode", model: null }, defaults)).toBe("zai-coding-plan/glm-5.4 (floor default)");
         expect(modelDisplay({ cli: "opencode", model: null }, none)).toBe("CLI default");
+    });
+});
+
+describe("sessionLine (W1.5, W note 2)", () => {
+    const none: FloorDefaults = { cli: null, model: null, effort: null, policy: null };
+    const claude = { cli: "claude" as const, model: null, effort: null, accountTools: false };
+    const codex = { cli: "codex" as const, model: "gpt-6-luna", effort: "high", accountTools: true };
+
+    it("shows the reported model of a live session, with the configured one in the tooltip when it differs", () => {
+        const line = sessionLine(
+            { status: "idle", cli: "claude", model: "haiku", effort: null, reportedModel: "claude-haiku-5-5", accountTools: false },
+            claude,
+            none,
+        );
+        expect(line).toEqual({ cli: "claude", model: "claude-haiku-5-5", title: "Model reported by Claude. Configured: haiku.", online: false });
+    });
+
+    it("shows the model of the start before a report, with 'default' for no model", () => {
+        const line = sessionLine({ status: "starting", cli: "claude", model: null, effort: null, reportedModel: null }, claude, none);
+        expect(line?.model).toBe("default");
+        expect(line?.title).toBe("Configured model. The CLI can use another one after /model.");
+    });
+
+    it("shows the employee file for a stopped session, with the effort and the online mark", () => {
+        const line = sessionLine({ status: "stopped", cli: "claude", model: "opus", reportedModel: "x" }, codex, none);
+        expect(line).toEqual({ cli: "codex", model: "gpt-6-luna · high", title: "Configured model. The CLI can use another one after /model.", online: true });
+    });
+
+    it("keeps '(floor default)' when the floor default fills the model, and shows nothing for the setup session", () => {
+        const line = sessionLine({ status: "stopped" }, claude, { ...none, model: "haiku" });
+        expect(line?.model).toBe("haiku (floor default)");
+        expect(sessionLine({ status: "idle" }, undefined, none)).toBeNull();
+    });
+
+    it("uses the employee file for a live session with no stored CLI (a row before W1.5)", () => {
+        expect(sessionLine({ status: "idle", cli: null }, codex, none)?.cli).toBe("codex");
     });
 });

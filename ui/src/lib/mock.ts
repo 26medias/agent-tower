@@ -918,7 +918,14 @@ export function createMockBackend(): Backend {
         };
         sessions.set(s.view.sessionId, s);
         if (config().startingText) text(s, config().startingText as string);
-        s.onReady.push(() => banner(s, emp));
+        s.onReady.push(() => {
+            // W1.5: Claude reports its model in `SessionStart`, Codex in each event. OpenCode: none.
+            if (emp.cli !== "opencode") {
+                s.view.reportedModel = s.view.model ?? (emp.cli === "claude" ? "claude-sonnet-5-5" : "gpt-6-luna");
+                changed(s);
+            }
+            banner(s, emp);
+        });
         changed(s);
         schedule(s);
         return { ...s.view };

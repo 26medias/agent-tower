@@ -132,3 +132,61 @@ export function modelDisplay(
     const fallback = defaultModelFor(defaults, employee.cli);
     return fallback ? `${fallback} (floor default)` : "CLI default";
 }
+
+/** The name of a CLI in a text for the operator (W note 2). */
+export const CLI_NAMES: Record<CliKind, string> = { claude: "Claude", codex: "Codex", opencode: "OpenCode" };
+
+/** The second line of a session tab (W note 2, W spec C.4): `<CLI> · <model>`, and its tooltip. */
+export interface SessionLine {
+    cli: CliKind;
+    /** The model, then the effort when there is one: "opus · high". */
+    model: string;
+    title: string;
+    /** The online tools of the account are on (W note 2.1): the line ends with "online". */
+    online: boolean;
+}
+
+const CONFIGURED = "Configured model. The CLI can use another one after /model.";
+
+/**
+ * The line for a session. A live session shows the model that its CLI reported, else the values
+ * that the app gave at its start. A stopped session, or one with no stored CLI, shows the employee
+ * file. "default" stands for no model; "(floor default)" says that the floor default fills it.
+ * `null` when there is nothing to show (the setup session).
+ */
+export function sessionLine(
+    session: {
+        status: string;
+        cli?: CliKind | null;
+        model?: string | null;
+        effort?: string | null;
+        reportedModel?: string | null;
+        accountTools?: boolean | null;
+    },
+    employee: { cli: CliKind; model: string | null; effort: string | null; accountTools?: boolean } | undefined,
+    defaults: FloorDefaults | null | undefined,
+): SessionLine | null {
+    const withEffort = (model: string, effort: string | null | undefined) => (effort ? `${model} · ${effort}` : model);
+    if (session.status !== "stopped" && session.cli) {
+        const cli = session.cli;
+        const online = session.accountTools === true;
+        if (session.reportedModel) {
+            const configured = session.model && session.model !== session.reportedModel ? ` Configured: ${session.model}.` : "";
+            return {
+                cli,
+                model: withEffort(session.reportedModel, session.effort),
+                title: `Model reported by ${CLI_NAMES[cli]}.${configured}`,
+                online,
+            };
+        }
+        return { cli, model: withEffort(session.model || "default", session.effort), title: CONFIGURED, online };
+    }
+    if (!employee) return null;
+    const shown = modelDisplay(employee, defaults);
+    return {
+        cli: employee.cli,
+        model: withEffort(shown === "CLI default" ? "default" : shown, employee.effort),
+        title: CONFIGURED,
+        online: employee.cli !== "opencode" && employee.accountTools === true,
+    };
+}

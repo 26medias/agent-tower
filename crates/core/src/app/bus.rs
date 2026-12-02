@@ -1337,16 +1337,36 @@ impl TowerCore {
         let rows: Vec<Value> = team
             .iter()
             .map(|e| {
+                // W spec C.4: the CLI and the model of the live session, as the app gave them at
+                // its start, or of the employee file when no session runs. `model: null` is the
+                // default of the CLI. `reported_model` is the model that the CLI reported.
+                let view = self.live_of(&floor.path, &e.slug).map(|live| live.view());
+                let (cli, model, effort, reported_model, account_tools) = match &view {
+                    Some(v) => (
+                        v.cli.unwrap_or(e.cli),
+                        v.model.clone(),
+                        v.effort.clone(),
+                        v.reported_model.clone(),
+                        v.account_tools,
+                    ),
+                    None => (
+                        e.cli,
+                        e.model.clone().filter(|m| !m.trim().is_empty()),
+                        e.effort.clone().filter(|m| !m.trim().is_empty()),
+                        None,
+                        (e.cli != crate::model::CliKind::Opencode).then_some(e.account_tools),
+                    ),
+                };
                 json!({
                     "slug": e.slug,
                     "name": e.name,
                     "role": e.role,
                     "manager": e.manager,
-                    "cli": match e.cli {
-                        crate::model::CliKind::Claude => "claude",
-                        crate::model::CliKind::Codex => "codex",
-                        crate::model::CliKind::Opencode => "opencode",
-                    },
+                    "cli": cli.as_str(),
+                    "model": model,
+                    "effort": effort,
+                    "reported_model": reported_model,
+                    "account_tools": account_tools,
                     "status": self.status_text(&floor.path, &e.slug),
                     "you": e.slug == who.slug,
                     "you_may_start": may_start(&who.slug, &e.slug, &team),

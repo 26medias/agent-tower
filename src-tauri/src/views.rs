@@ -164,8 +164,7 @@ pub struct SessionView {
     pub draft: bool,
     pub message_waiting: bool,
     pub can_resume: bool,
-    // W1 (`docs/ipc-w1.md` section 1). The core fills them in W1.4, W1.5 and W1.9; until then
-    // they have a fixed empty value.
+    // W1 (`docs/ipc-w1.md` section 1). `messageInInputBox` has a fixed `false` until W1.9.
     pub cli: Option<Cli>,
     pub model: Option<String>,
     pub effort: Option<String>,
@@ -184,10 +183,10 @@ impl From<&app::SessionView> for SessionView {
             draft: view.draft,
             message_waiting: view.message_waiting,
             can_resume: view.can_resume,
-            cli: None,
-            model: None,
-            effort: None,
-            reported_model: None,
+            cli: view.cli.map(Cli::from),
+            model: view.model.clone(),
+            effort: view.effort.clone(),
+            reported_model: view.reported_model.clone(),
             account_tools: view.account_tools,
             message_in_input_box: false,
         }
