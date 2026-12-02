@@ -524,3 +524,27 @@ describe("mock: the draft rule and terminal answers (W1.2, like T-38 in the core
         expect(await draft()).toBe(true);
     });
 });
+
+describe("mock: the proposals of the Floor Manager (docs/ipc-w1.md section 5)", () => {
+    it("shows a raise in the floor view, applies it on accept, and drops it on refuse", async () => {
+        const b = createMockBackend();
+        const first = await b.invoke<FloorView>("floor_open", { path: FLOOR });
+        expect(first.proposals).toEqual([]);
+        const slug = first.employees[1].slug;
+        const before = first.employees[1].policy;
+        control().proposeRaise(FLOOR, { slug, permission: { from: before, to: "edit_in_worktree" }, accountTools: false });
+        const shown = await b.invoke<FloorView>("floor_open", { path: FLOOR });
+        expect(shown.proposals?.map((p) => p.slug)).toEqual([slug]);
+        expect(shown.employees[1].policy).toBe(before);
+
+        const accepted = await b.invoke<FloorView>("proposal_accept", { path: FLOOR, slug });
+        expect(accepted.proposals).toEqual([]);
+        expect(accepted.employees[1].policy).toBe("edit_in_worktree");
+        expect(await rejected(b.invoke("proposal_accept", { path: FLOOR, slug }))).toMatch(/^REFUSED: /);
+
+        control().proposeRaise(FLOOR, { slug, permission: null, accountTools: true });
+        const refused = await b.invoke<FloorView>("proposal_refuse", { path: FLOOR, slug });
+        expect(refused.proposals).toEqual([]);
+        expect(refused.employees[1].accountTools ?? false).toBe(false);
+    });
+});

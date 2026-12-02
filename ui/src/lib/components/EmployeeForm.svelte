@@ -12,6 +12,7 @@
     } from "$lib/models";
     import { modal } from "$lib/modal";
     import ActionError from "./ActionError.svelte";
+    import ConfirmButton from "./ConfirmButton.svelte";
     import { OPENCODE_POLICY_HELP, POLICY_IDS, POLICY_INFO, defaultManager } from "$lib/policies";
     import { isValidSlug, slugify, uniqueSlug } from "$lib/slug";
     import { store } from "$lib/store.svelte";
@@ -57,6 +58,22 @@
               ? `Lets ${shownName} use the plugins and apps of your ChatGPT account. They act outside the floor, and Agent Tower does not check them. While it is off, a plugin of your own Codex config stays on only with the line \`enabled = true\`.`
               : "Not checked yet for OpenCode.",
     );
+    // A raise that the Floor Manager proposed for this employee waits for the operator (W note 3, test R-6).
+    const proposal = $derived(editing ? ((store.floorView?.proposals ?? []).find((p) => p.slug === slug) ?? null) : null);
+
+    async function answerProposal(accept: boolean): Promise<void> {
+        const raise = proposal;
+        if (!raise || busy || store.gone) return;
+        busy = true;
+        const done = await store.answerProposal(slug, accept);
+        busy = false;
+        // The form keeps its copy: after "Accept" it shows the accepted values, so a later "save" keeps them.
+        if (done && accept) {
+            if (raise.permission) policy = raise.permission.to;
+            if (raise.accountTools && cli !== "opencode") accountTools = true;
+        }
+    }
+
     // A live session keeps the value of its start: the change applies at the next start.
     const live = $derived(
         editing && (store.floorView?.sessions ?? []).some((s) => s.slug === slug && s.status !== "stopped"),
@@ -134,6 +151,23 @@
         }}
     >
         <h2>{editing ? "Edit employee" : "Add employee"}</h2>
+
+        {#if proposal}
+            <div class="proposal" role="group" aria-label="Proposal of the Floor Manager" data-testid="proposal">
+                {#if proposal.permission}
+                    <p data-testid="proposal-policy">
+                        Proposed by the Floor Manager: {POLICY_INFO[proposal.permission.from].label} → {POLICY_INFO[proposal.permission.to].label}.
+                    </p>
+                {/if}
+                {#if proposal.accountTools}
+                    <p data-testid="proposal-account-tools">Proposed by the Floor Manager: online tools of your account off → on.</p>
+                {/if}
+                <div class="proposal-buttons">
+                    <ConfirmButton label="Accept" confirmLabel="Sure?" disabled={busy || store.gone} onconfirm={() => void answerProposal(true)} />
+                    <button type="button" disabled={busy || store.gone} onclick={() => void answerProposal(false)}>Refuse</button>
+                </div>
+            </div>
+        {/if}
 
         <label>
             <span>Name</span>
@@ -344,6 +378,27 @@
         margin: -4px 0 0;
         color: var(--danger);
         font-size: 12px;
+    }
+
+    /* The proposal of the Floor Manager (W note 3): a box at the top, border 1 px --st-question. */
+    .proposal {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 6px 8px;
+        border: 1px solid var(--st-question);
+        border-radius: 6px;
+        font-size: 12px;
+    }
+
+    .proposal p {
+        margin: 0;
+    }
+
+    .proposal-buttons {
+        display: flex;
+        gap: 6px;
+        justify-content: flex-end;
     }
 
     .warn {

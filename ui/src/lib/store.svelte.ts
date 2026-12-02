@@ -1358,6 +1358,20 @@ class Store {
         }
     }
 
+    /** Accept or refuse the raise that the Floor Manager proposed for an employee (docs/ipc-w1.md section 5). */
+    async answerProposal(slug: string, accept: boolean): Promise<boolean> {
+        this.setActionError("employee", null);
+        const path = this.openPath;
+        if (!path) return false;
+        try {
+            this.applyView(await (accept ? ipc.proposalAccept(path, slug) : ipc.proposalRefuse(path, slug)));
+            return true;
+        } catch (e) {
+            this.failIn("employee", e);
+            return false;
+        }
+    }
+
     async removeEmployee(slug: string): Promise<void> {
         const path = this.openPath;
         if (!path) return;

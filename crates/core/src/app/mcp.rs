@@ -37,7 +37,7 @@
 //!
 //! The token is never written to a log, an error text or a response by this file.
 
-use super::bus::{Claim, Identity, tool_definitions};
+use super::bus::{Claim, Identity, tool_definitions, tools_of};
 use super::{TowerCore, locked};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -519,7 +519,7 @@ pub(super) fn rpc(
                 "serverInfo": {"name": "agent-tower", "version": env!("CARGO_PKG_VERSION")}
             })
         }
-        "tools/list" => json!({ "tools": tool_definitions() }),
+        "tools/list" => json!({ "tools": tools_of(who.scope) }),
         "tools/call" => {
             let Some(name) = params.get("name").and_then(Value::as_str) else {
                 return Some(error_answer(id, -32602, "the tool name is missing"));
