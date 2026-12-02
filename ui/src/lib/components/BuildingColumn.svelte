@@ -1,7 +1,7 @@
 <script lang="ts">
     // The left column: the building at the bottom, and a small toolbar under it with
-    // "open folder", "create" and the list of floors (with "forget"). The "Settings" button in the
-    // header opens the settings panel (it has the programs paths).
+    // "open folder", "create" and the list of floors (with "forget"). The logo and "Settings" are in
+    // the app bar (`TopStrip.svelte`) from V1-M1.
     import { tick } from "svelte";
     import { store } from "$lib/store.svelte";
     import { buildingScale } from "$lib/sizes";
@@ -53,34 +53,6 @@
 </script>
 
 <aside class="column">
-    <header>
-        <h1 class="logo">Agent Tower{#if store.version}<span class="version" title="The version of this build (commit)">v{store.version}</span>{/if}</h1>
-        <div class="tools">
-            {#if store.backend === "mock"}
-                <span class="mock" title="No Tauri found: the page uses the in-memory mock backend">mock</span>
-            {/if}
-            <button
-                type="button"
-                class="ghost settings"
-                title="Settings"
-                aria-label="Settings"
-                onclick={() => (store.settingsOpen = true)}
-            >
-                <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-                    <path
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linejoin="round"
-                        d="M10.3 2.5h3.4l.5 2.6 1.9.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.9 2.6.5v3.4l-2.6.5-.8 1.9 1.5 2.2-2.4 2.4-2.2-1.5-1.9.8-.5 2.6h-3.4l-.5-2.6-1.9-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.9-2.6-.5v-3.4l2.6-.5.8-1.9-1.5-2.2 2.4-2.4 2.2 1.5 1.9-.8z"
-                    />
-                    <circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2" />
-                </svg>
-                <span>Settings</span>
-            </button>
-        </div>
-    </header>
-
     <div class="scroll" bind:this={scroller} bind:clientWidth={areaW} bind:clientHeight={areaH}>
         <div class="tower">
             <Building {scale} />
@@ -192,53 +164,6 @@
         min-width: 0;
         background: var(--panel);
         border-right: 1px solid var(--line);
-    }
-
-    header {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: space-between;
-        align-items: center;
-        gap: 4px 8px;
-        padding: 10px 12px 4px;
-    }
-
-    .logo {
-        color: var(--accent);
-        font-size: 14px;
-    }
-
-    .version {
-        display: block;
-        margin-top: 2px;
-        color: var(--dim);
-        font-family: var(--mono);
-        font-size: 10px;
-        font-weight: 400;
-        letter-spacing: 0;
-        text-transform: none;
-    }
-
-    .tools {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-    }
-
-    button.settings {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 1px 6px;
-    }
-
-    .mock {
-        padding: 0 6px;
-        border: 1px solid var(--st-working);
-        border-radius: 4px;
-        color: var(--st-working);
-        font-size: 11px;
-        text-transform: uppercase;
     }
 
     /* The tower sits at the bottom of this area. With more floors than fit, the area scrolls. */

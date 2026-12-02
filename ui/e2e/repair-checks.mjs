@@ -148,7 +148,7 @@ export async function repairChecks({ page, check, url, shots }) {
     await page.waitForSelector(`.storey.on[data-path="${BIG}"]`);
     await page.waitForFunction((id) => document.querySelector(`.tab[data-session="${id}"].active`), piaId);
     check("B1: Open the terminal of the other row opens the other floor, then its tab, its employee and its terminal",
-        (await page.locator(".strip h2.name").innerText()) === "Big Office" && (await bar.getAttribute("data-slug")) === "pm" && (await focusInTerminal(piaId)),
+        (await page.locator("[data-testid=\"floor-menu\"] .name").innerText()) === "Big Office" && (await bar.getAttribute("data-slug")) === "pm" && (await focusInTerminal(piaId)),
         JSON.stringify({ slug: await bar.getAttribute("data-slug"), focus: await page.evaluate(() => document.activeElement?.tagName + "." + document.activeElement?.className), inView: await inView(piaId) }));
     await shot("b1-two-floors-1280.png");
     await M("setStatus", linId, "idle");
@@ -350,7 +350,7 @@ export async function repairChecks({ page, check, url, shots }) {
     check("D9: a floor row shows its live count and its questions", /1 live, 1 asks/.test((await rowOf(FLOOR).innerText()).replace(/\s+/g, " ")), (await rowOf(FLOOR).innerText()).replace(/\s+/g, " "));
     await rowOf("/home/demo/second").locator('[data-testid="floor-open"]').click();
     await page.waitForSelector('.storey.on[data-path="/home/demo/second"]');
-    check("D9: a click on a row of the Floors list opens that floor", (await page.locator(".strip h2.name").innerText()) === "Second Floor");
+    check("D9: a click on a row of the Floors list opens that floor", (await page.locator("[data-testid=\"floor-menu\"] .name").innerText()) === "Second Floor");
     await rowOf(BIG).locator("button:not(.floor-text)").click();
     await page.waitForTimeout(100);
     check("D9: the forget button has its own click: the first click asks and does not open the floor",
@@ -852,7 +852,7 @@ export async function repairChecks({ page, check, url, shots }) {
     await page.fill("#start-path", "/home/demo/second");
     await page.keyboard.press("Enter");
     await page.waitForSelector('.storey.on[data-path="/home/demo/second"]');
-    check("P1: a path in the card opens the floor", (await page.locator('[data-testid="empty-office"]').count()) === 0 && (await page.locator(".strip h2.name").innerText()) === "Second Floor");
+    check("P1: a path in the card opens the floor", (await page.locator('[data-testid="empty-office"]').count()) === 0 && (await page.locator("[data-testid=\"floor-menu\"] .name").innerText()) === "Second Floor");
 
     // ================= Wide windows (P7, P8) and the screenshots of each repaired screen =================
     async function screens(size, tag) {
@@ -1004,11 +1004,12 @@ export async function repairChecks({ page, check, url, shots }) {
     check("G1: the banner names the folder and says that the app cannot read or change the floor", flat(await banner.innerText()).includes(GONE_TEXT), flat(await banner.innerText()));
     check("G1: the banner has the buttons Forget this floor and Check again", (await banner.getByRole("button", { name: "Forget this floor" }).count()) === 1 && (await banner.getByRole("button", { name: "Check again" }).count()) === 1);
     // Changed on purpose (N1): the banner and the attention bar are two parts of the top strip, a row of fixed height.
+    // Changed on purpose (T-117): the strip is the app bar, above the whole layout, so the work area starts under it.
     const rows = await page.evaluate(() => {
         const r = (s) => document.querySelector(s).getBoundingClientRect();
         return { banner: r('[data-testid="gone-banner"]'), strip: r('[data-testid="top-strip"]'), office: r(".office"), work: r(".work"), attention: r('[data-testid="attention-bar"]') };
     });
-    check("G1: the banner is in the top strip: the one row at the top of the work area, above the office", rows.strip.top === rows.work.top && Math.abs(rows.strip.bottom - rows.office.top) < 1 && rows.strip.width >= rows.work.width - 1 && rows.banner.top >= rows.strip.top - 0.5 && rows.banner.bottom <= rows.strip.bottom + 0.5 && rows.strip.height === 30, JSON.stringify({ s: rows.strip.height, b: rows.banner.top, o: rows.office.top }));
+    check("G1: the banner is in the app bar (V1-M1): the one row at the top of the window, above the work area", rows.strip.top === 0 && Math.abs(rows.strip.bottom - rows.work.top) < 1 && Math.abs(rows.work.top - rows.office.top) < 1 && rows.strip.width >= rows.work.width - 1 && rows.banner.top >= rows.strip.top - 0.5 && rows.banner.bottom <= rows.strip.bottom + 0.5 && rows.strip.height === 30, JSON.stringify({ s: rows.strip.height, b: rows.banner.top, o: rows.office.top }));
     check("G1: with the attention bar the two share the strip: the bar is right of the banner and the strip did not grow", rows.banner.right <= rows.attention.left + 0.5 && rows.attention.bottom <= rows.strip.bottom + 0.5 && rows.strip.height === 30, JSON.stringify({ a: rows.attention.left, b: rows.banner.right }));
     // The storey shows "missing" at once: the list is read again, and the plate and the class change.
     await page.waitForSelector(`.storey.missing[data-path="${FLOOR}"]`);
@@ -1232,7 +1233,7 @@ export async function repairChecks({ page, check, url, shots }) {
     await page.fill("#floor-name", "Brand New");
     await page.locator(".toolbar .create button.primary").click();
     await page.waitForSelector('.storey.on[data-path="/home/demo/brand-new"]');
-    check("G3: create makes the floor and opens it", (await page.locator(".strip h2.name").innerText()) === "Brand New");
+    check("G3: create makes the floor and opens it", (await page.locator("[data-testid=\"floor-menu\"] .name").innerText()) === "Brand New");
 
     // ---- G4. Commands with no question: the object result, the warnings, the proposal, the new texts ----
     await fresh();

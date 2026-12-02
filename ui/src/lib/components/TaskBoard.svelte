@@ -120,7 +120,7 @@
                     type="button"
                     class="new"
                     aria-expanded={creating}
-                    disabled={store.openPath === null || (store.gone && !creating)}
+                    disabled={store.openKey === null || (store.gone && !creating)}
                     aria-label={narrow ? (creating ? "Cancel the new task" : "Make a new task") : undefined}
                     title={creating ? "Cancel" : (store.goneTitle("Make a new task"))}
                     onclick={() => (creating = !creating)}
@@ -139,7 +139,7 @@
             </button>
         </header>
 
-        {#if store.openPath === null}
+        {#if store.openKey === null}
             <p class="none">No floor is open.</p>
         {:else if store.openTaskId !== null}
             <TaskDetail />

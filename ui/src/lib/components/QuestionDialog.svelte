@@ -125,7 +125,7 @@
     }
 
     function openTask(path: string, id: number): void {
-        if (path !== store.openPath) return;
+        if (!store.isOpen(path)) return;
         onclose();
         store.openTask(id);
     }
@@ -149,7 +149,7 @@
     }
 
     function where(item: QueueItem): string {
-        return item.path === store.openPath ? "" : item.floorName;
+        return store.isOpen(item.path) ? "" : item.floorName;
     }
 </script>
 
@@ -202,7 +202,7 @@
                         <p class="meta">
                             {selected.floorName}{#if q.taskId !== null}
                                 ·
-                                <button type="button" class="link" disabled={selected.path !== store.openPath} onclick={() => openTask(selected.path, q.taskId!)}>T-{q.taskId}</button>{/if}
+                                <button type="button" class="link" disabled={!store.isOpen(selected.path)} onclick={() => openTask(selected.path, q.taskId!)}>T-{q.taskId}</button>{/if}
                         </p>
                         <p class="meta">{q.name} ({q.role}) asked at {clock(q.askedAt)}</p>
                         <h3 class="subject-big" data-testid="question-subject">{q.subject}</h3>

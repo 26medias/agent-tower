@@ -111,7 +111,7 @@
 
     // A new floor starts with the whole room.
     $effect(() => {
-        void store.openPath;
+        void store.openKey;
         view = fullView();
     });
 </script>

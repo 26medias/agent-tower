@@ -9,7 +9,7 @@
     import { activityTime, lineText, visibleActivity, type ActivityEntry } from "$lib/activity";
     import { store } from "$lib/store.svelte";
 
-    const lines = $derived(visibleActivity(store.activity, store.openPath));
+    const lines = $derived(visibleActivity(store.activity, store.floorView?.path ?? null));
 
     // The name of the employee is read when the line is drawn: a floor can bring its employees after its first event.
     const text = (line: ActivityEntry): string => lineText(line, (path, slug) => store.sessionLabel({ path, slug }));

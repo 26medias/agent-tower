@@ -64,7 +64,7 @@ export async function lastChecks({ page, check, url, shots }) {
         const none = await metrics();
         check(`N1 ${label}: with nothing to say the strip is a row of 30 px at the top and shows the name and the path`,
             none.strip[1] === 0 && none.strip[3] === 30 && Math.abs(none.strip[1] + none.strip[3] - none.office[1]) <= 0.5 &&
-                (await page.locator('[data-testid="top-strip"] h2.name').innerText()) === "Demo Tower" &&
+                (await page.locator('[data-testid="floor-menu"] .name').innerText()) === "Demo Tower" &&
                 (await page.locator('[data-testid="top-strip"] .path').innerText()) === FLOOR, JSON.stringify(none.strip));
         await shot(`n1-${label}-normal.png`);
 
@@ -152,7 +152,7 @@ export async function lastChecks({ page, check, url, shots }) {
     check("N3: one question on another floor says: 1 question: Pia (Project Manager)", /1 question: Pia \(Project Manager\)/.test(oneText), oneText);
     check("N3: the list of the floor was read once with floor_open (the call does not change the open floor)",
         (await page.evaluate(() => window.__towerMockCalls.filter((c) => c.command === "floor_open" && c.args.path === "/home/demo/big").length)) === 1 &&
-            (await page.locator('[data-testid="top-strip"] h2.name').innerText()) === "Demo Tower");
+            (await page.locator('[data-testid="floor-menu"] .name').innerText()) === "Demo Tower");
 
     // The tag chip: the name never touches the chip, and the chip is inside the tag.
     await fresh(SMALL);

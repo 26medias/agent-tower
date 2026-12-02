@@ -1,6 +1,6 @@
 <script lang="ts">
     // The header of the office: logo, description, and ONE row of buttons: one main button and a
-    // "More" menu for the others. The name and the path of the floor are in the top strip
+    // "More" menu for the others. The name and the path of the floor are in the app bar (the floor menu and the path)
     // (TopStrip.svelte). A failed logo shows its error. `NO_KEY:` shows a field for the key.
     import { tick } from "svelte";
     import { splitFileError, tidyError } from "$lib/messages";

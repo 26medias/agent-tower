@@ -26,7 +26,7 @@
 
     /**
      * Tell the layout the size of the window and of the area that the office and the terminal
-     * share: the height of the work area minus the rows around them (the top strip, tabs, debug bar).
+     * share: the height of the work area minus the rows around them (the tabs, the debug bar). The app bar is above the grid.
      */
     function measure(): void {
         if (!work) return;
@@ -93,6 +93,7 @@
 
 <svelte:window onresize={measure} onkeydowncapture={onKeyCapture} />
 
+<TopStrip />
 <div class="app" style:--col-w="{layout.colW}px" style:--board-w="{layout.boardW}px">
     <BuildingColumn />
     <ResizeHandle
@@ -106,7 +107,6 @@
         onreset={() => layout.resetColumn()}
     />
     <main class="work" bind:this={work}>
-        <TopStrip />
         <Office onedit={(emp) => (form = emp)} onadd={() => (form = null)} />
         <Tabs />
         <TerminalArea />
@@ -142,16 +142,17 @@
 {/if}
 
 <style>
+    /* The app bar is above this grid, outside it (spec 11.4 rule 9). */
     .app {
         position: relative;
         display: grid;
         grid-template-columns: var(--col-w) minmax(0, 1fr) var(--board-w);
-        height: 100vh;
+        height: calc(100vh - var(--strip-h));
     }
 
     .work {
         display: grid;
-        grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
         min-width: 0;
         min-height: 0;
     }
