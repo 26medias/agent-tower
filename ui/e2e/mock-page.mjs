@@ -854,10 +854,11 @@ try {
     if (!opened) throw new Error("the settings panel did not open");
     // Changed on purpose (P4): a seventh section, "interface", has the switch of the debug paste bar.
     // Changed on purpose (2026-11-21, decision O7): an eighth section, "codex-sandbox", before "interface".
+    // Changed on purpose (37cc39e, Claude auto mode): a ninth section, "claude", between "codex-sandbox" and "interface".
     check(
-        "the settings panel has the 8 sections",
+        "the settings panel has the 9 sections",
         JSON.stringify(await page.$$eval('[role="dialog"] section', (s) => s.map((x) => x.dataset.section))) ===
-            JSON.stringify(["keys", "image", "models", "defaults", "permissions", "programs", "codex-sandbox", "interface"]),
+            JSON.stringify(["keys", "image", "models", "defaults", "permissions", "programs", "codex-sandbox", "claude", "interface"]),
     );
     await page.keyboard.press("Escape");
     check("Escape closes the settings panel", await gone());

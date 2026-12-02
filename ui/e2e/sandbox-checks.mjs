@@ -77,9 +77,10 @@ export async function sandboxChecks({ page, check, url, shots }) {
     await fresh({ state: "works" });
     await openSettings();
     await settled("on");
-    check("sandbox: the section is in the panel before Interface, with the title Codex sandbox",
-        JSON.stringify(await page.$$eval('[role="dialog"] section', (s) => s.map((x) => x.dataset.section).slice(-2))) ===
-            JSON.stringify(["codex-sandbox", "interface"]) && (await section.locator("h3").textContent()) === "Codex sandbox");
+    // Changed on purpose (37cc39e): the section "claude" (Claude permissions) is between it and Interface.
+    check("sandbox: the section is in the panel before Claude permissions and Interface, with the title Codex sandbox",
+        JSON.stringify(await page.$$eval('[role="dialog"] section', (s) => s.map((x) => x.dataset.section).slice(-3))) ===
+            JSON.stringify(["codex-sandbox", "claude", "interface"]) && (await section.locator("h3").textContent()) === "Codex sandbox");
     check("sandbox: the panel ran the probe when it opened", (await calls("codex_sandbox_probe")).length === 1);
     check("sandbox: works shows 'The Codex sandbox works on this machine.' and no help line",
         (await state.innerText()).includes("The Codex sandbox works on this machine.") &&
