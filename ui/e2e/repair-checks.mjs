@@ -185,7 +185,9 @@ export async function repairChecks({ page, check, url, shots }) {
     await selectEmp("eng-lin");
     check("D2: a click on an employee with a live session activates its tab", (await inView(lin2)) && (await bar.getAttribute("data-slug")) === "eng-lin");
     // The setup session: its tab shows the setup in the bar, with its own stop button.
-    await page.getByRole("button", { name: "Run the setup agent" }).click();
+    // After the setup the setup agent is in the menu "More" (W note 3, T-108).
+    await page.locator('[data-testid="more"]').click();
+    await page.locator('[data-testid="more-menu"] button.setup').click();
     await page.locator("button.cli-claude").click();
     await page.waitForSelector('.tab:has-text("Setup")');
     const setupId = await page.evaluate(() => [...document.querySelectorAll(".tab")].find((t) => t.innerText.includes("Setup")).dataset.session);
@@ -703,15 +705,17 @@ export async function repairChecks({ page, check, url, shots }) {
     check("P10: with a team to resume only the resume button is primary", (await page.locator(".office .buttons button.primary").count()) === 1 && (await page.locator('[data-testid="resume-team"].primary').count()) === 1);
     check("P11: the resume says who: a line and a tooltip", (await page.locator('[data-testid="resume-who"]').innerText()) === "Resumes: Bo (CEO)" && /Bo \(CEO\)/.test(await page.locator('[data-testid="resume-team"]').getAttribute("title")));
     await openFloorByStorey(FLOOR);
-    // The CLI choice of the setup agent.
-    await page.getByRole("button", { name: "Run the setup agent" }).click();
+    // The CLI choice of the setup agent. The floor has a description: the setup agent is in the menu "More" (T-108).
+    await page.locator('[data-testid="more"]').click();
+    await page.locator('[data-testid="more-menu"] button.setup').click();
     const choose = page.locator(".choose");
     check("P12: the CLI choice has its own row with claude, codex, OpenCode and cancel", JSON.stringify(await choose.locator("button").allInnerTexts()) === JSON.stringify(["claude", "codex", "OpenCode", "cancel"]));
     check("P12: New logo is not in the choice row, and it is hidden while the operator chooses", (await choose.getByText("New logo").count()) === 0 && (await page.locator("button.newlogo").count()) === 0);
     await choose.getByRole("button", { name: "cancel" }).click();
     await M("patchFloor", FLOOR, { defaults: { cli: "codex" } });
     await page.waitForFunction(() => document.querySelector('.office button.other-cli'));
-    await page.getByRole("button", { name: "Run the setup agent" }).click();
+    await page.locator('[data-testid="more"]').click();
+    await page.locator('[data-testid="more-menu"] button.setup').click();
     const setupCalls = await waitCalls("setup_start", 1);
     check("P12: with a floor default CLI the setup agent starts with it and does not ask", setupCalls[0].args.cli === "codex" && (await page.locator(".choose").count()) === 0, JSON.stringify(setupCalls[0].args));
     // Broken employee files.
@@ -1029,7 +1033,7 @@ export async function repairChecks({ page, check, url, shots }) {
         ["edit", ".bar button.edit"],
         ["remove", ".bar button.remove"],
         ["+ employee", '[data-testid="add-employee"]'],
-        ["Run the setup agent", ".office .buttons button.setup"],
+        ["Floor manager", '.office .buttons [data-testid="floor-manager"]'],
         ["New logo", ".office .buttons button.newlogo"],
     ]) {
         const loc = page.locator(sel);
