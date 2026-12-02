@@ -52,6 +52,38 @@ and who want several focused agents to work on it at the same time.
 > **Status:** early, Linux only, version 0.1.51. The app drives the real CLIs with your own logins, so
 > each employee uses the limits of your own subscription.
 
+## Agent Tower and a local agent swarm
+
+A local agent swarm is a group of agents that one CLI session or one script starts on the same
+machine: for example the subagents of one session, an agent team inside one CLI, or a script that
+runs many workers in parallel. Both run several agents on one project, but they fit different work.
+
+| | A local agent swarm | Agent Tower |
+|---|---|---|
+| **Who sees the work** | Usually the main session. The workers run out of sight, and you see what they return. | Each employee is a terminal session that you can watch and type into at any time. |
+| **Roles** | Workers are usually short-lived: they start for one job and end with it. | Employees stay: a role text, a manager, and a CLI conversation that you can resume after a restart. |
+| **CLIs and models** | Usually one CLI, so the models of one lab. | Claude Code, Codex and OpenCode in the same team, and on the same task. |
+| **Hand-over of work** | The main session gives a job and reads the result. | A task board, a branch and a worktree for each task, a report file, then review and merge. |
+| **Questions for you** | In the main session, one at a time. | One queue for the whole floor, with answers to pick from, in the app bar. |
+| **Permissions** | Usually the settings of the main session. | A permission policy for each employee. |
+| **Cost** | Lower: small workers with a small context, and no setup. | Higher: each employee is a full CLI session, and a floor needs a team. |
+
+**Use a local swarm when:**
+
+- the task is small, or it is a simple fan-out of the same job (read many files, try several fixes);
+- you want the lowest token cost and no setup;
+- one CLI and the models of one lab are enough;
+- you do not need to see or steer each worker.
+
+**Use Agent Tower when:**
+
+- the work is long and has several parts that need different specialists;
+- you want the models of several labs on one project or one task, for example a Claude planner and a
+  Codex engineer;
+- you want to see each agent, type into its session, and stop or resume it;
+- you want each change on its own branch, with a report, a review and a merge;
+- you want the questions of all the agents in one place, and a permission policy for each agent.
+
 ## Goals
 
 - **Focused specialists.** Each agent has one role, one role text and a small context. A specialist
