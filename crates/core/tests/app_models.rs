@@ -47,6 +47,7 @@ fn engineer(slug: &str, cli: CliKind) -> Employee {
         effort: None,
         code_mode: false,
         account_tools: false,
+        staff: false,
         permission: PermissionPolicy::ReadOnly,
         role_text: String::new(),
     }

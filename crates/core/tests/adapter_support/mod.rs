@@ -37,6 +37,7 @@ pub fn employee(cli: CliKind, policy: PermissionPolicy) -> Employee {
         effort: Some("low".into()),
         code_mode: false,
         account_tools: false,
+        staff: false,
         permission: policy,
         role_text: "You write code.".into(),
     }

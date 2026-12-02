@@ -51,6 +51,10 @@ Follow these steps in order.
 6. If the floor already has employees (see "The project now"), audit that team against the
    checklist first. Do not propose "keep the team as it is" without that audit.
 7. Always include one `ceo` and one `pm`.
+8. Keep the Efficiency Officer (`efficiency-officer.md`, `staff = true`). The app writes it in each
+   new floor. It reports to the `ceo`, checks for waste and stalls, and gets check tasks from the
+   app. Do not change its role text, its `manager` or its `permission` unless the operator asks.
+   Remove it only when the operator asks.
 
 ### Step 3. Propose the team and wait
 
@@ -302,6 +306,7 @@ Fields:
 | `model` | no | The model name for that CLI. Leave the line out to use the default of the floor. For `opencode` the model has the form `provider/model`, for example `zai-coding-plan/glm-5.4`. An `opencode` employee needs a `model` of this form: write it when the operator or a project document names it. |
 | `effort` | no | The reasoning effort for that CLI. Leave the line out to use the default of the floor. `opencode` has no effort: never write `effort` for it. |
 | `permission` | yes | `read-only`, `edit-in-worktree` or `ask-always`. These are the only three values. Use a dash, not an underscore. |
+| `staff` | no | `true` for a staff position of the manager, not a line report, for example the Efficiency Officer. The org chart shows it at the right of its manager. Leave it out for the other employees. |
 
 Rules for the values:
 
@@ -375,7 +380,8 @@ description = "A web shop for hand-made candles."
 logo_prompt = "A golden honeycomb hexagon with a small bee."
 ```
 
-The table `[defaults]` can be missing or empty. Keep it as it is. If the file has no `[brand]`
+The table `[defaults]` can be missing or empty. Keep it as it is. Do not write the table
+`[efficiency]` (the triggers of the check tasks of the Efficiency Officer): the operator sets it. If the file has no `[brand]`
 table, add it at the end of the file. The commands with no question are not in this file: the
 operator sets them in Settings, and the app keeps them outside the project folder.
 

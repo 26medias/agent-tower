@@ -10,18 +10,18 @@ use tower_core::model::{CliKind, PermissionPolicy};
 use tower_core::store::FloorStore;
 
 #[test]
-fn create_writes_two_default_employees_and_a_new_tower_opens_the_floor() {
+fn create_writes_the_default_employees_and_a_new_tower_opens_the_floor() {
     let rig = Rig::new();
     let view = rig.create_floor();
     assert_eq!(view.name, "Test Floor");
     assert_eq!(view.path, rig.cwd);
     let slugs: Vec<&str> = view.employees.iter().map(|e| e.slug.as_str()).collect();
-    assert_eq!(slugs, ["ceo", "pm"]);
+    assert_eq!(slugs, ["ceo", "efficiency-officer", "pm"]);
     assert!(view.sessions.is_empty());
     assert!(view.employee_errors.is_empty());
 
     // The files are on disk.
-    for file in ["ceo.md", "pm.md"] {
+    for file in ["ceo.md", "efficiency-officer.md", "pm.md"] {
         let text = std::fs::read_to_string(rig.cwd.join(".swarm/employees").join(file)).unwrap();
         assert!(text.starts_with("+++\n"), "{file}: {text}");
     }
@@ -32,9 +32,21 @@ fn create_writes_two_default_employees_and_a_new_tower_opens_the_floor() {
     assert_eq!((ceo.role.as_str(), ceo.cli), ("CEO", CliKind::Claude));
     assert_eq!(ceo.permission, PermissionPolicy::ReadOnly);
     assert!(!ceo.role_text.trim().is_empty());
-    let pm = &loaded.employees[1];
+    let pm = &loaded.employees[2];
     assert_eq!(pm.manager.as_deref(), Some("ceo"));
     assert_eq!(pm.permission, PermissionPolicy::ReadOnly);
+    // W spec C.5: the Efficiency Officer is a staff position of the ceo, read-only.
+    let officer = &loaded.employees[1];
+    assert_eq!(
+        (
+            officer.role.as_str(),
+            officer.manager.as_deref(),
+            officer.staff
+        ),
+        ("Efficiency Officer", Some("ceo"), true)
+    );
+    assert_eq!(officer.permission, PermissionPolicy::ReadOnly);
+    assert!(officer.role_text.contains("## The signs of waste"));
     drop(store);
 
     // The list has the floor.
@@ -79,14 +91,19 @@ fn open_without_a_floor_says_no_floor_and_create_twice_is_refused() {
 fn save_and_remove_employee_tell_the_observer_and_forget_keeps_the_files() {
     let rig = Rig::new();
     let mut view = rig.create_floor();
-    let mut employee = view.employees[1].clone();
+    let mut employee = view
+        .employees
+        .iter()
+        .find(|e| e.slug == "pm")
+        .unwrap()
+        .clone();
     employee.slug = "eng-1".into();
     employee.name = "Eli".into();
     employee.role = "Engineer".into();
     employee.cli = CliKind::Codex;
     employee.role_text = "Write code.\n".into();
     view = rig.tower.employee_save(&rig.cwd, employee.clone()).unwrap();
-    assert_eq!(view.employees.len(), 3);
+    assert_eq!(view.employees.len(), 4);
     assert!(view.employees.contains(&employee));
     assert!(
         rig.events
@@ -103,7 +120,7 @@ fn save_and_remove_employee_tell_the_observer_and_forget_keeps_the_files() {
     assert!(error.unwrap_err().to_string().contains("not a valid slug"));
 
     view = rig.tower.employee_remove(&rig.cwd, "eng-1").unwrap();
-    assert_eq!(view.employees.len(), 2);
+    assert_eq!(view.employees.len(), 3);
     assert!(!rig.cwd.join(".swarm/employees/eng-1.md").exists());
 
     rig.tower.floor_forget(&rig.cwd).unwrap();

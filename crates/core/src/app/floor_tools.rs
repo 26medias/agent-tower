@@ -321,6 +321,7 @@ impl TowerCore {
                     effort: None,
                     code_mode: false,
                     account_tools: false,
+                    staff: false,
                     permission: NEW_EMPLOYEE_POLICY,
                     role_text: String::new(),
                 }

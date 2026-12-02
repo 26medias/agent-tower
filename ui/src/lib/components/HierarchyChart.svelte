@@ -8,6 +8,8 @@
     // it opens the tab when the employee has a live session.
     // A row of many reports that have no reports of their own would be wider than any window. From 5 of them, they are drawn
     // as one block of cards in a grid under their manager (see `splitReports`). The other reports stay in the row.
+    // A staff employee (`staff: true`, W note 4) is not in the row of the reports: its card is at the right of the card
+    // of its manager, 32 px away, linked by a dashed line, with the chip "staff".
     // The chart scrolls inside its area in both directions. It never changes the size of the page. It opens with the first
     // top employee in the middle of the view, so a wide chart does not open on its left edge.
     import { buildHierarchy, groupColumns, splitReports, type HierarchyNode } from "$lib/hierarchy";
@@ -26,7 +28,7 @@
         const el = chartEl;
         if (!el) return;
         const frame = requestAnimationFrame(() => {
-            const first = el.querySelector(".tree > li > .node");
+            const first = el.querySelector(".tree > li > .node, .tree > li > .unit > .node");
             if (!first) return;
             const a = first.getBoundingClientRect();
             const b = el.getBoundingClientRect();
@@ -70,14 +72,35 @@
             {#if request}
                 <span class="n-chip" data-testid="h-needs">needs you</span>
             {/if}
+            {#if emp.staff}
+                <span class="n-chip staff-chip" data-testid="h-staff">staff</span>
+            {/if}
         </span>
     </button>
+{/snippet}
+
+{#snippet unit(node: HierarchyNode)}
+    {#if node.staff.length > 0}
+        <div class="unit">
+            {@render card(node)}
+            <div class="staff" data-testid="h-staff-of" data-of={node.employee.slug}>
+                {#each node.staff as member (member.employee.slug)}
+                    <div class="staff-item">
+                        <span class="staff-link" aria-hidden="true"></span>
+                        {@render unit(member)}
+                    </div>
+                {/each}
+            </div>
+        </div>
+    {:else}
+        {@render card(node)}
+    {/if}
 {/snippet}
 
 {#snippet branch(node: HierarchyNode)}
     {@const split = splitReports(node.children)}
     <li data-level={node.level}>
-        {@render card(node)}
+        {@render unit(node)}
         {#if node.children.length > 0}
             <ul>
                 {#each split.nodes as child (child.employee.slug)}
@@ -87,7 +110,7 @@
                     <li class="group-item" data-level={node.level + 1}>
                         <div class="group" role="group" aria-label="Reports of {node.employee.name} with no reports" data-testid="h-group" style:--cols={groupColumns(split.group.length)}>
                             {#each split.group as leaf (leaf.employee.slug)}
-                                {@render card(leaf)}
+                                {@render unit(leaf)}
                             {/each}
                         </div>
                     </li>
@@ -233,6 +256,41 @@
         padding: 9px;
         border: 2px solid var(--link);
         border-radius: 10px;
+    }
+
+    /* ---- a staff position (W note 4) ---- */
+
+    /* The card of the manager keeps its place in the tree. The staff cards are out of the flow, at its right, so the
+       lines of the tree stay in the middle of the card of the manager. */
+    .unit {
+        position: relative;
+    }
+
+    .staff {
+        position: absolute;
+        top: 0;
+        left: calc(100% + 32px);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .staff-item {
+        position: relative;
+    }
+
+    /* The dashed line from the middle of the right edge of the manager card to the staff card. */
+    .staff-link {
+        position: absolute;
+        top: 50%;
+        left: -32px;
+        width: 32px;
+        border-top: 1px dashed var(--line);
+        border-image: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 8px) 1;
+    }
+
+    .n-chip.staff-chip {
+        color: var(--dim);
     }
 
     /* ---- a node ---- */

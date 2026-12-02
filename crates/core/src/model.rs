@@ -694,6 +694,9 @@ pub struct Employee {
     /// `ENABLE_CLAUDEAI_MCP_SERVERS=false`. OpenCode: not checked yet, so nothing changes.
     pub account_tools: bool,
     pub permission: PermissionPolicy,
+    /// A staff position of its manager, not a line report (W spec C.5, W note 4): the org chart
+    /// shows it at the right of its manager. The Efficiency Officer has it. Default: false.
+    pub staff: bool,
     pub role_text: String,
 }
 

@@ -130,6 +130,8 @@
             effort: effort === "" ? null : effort,
             codeMode: cli === "claude" && codeMode,
             accountTools: cli !== "opencode" && accountTools,
+            // A staff position (W note 4) stays one: the form has no field for it.
+            staff: initial?.staff ?? false,
             policy,
             roleText,
         });

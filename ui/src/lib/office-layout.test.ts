@@ -274,4 +274,9 @@ describe("role line of the tag", () => {
         expect(colors.size).toBe(3);
         expect(roleColor("QA")).toBe(roleColor("Engineer"));
     });
+
+    it("gives the Efficiency Officer its pink (W note 4)", () => {
+        expect(roleColor("Efficiency Officer")).toBe("#ff8fb1");
+        expect(roleColor(" efficiency officer ")).toBe("#ff8fb1");
+    });
 });

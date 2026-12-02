@@ -639,12 +639,38 @@ try {
     check("NO_FLOOR offers create", (await page.locator(".create").innerText()).includes("/home/demo/new-project"));
     await page.click(".create button.primary");
     await page.waitForSelector('.storey.on[data-path="/home/demo/new-project"]');
-    check("create opens the new floor with 2 employees", (await page.locator(".emp").count()) === 2);
+    check("create opens the new floor with 3 employees (the ceo, the pm and the Efficiency Officer)", (await page.locator(".emp").count()) === 3);
     check("the building grew by one storey", (await page.locator(".storey").count()) === 5);
     check(
         "a new floor offers the setup agent",
         (await page.locator("button.setup.primary").count()) === 1 && (await page.locator('.office .hint:has-text("setup agent")').count()) === 1,
     );
+    // 10a. W1.14 (W note 4): the Efficiency Officer is a staff card at the right of the CEO card, on the same row.
+    await page.locator('[data-testid="office-tab-hierarchy"]').click();
+    const hNode = (slug) => page.locator(`[data-testid="h-node"][data-slug="${slug}"]`);
+    await hNode("efficiency-officer").waitFor();
+    {
+        const ceo = await hNode("ceo").boundingBox();
+        const eo = await hNode("efficiency-officer").boundingBox();
+        const link = await page.locator(".staff-link").first().evaluate((e) => {
+            const st = getComputedStyle(e);
+            return { width: e.getBoundingClientRect().width, style: st.borderTopStyle, line: st.borderTopWidth };
+        });
+        check(
+            "staff: the Efficiency Officer card is at the right of the CEO card, same row, gap 32 px, width 160 px",
+            Math.abs(ceo.y - eo.y) < 1 && Math.round(eo.x - (ceo.x + ceo.width)) === 32 && Math.round(eo.width) === 160,
+            JSON.stringify({ ceo, eo }),
+        );
+        check("staff: a dashed 1 px line links the two cards", link.style === "dashed" && link.line === "1px" && Math.round(link.width) === 32, JSON.stringify(link));
+        check("staff: the card has the chip staff", (await hNode("efficiency-officer").locator('[data-testid="h-staff"]').innerText()).toLowerCase() === "staff");
+        check(
+            "staff: the role line is pink (#ff8fb1)",
+            (await hNode("efficiency-officer").locator(".n-role").evaluate((e) => getComputedStyle(e).color)) === "rgb(255, 143, 177)",
+        );
+        check("staff: the pm is a report of the CEO, not a staff card", (await page.locator('[data-testid="h-node"][data-slug="pm"][data-level="1"]').count()) === 1);
+        await page.screenshot({ path: shot.replace(/\.png$/, "-staff.png") });
+    }
+    await page.locator('[data-testid="office-tab-floor"]').click();
 
     // 10b. The floor is keyed by FloorView.path, not by the typed text.
     await page.fill("#floor-path", "~/tower/../second/");

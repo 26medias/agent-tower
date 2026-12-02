@@ -327,7 +327,7 @@ fn a_moved_floor_is_gone_for_each_command_and_nothing_is_written() {
     let view = rig.tower.floor_open(&rig.cwd).unwrap();
     assert!(view.gone);
     assert_eq!(view.name, "Test Floor");
-    assert_eq!(view.employees.len(), 3);
+    assert_eq!(view.employees.len(), 4);
     let ceo_view = view.sessions.iter().find(|s| s.slug == "ceo").unwrap();
     assert_eq!(ceo_view.session_id, ceo, "the live session is still there");
     assert_ne!(
@@ -457,7 +457,7 @@ fn a_deleted_floor_folder_is_gone_too_and_forget_works() {
     assert!(rig.tower.floor_list().unwrap()[0].missing);
     let view = rig.tower.floor_open(&rig.cwd).unwrap();
     assert!(view.gone);
-    assert_eq!(view.employees.len(), 2);
+    assert_eq!(view.employees.len(), 3);
     assert_eq!(
         text(rig.tower.task_create(&rig.cwd, "x", "y").unwrap_err()),
         gone_text(&rig.cwd)
