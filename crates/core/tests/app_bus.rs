@@ -183,6 +183,16 @@ fn the_endpoint_speaks_initialize_tools_list_tools_call_ping_and_notifications()
     assert_ne!(ceo["status"], "stopped");
     assert_eq!(rows[1]["status"], "stopped", "no live session");
     assert_eq!(rows[1]["you_may_start"], true);
+    // W1.5 (W spec C.4): the CLI and the model of each row. The live `ceo` has the values of its
+    // start; `pm` has no session, so its row has the employee file and no reported model.
+    assert_eq!(ceo["account_tools"], false);
+    for key in ["model", "effort", "reported_model"] {
+        assert!(ceo.get(key).is_some(), "the key {key}");
+    }
+    let pm = &rows[1];
+    assert_eq!(pm["cli"], "claude");
+    assert_eq!(pm["reported_model"], serde_json::Value::Null);
+    assert_eq!(pm["account_tools"], false);
 }
 
 #[test]

@@ -357,12 +357,19 @@ fn every_command_works_through_the_ipc_with_the_contract_names() {
     });
     // The first turn: starting, idle, working, idle (the last `idle` is after `working`).
     app.wait_event("working", |e| e["session"]["status"] == "working");
-    let statuses: Vec<String> = app
+    let mut statuses: Vec<String> = app
         .session_events()
         .iter()
         .map(|e| e["session"]["status"].as_str().unwrap().to_owned())
         .collect();
+    // W1.5: the model in `SessionStart` changes the view with no change of status, so the same
+    // status can come two times in a row.
+    statuses.dedup();
     assert_eq!(&statuses[..3], ["starting", "idle", "working"]);
+    // W1.5 (W spec C.4): the view has the CLI of the start and the model that fake-cli reported.
+    let last = app.session_events().last().unwrap()["session"].clone();
+    assert_eq!(last["cli"], "claude");
+    assert_eq!(last["reportedModel"], "fake-model");
 
     // A second start is refused with a text.
     let error = app

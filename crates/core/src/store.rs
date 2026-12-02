@@ -384,6 +384,10 @@ const MIGRATIONS: &[&str] = &[
         slug       TEXT PRIMARY KEY,
         stopped_at INTEGER NOT NULL
     );",
+    // 6 -> 7 (W1.5, W spec C.4): the model and the effort that the app gave to the CLI at the
+    // start. NULL: the default of the CLI, or a row before W1.5.
+    "ALTER TABLE sessions ADD COLUMN model TEXT;
+    ALTER TABLE sessions ADD COLUMN effort TEXT;",
 ];
 
 /// Schema version that this build writes and reads.
@@ -396,8 +400,7 @@ pub struct Database {
     conn: Connection,
 }
 
-const SESSION_COLUMNS: &str =
-    "app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status, cli";
+const SESSION_COLUMNS: &str = "app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status, cli, model, effort";
 
 fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> {
     Ok(SessionRecord {
@@ -411,6 +414,8 @@ fn session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionRecord> 
             .get::<_, Option<String>>(6)?
             .as_deref()
             .and_then(CliKind::parse),
+        model: row.get(7)?,
+        effort: row.get(8)?,
     })
 }
 
@@ -510,8 +515,8 @@ impl Database {
     /// Insert a session row.
     pub fn create_session(&self, record: &SessionRecord) -> Result<(), StoreError> {
         self.conn.execute(
-            "INSERT INTO sessions (app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status, cli)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO sessions (app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status, cli, model, effort)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 record.app_session_id,
                 record.employee_slug,
@@ -519,7 +524,9 @@ impl Database {
                 record.started_at,
                 record.ended_at,
                 record.last_status,
-                record.cli.map(CliKind::as_str)
+                record.cli.map(CliKind::as_str),
+                record.model,
+                record.effort
             ],
         )?;
         Ok(())
@@ -1771,6 +1778,8 @@ mod tests {
             ended_at: None,
             last_status: "starting".to_owned(),
             cli: None,
+            model: None,
+            effort: None,
         }
     }
 
@@ -2293,7 +2302,7 @@ mod tests {
             .unwrap();
         }
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 6);
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         assert_eq!(db.resume_marks().unwrap(), ["eng"]);
         assert_eq!(db.count_pending_messages("eng").unwrap(), 1);
         assert!(!db.has_stop_mark("eng").unwrap());
@@ -2304,7 +2313,7 @@ mod tests {
         assert!(!db.has_stop_mark("pm").unwrap());
         drop(db);
         let again = Database::open(&path).unwrap();
-        assert_eq!(again.schema_version().unwrap(), 6);
+        assert_eq!(again.schema_version().unwrap(), SCHEMA_VERSION);
         assert!(
             again.has_stop_mark("eng").unwrap(),
             "the mark survives a restart"
@@ -2371,7 +2380,7 @@ mod tests {
         assert!(!Database::backup_path(&path, 4).exists());
         assert!(!Database::backup_path(&path, 5).exists());
         assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
-        assert_eq!(SCHEMA_VERSION, 6);
+        assert_eq!(SCHEMA_VERSION, 7);
         let old = db.all_messages().unwrap();
         assert_eq!(old.len(), 2);
         assert_eq!(
@@ -2488,6 +2497,55 @@ mod tests {
     }
 
     /// T-29: a version 4 file keeps its sessions. An old row has no CLI, a new row has one.
+    /// W1.5 (W spec C.4): a version 6 file gets `sessions.model` and `sessions.effort`, with the
+    /// copy `floor.db.before-v7` first (T-29). An old row reads as `None`; a new row keeps them.
+    #[test]
+    fn a_version_6_database_migrates_to_version_7_and_its_sessions_get_model_and_effort() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("floor.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            for step in &MIGRATIONS[..6] {
+                conn.execute_batch(step).unwrap();
+            }
+            conn.execute_batch(
+                "PRAGMA user_version = 6;
+                 INSERT INTO sessions (app_session_id, employee_slug, cli_session_id, started_at, ended_at, last_status, cli)
+                     VALUES ('old', 'eng', NULL, 5, 6, 'stopped', 'codex');",
+            )
+            .unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 7);
+        let backup = Database::backup_path(&path, 7);
+        assert_eq!(backup.file_name().unwrap(), "floor.db.before-v7");
+        let version: i64 = Connection::open(&backup)
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 6, "the copy is the file before the step");
+        let old = db.last_session("eng").unwrap().unwrap();
+        assert_eq!(
+            (old.cli, old.model, old.effort),
+            (Some(CliKind::Codex), None, None)
+        );
+        db.create_session(&SessionRecord {
+            app_session_id: "new".into(),
+            employee_slug: "eng".into(),
+            cli_session_id: None,
+            started_at: 7,
+            ended_at: None,
+            last_status: "starting".into(),
+            cli: Some(CliKind::Codex),
+            model: Some("gpt-6-luna".into()),
+            effort: Some("high".into()),
+        })
+        .unwrap();
+        let new = db.last_session("eng").unwrap().unwrap();
+        assert_eq!(new.model.as_deref(), Some("gpt-6-luna"));
+        assert_eq!(new.effort.as_deref(), Some("high"));
+    }
+
     #[test]
     fn a_version_4_database_migrates_to_version_5_and_its_sessions_get_a_cli_column() {
         let dir = TempDir::new().unwrap();
@@ -2506,7 +2564,7 @@ mod tests {
             .unwrap();
         }
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 6);
+        assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
         // The copy before the step: version 4, with the old row, and no `cli` column.
         let backup = Database::backup_path(&path, 5);
         assert_eq!(backup.file_name().unwrap(), "floor.db.before-v5");

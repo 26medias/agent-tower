@@ -238,6 +238,14 @@ pub struct SessionView {
     /// The online tools of the account as the app gave them at the start of this session (W spec
     /// C.6). `None`: not known (no live session, or OpenCode, which has no setting yet).
     pub account_tools: Option<bool>,
+    /// The CLI, the model and the effort that the app gave at the start (W spec C.4). `None`: not
+    /// stored (a row before W1.5), or the default of the CLI (model, effort).
+    pub cli: Option<CliKind>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The model that the CLI reported in a hook event (Claude `SessionStart`, Codex each event).
+    /// `None`: none yet, or no live session.
+    pub reported_model: Option<String>,
 }
 
 /// One session that an employee started with the tools of the app (`employee_start`, or `send`
@@ -1136,6 +1144,10 @@ impl TowerCore {
                         message_waiting: false,
                         can_resume: !starting && resumable,
                         account_tools: None,
+                        cli: record.cli,
+                        model: record.model,
+                        effort: record.effort,
+                        reported_model: None,
                     });
                 }
             }
@@ -1163,6 +1175,10 @@ impl TowerCore {
                     message_waiting: false,
                     can_resume: false,
                     account_tools: None,
+                    cli: record.cli,
+                    model: record.model,
+                    effort: record.effort,
+                    reported_model: None,
                 });
             }
         }
@@ -1795,6 +1811,9 @@ impl TowerCore {
             ended_at: None,
             last_status: Status::Starting.as_str().to_owned(),
             cli: Some(employee.cli),
+            // What the app gives to the CLI, after the defaults of `floor.toml` (W spec C.4).
+            model: non_empty(employee.model.as_deref()),
+            effort: non_empty(employee.effort.as_deref()),
         })?;
         db.append_status_event(&id, Status::Starting.as_str(), now_ms())?;
 
@@ -1837,6 +1856,9 @@ impl TowerCore {
                 .map(|guard| self.status_hook(&floor.path, slug, guard.token())),
             has_first_message,
             account_tools: (employee.cli != CliKind::Opencode).then_some(employee.account_tools),
+            cli: employee.cli,
+            model: non_empty(employee.model.as_deref()),
+            effort: non_empty(employee.effort.as_deref()),
             on_question: Some(self.question_hook(&floor, setup_cli.is_some())),
             // The Stop hook delivers messages to Claude and Codex employees (spec 4.5, item N14,
             // closed). The setup session has no token, so it has no hook.
@@ -2432,4 +2454,11 @@ fn default_employees() -> Vec<Employee> {
             role_text: "You plan the work. You break each request into small tasks with task_create, you give each task to an employee with task_assign, and you follow the tasks until they are done. You do not write code yourself.\n".to_owned(),
         },
     ]
+}
+
+/// `None` for an empty text: the CLI then uses its default.
+fn non_empty(text: Option<&str>) -> Option<String> {
+    text.map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
 }

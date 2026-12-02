@@ -709,6 +709,10 @@ pub struct SessionRecord {
     pub last_status: String,
     /// The CLI of the session. `None` in the rows that the builds before T-29 wrote.
     pub cli: Option<CliKind>,
+    /// The model and the effort that the app gave to the CLI (W spec C.4). `None`: the default
+    /// of the CLI, or a row before W1.5.
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl SessionRecord {
@@ -756,6 +760,8 @@ mod tests {
             ended_at: None,
             last_status: "stopped".into(),
             cli: None,
+            model: None,
+            effort: None,
         };
         assert_eq!(record.session_cli(), Some(CliKind::Codex));
         record.cli = Some(CliKind::Claude);

@@ -6,6 +6,7 @@ mod app_support;
 use app_support::{Rig, marker_path, wait_for};
 use std::time::Duration;
 use tower_core::app::TowerError;
+use tower_core::model::CliKind;
 use tower_core::status::Status;
 
 /// A short wait to check that something does NOT happen.
@@ -79,6 +80,45 @@ fn claude_session_goes_starting_idle_working_idle_and_the_database_has_it_all() 
     assert_eq!(view.sessions.len(), 1);
     assert_eq!(view.sessions[0].status, Status::Idle);
     rig.stop_and_wait(&id);
+}
+
+/// C-2 (W spec C.4, W1.5): a start writes the CLI, the model and the effort that the app gave in
+/// `sessions`, and the view carries them. The `model` of the Claude `SessionStart` (fake-cli
+/// sends `fake-model`) is the reported model.
+#[test]
+fn c_2_a_start_writes_the_cli_the_model_and_the_effort_and_the_view_shows_them() {
+    let rig = Rig::new();
+    let view = rig.create_floor();
+    let mut ceo = view
+        .employees
+        .iter()
+        .find(|e| e.slug == "ceo")
+        .unwrap()
+        .clone();
+    ceo.model = Some("haiku".into());
+    ceo.effort = Some("low".into());
+    rig.tower.employee_save(&rig.cwd, ceo).unwrap();
+    let started = rig.start("ceo");
+    assert_eq!(started.cli, Some(CliKind::Claude));
+    assert_eq!(started.model.as_deref(), Some("haiku"));
+    assert_eq!(started.effort.as_deref(), Some("low"));
+    rig.wait_first_turn(&started.session_id);
+
+    let record = rig.db().last_session("ceo").unwrap().unwrap();
+    assert_eq!(record.cli, Some(CliKind::Claude));
+    assert_eq!(record.model.as_deref(), Some("haiku"));
+    assert_eq!(record.effort.as_deref(), Some("low"));
+
+    let live = rig
+        .tower
+        .floor_open(&rig.cwd)
+        .unwrap()
+        .sessions
+        .into_iter()
+        .find(|s| s.session_id == started.session_id)
+        .unwrap();
+    assert_eq!(live.model.as_deref(), Some("haiku"));
+    assert_eq!(live.reported_model.as_deref(), Some("fake-model"));
 }
 
 /// W1.4 (W spec C.6): the session view carries the online tools of the account as the app gave

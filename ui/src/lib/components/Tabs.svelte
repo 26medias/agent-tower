@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { CLI_NAMES, sessionLine } from "$lib/models";
     import { store } from "$lib/store.svelte";
     import { SETUP_SLUG } from "$lib/types";
     import StatusDot from "./StatusDot.svelte";
@@ -26,6 +27,11 @@
 <div class="tabs" role="tablist" aria-label="Sessions">
     {#each store.tabs as tab (tab.sessionId)}
         {@const request = store.requestOf(tab.slug)}
+        {@const line = sessionLine(
+            tab,
+            store.floorView?.employees.find((e) => e.slug === tab.slug),
+            store.floorView?.defaults,
+        )}
         <div
             class="tab"
             class:active={tab.sessionId === store.activeId}
@@ -43,7 +49,16 @@
                 onclick={() => store.openTab(tab.sessionId)}
             >
                 <StatusDot status={tab.status} spin />
-                <span class="label">{nameOf(tab.slug)}</span>
+                <span class="texts">
+                    <span class="label">{nameOf(tab.slug)}</span>
+                    {#if line}
+                        <!-- W note 2: the CLI and the model of the session, under the name. -->
+                        <span class="line" data-testid="tab-line" title={line.title}>
+                            <span class="cli {line.cli}">{CLI_NAMES[line.cli]}</span> · {line.model}{#if line.online}
+                                · <span class="online" title="Online tools of your account are on for {nameOf(tab.slug)}.">online</span>{/if}
+                        </span>
+                    {/if}
+                </span>
                 {#if tab.status === "question"}
                     <span class="asks" data-testid="tab-asks">asks</span>
                 {:else if request}
@@ -127,6 +142,48 @@
 
     .tab.stopped .label {
         color: var(--dim);
+    }
+
+    /* The name, and under it the line `<CLI> · <model>` (W note 2). Both fit in the row of 33 px. */
+    .texts {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        min-width: 0;
+        line-height: 1.1;
+    }
+
+    .line {
+        max-width: 180px;
+        overflow: hidden;
+        color: var(--dim);
+        font-size: 10px;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .line .cli.claude {
+        color: #ff9a62;
+    }
+
+    .line .cli.codex {
+        color: #7dbcff;
+    }
+
+    .line .cli.opencode {
+        color: #c3a3ff;
+    }
+
+    .line .online {
+        color: var(--st-question);
+    }
+
+    /* On the amber tab of a question the line is dark, like the name. */
+    .tab.asking .line,
+    .tab.asking .line span,
+    .tab.needs .line,
+    .tab.needs .line span {
+        color: #1a1400;
     }
 
     /* A session that waits for an answer: an amber tab with the word "asks". It pulses slowly. */
@@ -217,7 +274,7 @@
         gap: 6px;
         background: transparent;
         border: 0;
-        padding: 3px 6px;
+        padding: 1px 6px;
         text-transform: none;
     }
 

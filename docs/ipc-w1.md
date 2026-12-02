@@ -28,7 +28,7 @@ interface Employee {                     // docs/ipc-m1.md, with two new fields
 
 The new fields are optional in TypeScript so that older test data stays valid. The app always sends them. A missing value reads as `null` (session fields) or `false`.
 
-`org_chart` (the MCP tool of the agents, not an IPC command) gets the same session fields for each row: `cli`, `model`, `effort`, `reportedModel`, `accountTools` (W spec C.4).
+`org_chart` (the MCP tool of the agents, not an IPC command) gets the same session fields for each row, in the snake case of its other keys: `cli`, `model`, `effort`, `reported_model`, `account_tools` (W spec C.4). With a live session they are the values of its start; with no live session they come from the employee file (the floor defaults of `floor.toml` are not applied there), and `reported_model` is `null`.
 
 | Field | Built in |
 |---|---|

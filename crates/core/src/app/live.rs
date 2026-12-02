@@ -35,6 +35,7 @@
 use super::{Observer, OutputSink, SessionView};
 use crate::adapter::cli_session_id_from_event;
 use crate::hookrx::HookReply;
+use crate::model::CliKind;
 use crate::session::{HookRouter, OutputChunk, Routed, Session, SessionHandle, StatusChange};
 use crate::status::{HookEvent, HookKind, Status};
 use crate::store::Database;
@@ -186,6 +187,12 @@ pub(crate) struct Live {
     has_first_message: bool,
     /// The online tools of the account at the start (W1.4). See `SessionView::account_tools`.
     account_tools: Option<bool>,
+    /// What the app gave at the start (W1.5, W spec C.4). See `SessionView`.
+    cli: CliKind,
+    model: Option<String>,
+    effort: Option<String>,
+    /// The last `model` of a hook event (W1.5). `None` until one comes.
+    reported_model: Mutex<Option<String>>,
     /// Sessions of employees only (Claude and Codex, not the setup session). The hook thread calls it for each `Stop` event that
     /// comes with a reply (spec 4.5). It decides if the stop is blocked to deliver messages.
     on_stop: Option<StopHook>,
@@ -296,6 +303,10 @@ pub(crate) struct LiveParts {
     pub has_first_message: bool,
     /// The online tools of the account at the start (W1.4). `None` for OpenCode.
     pub account_tools: Option<bool>,
+    /// The CLI, the model and the effort that the app gave at the start (W1.5).
+    pub cli: CliKind,
+    pub model: Option<String>,
+    pub effort: Option<String>,
     /// See `Live::on_stop`.
     pub on_stop: Option<StopHook>,
     /// See `Live::on_question`.
@@ -328,6 +339,10 @@ impl Live {
             worked: AtomicBool::new(false),
             has_first_message: parts.has_first_message,
             account_tools: parts.account_tools,
+            cli: parts.cli,
+            model: parts.model,
+            effort: parts.effort,
+            reported_model: Mutex::new(None),
             on_stop: parts.on_stop,
             on_question: parts.on_question,
             stop_state: Mutex::new(StopState::default()),
@@ -356,6 +371,22 @@ impl Live {
     }
 
     /// The view of the session now.
+    /// Keep the `model` text of a hook event, if it has one (W1.5). The view changes only when
+    /// the model is new; `refresh` after the event sends it.
+    fn note_reported_model(&self, event: &Value) {
+        let Some(model) = event.get("model").and_then(Value::as_str) else {
+            return;
+        };
+        let model = model.trim();
+        if model.is_empty() {
+            return;
+        }
+        let mut reported = locked(&self.reported_model);
+        if reported.as_deref() != Some(model) {
+            *reported = Some(model.to_owned());
+        }
+    }
+
     pub fn view(&self) -> SessionView {
         let status = *locked(&self.reported);
         let stopped = self.exited();
@@ -376,6 +407,10 @@ impl Live {
                 && self.had_turn.load(Ordering::SeqCst)
                 && self.cli_session_id().is_some(),
             account_tools: self.account_tools,
+            cli: Some(self.cli),
+            model: self.model.clone(),
+            effort: self.effort.clone(),
+            reported_model: locked(&self.reported_model).clone(),
         }
     }
 
@@ -563,6 +598,9 @@ fn run_hooks(live: &Live, from_router: Receiver<Routed>, mut learn_cli_session_i
         if blocked {
             live.session.stop_blocked_by_app();
         }
+        // The model that the CLI runs (W spec C.4): Claude has it in `SessionStart`, Codex in
+        // each event. The view shows it in place of the model of the start.
+        live.note_reported_model(&event);
         // In this thread, and not through a channel to a thread of the session: a later event
         // of this session must find the machine with this event applied.
         live.session.on_hook(&event);
