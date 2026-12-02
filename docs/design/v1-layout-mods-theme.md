@@ -286,6 +286,8 @@ row
 - A click on a layout name applies it at once. The terminal keeps its session, its text and its scroll position: with the overlay layer its node does not move (T-18 spec 11.4 items 2 and 4).
 - If the layout names a theme (the `theme` field of T-2 section 6), a switch in this menu does not change the theme. Only "Apply" in the Mods window offers it. (AGREED WITH VIKTOR, point 1: the `theme` field is a hint only.)
 - `Manage layouts...` opens the Mods window on the tab "Layouts".
+- Until the Mods window exists (M1.6b), the menu has the entry `Remove "<name>"` under `Reset "<name>"`, for the active layout when it is a user layout (T-119). It uses the "Sure?" step and the tooltip of the texts E5: "This deletes the layout file and your changes to it." A built-in layout has no `Remove`. `Manage layouts...` comes with M1.6b.
+- The "Sure?" text of `Reset` and `Remove` is the text of `docs/guide/v1-texts.md` E5: `Reset "<name>"? Click again` (T-119).
 
 ## 5. The edit mode (D7)
 
