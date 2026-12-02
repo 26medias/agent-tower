@@ -461,7 +461,7 @@ fn the_messages_of_a_task_do_not_count_for_the_loop_limit() {
         rig.live_idle(slug);
     }
     make(&rig, "ceo", "Work", "Do it");
-    // One assignment ceo -> eng, and four status messages eng -> ceo.
+    // One assignment ceo -> eng, and four status changes by eng: each tells ceo and pm (W1.3).
     ok(&rig.tool(
         "ceo",
         "task_assign",
@@ -475,7 +475,7 @@ fn the_messages_of_a_task_do_not_count_for_the_loop_limit() {
         ));
     }
     assert_eq!(messages_of_kind(&rig, KIND_TASK_ASSIGN), 1);
-    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 4);
+    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 8);
     // Each pair may still send LOOP_LIMIT ordinary messages. The task messages did not count.
     for (from, to) in [("ceo", "eng"), ("eng", "ceo")] {
         for n in 0..30 {
@@ -491,7 +491,7 @@ fn the_messages_of_a_task_do_not_count_for_the_loop_limit() {
         "task_update",
         json!({"task": "T-1", "status": "in_progress"}),
     ));
-    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 5);
+    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 10);
 }
 
 /// The text for the caller of `task_assign` when the assignee is working. It said "ENG answers
@@ -759,7 +759,8 @@ fn a_status_change_tells_the_assigner_or_the_creator_and_the_assignee_but_never_
         pasted.ends_with("Do not send a message back for this status message."),
         "{pasted}"
     );
-    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 1);
+    // The `ceo` gave the task, so the `pm` is told too (W1.3).
+    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 2);
 
     // The same status again: no new message.
     ok(&rig.tool(
@@ -767,26 +768,29 @@ fn a_status_change_tells_the_assigner_or_the_creator_and_the_assignee_but_never_
         "task_update",
         json!({"task": "T-1", "status": "in_progress"}),
     ));
-    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 1);
-    // The assigner itself changes the status: only the assignee (`eng`) is told (T-27 F2).
+    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 2);
+    // The assigner itself changes the status: the assignee (`eng`) is told (T-27 F2), and the
+    // `pm` (W1.3).
     ok(&rig.tool(
         "ceo",
         "task_update",
         json!({"task": "T-1", "status": "blocked"}),
     ));
-    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 2);
-    let last = rig.db().all_messages().unwrap().pop().unwrap();
-    assert_eq!(
-        (last.from_slug.as_str(), last.to_slug.as_str()),
-        ("ceo", "eng")
-    );
-    // The `pm` changes it: the assigner (`ceo`) and the assignee (`eng`) are told, one time each.
+    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 4);
+    let all = rig.db().all_messages().unwrap();
+    let two: Vec<(&str, &str)> = all[all.len() - 2..]
+        .iter()
+        .map(|m| (m.from_slug.as_str(), m.to_slug.as_str()))
+        .collect();
+    assert_eq!(two, [("ceo", "eng"), ("ceo", "pm")]);
+    // The `pm` changes it: the assigner (`ceo`) and the assignee (`eng`) are told, one time each;
+    // the `pm` itself is not.
     ok(&rig.tool(
         "pm",
         "task_update",
         json!({"task": "T-1", "status": "in_progress"}),
     ));
-    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 4);
+    assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), 6);
     let all = rig.db().all_messages().unwrap();
     let two: Vec<(&str, &str, &str)> = all[all.len() - 2..]
         .iter()
@@ -816,11 +820,16 @@ fn a_status_change_tells_the_assigner_or_the_creator_and_the_assignee_but_never_
     wait_for("the creator gets it", || {
         rig.db().count_pending_messages("pm").unwrap() == 0
     });
-    assert!(
-        rig.paste_text(&pm)
-            .unwrap()
-            .contains("[task T-2 from Ada (CEO)]")
-    );
+    // `pm` got status messages of T-1 before (W1.3), by a paste or by the Stop hook. The fake CLI
+    // writes its record after the delivery mark, so wait for the text.
+    wait_for("the status of T-2 reaches pm", || {
+        let got = format!(
+            "{}{}",
+            String::from_utf8_lossy(&rig.record(&pm)),
+            rig.hook_texts(&pm).join("")
+        );
+        got.contains("[task T-2 from Ada (CEO)]")
+    });
     // The creator changes it: nobody is told.
     let count = messages_of_kind(&rig, KIND_TASK_STATUS);
     ok(&rig.tool(
@@ -829,6 +838,99 @@ fn a_status_change_tells_the_assigner_or_the_creator_and_the_assignee_but_never_
         json!({"task": "T-2", "status": "done"}),
     ));
     assert_eq!(messages_of_kind(&rig, KIND_TASK_STATUS), count);
+}
+
+/// T-STATUS-1 (plan W1.3, W spec C.7). A task that `ceo` gave goes to `review`: `ceo` and `pm` each
+/// get one status message. A child task of a parent that `pm` has goes to `review`: its assigner
+/// and `pm` each get one. The actor gets none, and no one gets two. Red on `main` before W1.3,
+/// where only the giver got the message (`tasks.rs`, `giver_of`).
+#[test]
+fn t_status_1_the_pm_and_the_parent_assignee_are_told_once_and_never_the_actor() {
+    let rig = rig_with_team();
+    let to_of = |rig: &Rig, since: usize| -> Vec<String> {
+        rig.db().all_messages().unwrap()[since..]
+            .iter()
+            .filter(|m| m.kind == KIND_TASK_STATUS)
+            .map(|m| m.to_slug.clone())
+            .collect()
+    };
+
+    // A task that `ceo` gave to `eng`.
+    let given = make(&rig, "ceo", "Build it", "Build the page");
+    ok(&rig.tool(
+        "ceo",
+        "task_assign",
+        json!({"task": format!("T-{given}"), "employee": "eng"}),
+    ));
+    let since = rig.db().all_messages().unwrap().len();
+    ok(&rig.tool(
+        "eng",
+        "task_update",
+        json!({"task": format!("T-{given}"), "status": "review"}),
+    ));
+    assert_eq!(to_of(&rig, since), ["ceo", "pm"]);
+
+    // A parent task that `pm` has, and a child task that `pm` gave to `qa`.
+    let parent = make(&rig, "ceo", "The feature", "All parts");
+    ok(&rig.tool(
+        "ceo",
+        "task_assign",
+        json!({"task": format!("T-{parent}"), "employee": "pm"}),
+    ));
+    let child = ok(&rig.tool(
+        "pm",
+        "task_create",
+        json!({"title": "A part", "description": "One part", "parent": format!("T-{parent}")}),
+    ))
+    .to_owned();
+    let child: i64 = child
+        .split("T-")
+        .nth(1)
+        .unwrap()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap();
+    assert_eq!(task(&rig, child).parent, Some(parent));
+    ok(&rig.tool(
+        "pm",
+        "task_assign",
+        json!({"task": format!("T-{child}"), "employee": "qa"}),
+    ));
+    // The `ceo` changes the child task. Its giver is `pm` and its parent assignee is `pm`: one
+    // message to `pm`, and one to the assignee `qa`; none to the actor `ceo`.
+    let since = rig.db().all_messages().unwrap().len();
+    ok(&rig.tool(
+        "ceo",
+        "task_update",
+        json!({"task": format!("T-{child}"), "status": "review"}),
+    ));
+    let told = to_of(&rig, since);
+    assert_eq!(
+        told,
+        ["pm", "qa"],
+        "pm one time, the assignee, not the actor"
+    );
+
+    // A child task of a parent that `eng` has, given by `pm` to `qa`: the parent assignee `eng`
+    // is told too.
+    ok(&rig.tool(
+        "ceo",
+        "task_assign",
+        json!({"task": format!("T-{parent}"), "employee": "eng"}),
+    ));
+    let since = rig.db().all_messages().unwrap().len();
+    ok(&rig.tool(
+        "qa",
+        "task_update",
+        json!({"task": format!("T-{child}"), "status": "in_progress"}),
+    ));
+    assert_eq!(
+        to_of(&rig, since),
+        ["pm", "eng"],
+        "the giver, then the parent assignee; not the actor qa"
+    );
 }
 
 #[test]
