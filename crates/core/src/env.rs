@@ -78,12 +78,12 @@ pub enum EnvError {
     InvalidPathDir(PathBuf),
 }
 
-/// True for the names that a CLI process must never inherit or get.
 /// The one `CLAUDE_CODE_*` name that the caller may set in `extra`: the option "Code Mode" of a
 /// Claude employee (task T-90). It is still never copied from the parent, so it is set only when
 /// the option is on.
 pub const CODE_MODE_ENV: &str = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE";
 
+/// True for the names that a CLI process must never inherit or get.
 pub fn is_forbidden_name(name: &OsStr) -> bool {
     let bytes = name.as_bytes();
     bytes == b"CLAUDECODE" || bytes.starts_with(b"CLAUDE_CODE_")
