@@ -15,6 +15,7 @@ import type {
     ModelCatalog,
     ModelKind,
     ModelOption,
+    OperatorQuestion,
     OperatorRequest,
     OutputMessage,
     PermissionsSaved,
@@ -65,6 +66,10 @@ interface MockFloor {
     gone: boolean;
     /** `FloorView.requests`: the open requests for the operator, oldest first (`MockControl.operatorRequest`). */
     requests: OperatorRequest[];
+    /** W1: the operator question queue (docs/ipc-w1.md section 2), each state. `MockControl.askQuestion` adds one. */
+    questions: OperatorQuestion[];
+    /** W1: the CLI of the Floor Manager (docs/ipc-w1.md section 3). null: not picked. */
+    floorManagerCli: CliKind | null;
 }
 
 interface MockTask {
@@ -194,6 +199,16 @@ export interface MockControl {
      * request.
      */
     operatorRequest(path: string, slug: string, text: string): number;
+    /**
+     * W1: an employee asks a question, as the MCP tool `ask_operator` does from W1.6 (docs/ipc-w1.md section 2). An
+     * employee has 3 open questions at most; a 4th throws. A question with the subject of an open question of the same
+     * employee updates it. `questions-changed` follows. Returns the ID.
+     */
+    askQuestion(
+        path: string,
+        slug: string,
+        question: { subject: string; context?: string; choices?: string[]; taskId?: number | null },
+    ): number;
     /** Change the defaults or one employee of a floor. A floor event follows. */
     patchFloor(path: string, change: { defaults?: Partial<FloorDefaults>; employee?: { slug: string; patch: Partial<Employee> } }): void;
 }
@@ -262,6 +277,8 @@ function employee(slug: string, name: string, role: string, manager: string | nu
         model: cli === "claude" ? "haiku" : cli === "codex" ? "gpt-6-luna" : "zai-coding-plan/glm-5.4",
         effort: null,
         codeMode: false,
+        accountTools: false,
+        staff: false,
         policy: "read_only",
         roleText: `You are ${name}, the ${role}.`,
     };
@@ -348,6 +365,8 @@ export function createMockBackend(): Backend {
     let counter = 0;
     // The ID of a request for the operator. It is unique in a run of the mock, over all floors (docs/ipc-final.md).
     let requestCounter = 0;
+    // The ID of an operator question (W1). The real app numbers them in the floor database.
+    let questionCounter = 0;
     // Errors that the mock gives one time, to show what the UI does when a start fails.
     const failOnce = new Set(["start:eng-sam", "resume:pm"]);
     // Employees whose start in `team_resume` fails one time (`MockControl.failResume`).
@@ -449,6 +468,8 @@ export function createMockBackend(): Backend {
             employeeErrors: [],
             gone: false,
             requests: [],
+            questions: [],
+            floorManagerCli: null,
         };
         floors.set(path, floor);
         if (!known.includes(path)) known.push(path);
@@ -506,6 +527,31 @@ export function createMockBackend(): Backend {
     tower.logoPrompt = "A tall tower with a golden crown.";
     tower.logo = makeLogo("D", 165);
     tower.logoVersion = 1_700_000_000_000;
+    // W1: two open questions of the queue (docs/ipc-w1.md section 2), so the mock page shows data.
+    for (const [slug, subject, context, choices] of [
+        ["pm", "Pick the colour of the login button", "The page uses teal now. Orange is brighter.", ["Teal", "Orange"]],
+        ["ceo", "Which customer do we demo first?", "Two customers asked for a demo this week.", []],
+    ] as const) {
+        const emp = tower.employees.find((e) => e.slug === slug);
+        if (!emp) continue;
+        questionCounter += 1;
+        tower.questions.push({
+            id: questionCounter,
+            path: tower.path,
+            slug,
+            name: emp.name,
+            role: emp.role,
+            subject,
+            context,
+            choices: [...choices],
+            allowText: choices.length === 0,
+            taskId: null,
+            askedAt: Date.now() - 60_000 * questionCounter,
+            state: "open",
+            answer: null,
+            answeredAt: null,
+        });
+    }
     // The task board has one task in each group.
     seedTask(tower, 1, "Add a hello page", "Make a page that says hello.", "done", "operator", "eng-lin", "pm", {
         report: ".swarm/reports/T-1.md",
@@ -840,6 +886,13 @@ export function createMockBackend(): Backend {
                 draft: false,
                 messageWaiting: false,
                 canResume: false,
+                // W1 (docs/ipc-w1.md section 1): what the app gave to the CLI.
+                cli: emp.cli,
+                model: emp.model ?? floor.defaults.model ?? null,
+                effort: emp.effort ?? floor.defaults.effort ?? null,
+                reportedModel: null,
+                accountTools: emp.cli === "opencode" ? null : (emp.accountTools ?? false),
+                messageInInputBox: false,
             },
             path,
             log: new Uint8Array(0),
@@ -871,6 +924,12 @@ export function createMockBackend(): Backend {
                 draft: false,
                 messageWaiting: false,
                 canResume: false,
+                cli: cli as CliKind,
+                model: null,
+                effort: null,
+                reportedModel: null,
+                accountTools: null,
+                messageInInputBox: false,
             },
             path,
             log: new Uint8Array(0),
@@ -946,6 +1005,14 @@ export function createMockBackend(): Backend {
     // ---- command dispatch ----
 
     /** `optional` names may be missing, as an `Option` argument of a Tauri command may be. */
+    /** A question of the floor in the state `open` or `discussing` (W1), or the errors of docs/ipc-w1.md section 2. */
+    function openQuestion(path: string, id: number): OperatorQuestion {
+        const q = floorOf(path).questions.find((x) => x.id === id);
+        if (!q) throw `NOT_FOUND: There is no question ${id}.`;
+        if (q.state !== "open" && q.state !== "discussing") throw `NOT_OPEN: The question ${id} is ${q.state}.`;
+        return q;
+    }
+
     function args<T>(raw: Record<string, unknown> | undefined, names: string[], optional: string[] = []): T {
         const a = raw ?? {};
         for (const name of names) {
@@ -1486,6 +1553,51 @@ export function createMockBackend(): Backend {
                 emit("floor-changed", { path: a.path });
                 return null;
             }
+            // ---- W1 (docs/ipc-w1.md) ----
+            case "questions_list": {
+                const a = args<{ path: string }>(raw, ["path"]);
+                return structuredClone(floorOf(a.path).questions.filter((q) => q.state === "open" || q.state === "discussing"));
+            }
+            case "question_answer": {
+                const a = args<{ path: string; id: number; choice: string | null; text: string | null }>(raw, ["path", "id", "choice", "text"]);
+                const q = openQuestion(a.path, a.id);
+                if (a.choice !== null && !q.choices.includes(a.choice)) throw `BAD_ARGS: "${a.choice}" is not a choice of this question.`;
+                const text = (a.text ?? "").trim();
+                if (a.choice === null && (text.length < 1 || [...text].length > 2000)) throw "BAD_ARGS: Write an answer of 1 to 2000 characters.";
+                const parts = [a.choice, text].filter((p) => p !== null && p !== "").join(". ");
+                q.state = "answered";
+                q.answer = `Answer to your question "${q.subject}": ${parts}${parts.endsWith(".") ? "" : "."}`;
+                q.answeredAt = Date.now();
+                emit("questions-changed", { path: a.path });
+                return structuredClone(q);
+            }
+            case "question_close": {
+                const a = args<{ path: string; id: number }>(raw, ["path", "id"]);
+                const q = openQuestion(a.path, a.id);
+                q.state = "closed";
+                q.answer = `The operator closed your question "${q.subject}" with no answer.`;
+                q.answeredAt = Date.now();
+                emit("questions-changed", { path: a.path });
+                return structuredClone(q);
+            }
+            case "question_talk": {
+                const a = args<{ path: string; id: number }>(raw, ["path", "id"]);
+                const q = openQuestion(a.path, a.id);
+                q.state = "discussing";
+                emit("questions-changed", { path: a.path });
+                return structuredClone(q);
+            }
+            case "floor_manager_cli_get": {
+                const a = args<{ path: string }>(raw, ["path"]);
+                return floorOf(a.path).floorManagerCli;
+            }
+            case "floor_manager_cli_set": {
+                const a = args<{ path: string; cli: string }>(raw, ["path", "cli"]);
+                const floor = floorOf(a.path);
+                if (a.cli !== "claude" && a.cli !== "codex" && a.cli !== "opencode") throw `BAD_ARGS: unknown CLI "${a.cli}".`;
+                floor.floorManagerCli = a.cli;
+                return a.cli;
+            }
             case "task_report": {
                 const a = args<{ path: string; id: number }>(raw, ["path", "id"]);
                 const t = taskOf(floorOf(a.path), a.id);
@@ -1649,6 +1761,45 @@ export function createMockBackend(): Backend {
             emit("floor-changed", { path });
             emit("operator-request", { path, ...request });
             return request.id;
+        },
+        askQuestion(path, slug, question) {
+            const floor = floorOf(path);
+            const emp = floor.employees.find((e) => e.slug === slug);
+            if (!emp) throw `unknown employee ${slug}`;
+            const subject = question.subject.trim();
+            if (subject.length < 1 || [...subject].length > 80 || subject.includes("\n")) throw "the subject has 1 to 80 characters on one line";
+            const choices = question.choices ?? [];
+            if (choices.length > 6) throw "a question has 6 choices at most";
+            const live = floor.questions.filter((q) => q.slug === slug && (q.state === "open" || q.state === "discussing"));
+            const same = live.find((q) => q.subject === subject);
+            if (same) {
+                same.context = question.context ?? "";
+                same.choices = [...choices];
+                same.allowText = choices.length === 0;
+                same.taskId = question.taskId ?? null;
+                emit("questions-changed", { path });
+                return same.id;
+            }
+            if (live.length >= 3) throw `${emp.name} has 3 open questions. Withdraw one first.`;
+            questionCounter += 1;
+            floor.questions.push({
+                id: questionCounter,
+                path,
+                slug,
+                name: emp.name,
+                role: emp.role,
+                subject,
+                context: question.context ?? "",
+                choices: [...choices],
+                allowText: choices.length === 0,
+                taskId: question.taskId ?? null,
+                askedAt: Date.now(),
+                state: "open",
+                answer: null,
+                answeredAt: null,
+            });
+            emit("questions-changed", { path });
+            return questionCounter;
         },
         patchFloor(path, change) {
             const floor = floorOf(path);

@@ -107,6 +107,13 @@ pub struct Employee {
     /// Claude only (task T-90). A client that does not send it gives `false`.
     #[serde(default)]
     pub code_mode: bool,
+    /// The online tools of the account (`docs/ipc-w1.md`). The core gets the field in W1.4;
+    /// until then the app sends `false` and does not store it.
+    #[serde(default)]
+    pub account_tools: bool,
+    /// A staff employee (`docs/ipc-w1.md`). The core gets the field in W1.14; until then `false`.
+    #[serde(default)]
+    pub staff: bool,
     pub policy: Policy,
     pub role_text: String,
 }
@@ -122,6 +129,8 @@ impl From<CoreEmployee> for Employee {
             model: e.model,
             effort: e.effort,
             code_mode: e.code_mode,
+            account_tools: false,
+            staff: false,
             policy: e.permission.into(),
             role_text: e.role_text,
         }
@@ -155,6 +164,15 @@ pub struct SessionView {
     pub draft: bool,
     pub message_waiting: bool,
     pub can_resume: bool,
+    // W1 (`docs/ipc-w1.md` section 1). The core fills them in W1.4, W1.5 and W1.9; until then
+    // they have a fixed empty value.
+    pub cli: Option<Cli>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub reported_model: Option<String>,
+    pub account_tools: Option<bool>,
+    #[serde(default)]
+    pub message_in_input_box: bool,
 }
 
 impl From<&app::SessionView> for SessionView {
@@ -166,6 +184,12 @@ impl From<&app::SessionView> for SessionView {
             draft: view.draft,
             message_waiting: view.message_waiting,
             can_resume: view.can_resume,
+            cli: None,
+            model: None,
+            effort: None,
+            reported_model: None,
+            account_tools: None,
+            message_in_input_box: false,
         }
     }
 }
@@ -798,6 +822,8 @@ mod tests {
             model: None,
             effort: Some("high".into()),
             code_mode: false,
+            account_tools: false,
+            staff: false,
             policy: Policy::EditInWorktree,
             role_text: "Write code.".into(),
         }
@@ -807,6 +833,7 @@ mod tests {
         json!({
             "slug": "eng-1", "name": "Eli", "role": "Engineer", "manager": "pm",
             "cli": "codex", "model": null, "effort": "high", "codeMode": false,
+            "accountTools": false, "staff": false,
             "policy": "edit_in_worktree", "roleText": "Write code."
         })
     }
@@ -819,13 +846,21 @@ mod tests {
             draft: true,
             message_waiting: false,
             can_resume: false,
+            cli: None,
+            model: None,
+            effort: None,
+            reported_model: None,
+            account_tools: None,
+            message_in_input_box: false,
         }
     }
 
     fn session_json() -> Value {
         json!({
             "sessionId": "s-1", "slug": "ceo", "status": "question",
-            "draft": true, "messageWaiting": false, "canResume": false
+            "draft": true, "messageWaiting": false, "canResume": false,
+            "cli": null, "model": null, "effort": null, "reportedModel": null,
+            "accountTools": null, "messageInInputBox": false
         })
     }
 

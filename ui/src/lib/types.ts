@@ -24,6 +24,10 @@ export interface Employee {
     /** Claude only: start the CLI with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 (T-90). The app always
      *  sends it; it is optional so that older test data and a client with no field read as off. */
     codeMode?: boolean;
+    /** The online tools of the account (docs/ipc-w1.md section 1, W spec C.6). Missing: false. */
+    accountTools?: boolean;
+    /** A staff employee, for example the Efficiency Officer (W spec C.5). Missing: false. */
+    staff?: boolean;
     policy: Policy;
     roleText: string;
 }
@@ -35,6 +39,13 @@ export interface SessionView {
     draft: boolean; // the operator has unsent text in this terminal
     messageWaiting: boolean; // a paste was refused and waits
     canResume: boolean; // stopped, and a CLI session ID is stored
+    // W1 (docs/ipc-w1.md section 1). The app always sends them; optional so that older test data stays valid.
+    cli?: CliKind | null; // the CLI that the app started. null: not stored
+    model?: string | null; // the model that the app gave. null: the default of the CLI
+    effort?: string | null; // the effort that the app gave. null: the default
+    reportedModel?: string | null; // the model that the CLI reported in a hook event. null: none yet
+    accountTools?: boolean | null; // the online tools of the account at the start of this session. null: not known
+    messageInInputBox?: boolean; // a paste that the prompt gate stopped is in the input box, not sent
 }
 
 /** `[defaults]` of `floor.toml`. A null field is not in the file. */
@@ -232,6 +243,7 @@ export type NoticeKind =
     | "sandbox_auto_off"
     | "task_done_unmerged"
     | "exchange_stopped"
+    | "loop_suspected"
     | "floor_gone"
     | "floor_back";
 
@@ -240,8 +252,34 @@ export interface NoticePayload {
     path: string;
     kind: NoticeKind | string;
     text: string;
-    /** The employee that the notice is about. Only `exchange_stopped` has it: the employee that the app refused. */
+    /** The employee that the notice is about: for `exchange_stopped` and `loop_suspected`, the employee that sent the message over the limit. */
     slug?: string;
+}
+
+/** The state of an operator question (docs/ipc-w1.md section 2, W spec C.3). */
+export type QuestionState = "open" | "discussing" | "answered" | "closed" | "withdrawn";
+
+/** One question of the operator question queue (docs/ipc-w1.md section 2). */
+export interface OperatorQuestion {
+    id: number;
+    path: string;
+    slug: string;
+    name: string;
+    role: string;
+    subject: string; // 1 to 80 characters, one line
+    context: string; // 0 to 2,000 characters
+    choices: string[]; // 0 to 6, each 1 to 80 characters
+    allowText: boolean; // true when there is no choice
+    taskId: number | null;
+    askedAt: number;
+    state: QuestionState;
+    answer: string | null;
+    answeredAt: number | null;
+}
+
+/** Payload of the event `questions-changed`: the UI reads `questions_list` again. */
+export interface QuestionsChangedPayload {
+    path: string;
 }
 
 /**

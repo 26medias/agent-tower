@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createMockBackend, type MockControl } from "./mock";
 import { settingsSetArgs } from "./ipc";
-import type { FloorView, ModelCatalog, ProgramTestResult, Programs, SandboxProbe, Settings } from "./types";
+import type { FloorView, ModelCatalog, OperatorQuestion, ProgramTestResult, Programs, SandboxProbe, SessionView, Settings } from "./types";
 
 const FLOOR = "/home/demo/tower";
 const control = () => (globalThis as unknown as { __towerMock: MockControl }).__towerMock;
@@ -433,5 +433,61 @@ describe("mock: the option Code Mode (T-90)", () => {
             employee: { ...ceo, cli: "codex", model: null, codeMode: true },
         })) as FloorView;
         expect(codex.employees.find((e) => e.slug === "ceo")?.codeMode).toBe(false);
+    });
+});
+
+describe("mock: the question queue and the Floor Manager CLI (W1.1, docs/ipc-w1.md)", () => {
+    it("lists the open questions, answers, closes and talks, with the errors of the contract", async () => {
+        const b = createMockBackend();
+        const list = async () => (await b.invoke("questions_list", { path: FLOOR })) as OperatorQuestion[];
+        const open = await list();
+        expect(open.map((q) => q.slug)).toEqual(["pm", "ceo"]);
+        const [pick, demo] = open;
+        expect(pick.choices).toEqual(["Teal", "Orange"]);
+        expect(demo.allowText).toBe(true);
+
+        expect(await rejected(b.invoke("question_answer", { path: FLOOR, id: pick.id, choice: "Red", text: null }))).toMatch(/^BAD_ARGS: /);
+        const answered = (await b.invoke("question_answer", { path: FLOOR, id: pick.id, choice: "Orange", text: null })) as OperatorQuestion;
+        expect(answered.state).toBe("answered");
+        expect(answered.answer).toBe('Answer to your question "Pick the colour of the login button": Orange.');
+        expect(await rejected(b.invoke("question_close", { path: FLOOR, id: pick.id }))).toMatch(/^NOT_OPEN: /);
+
+        const talking = (await b.invoke("question_talk", { path: FLOOR, id: demo.id })) as OperatorQuestion;
+        expect(talking.state).toBe("discussing");
+        expect((await list()).map((q) => q.id)).toEqual([demo.id]);
+        const closed = (await b.invoke("question_close", { path: FLOOR, id: demo.id })) as OperatorQuestion;
+        expect(closed.state).toBe("closed");
+        expect(await list()).toEqual([]);
+        expect(await rejected(b.invoke("question_talk", { path: FLOOR, id: 999 }))).toMatch(/^NOT_FOUND: /);
+    });
+
+    it("keeps 3 open questions for each employee, and a 4th is refused; the same subject updates", async () => {
+        createMockBackend();
+        const c = control();
+        const ids = [1, 2, 3].map((n) => c.askQuestion(FLOOR, "eng-lin", { subject: `Question ${n}` }));
+        expect(new Set(ids).size).toBe(3);
+        expect(() => c.askQuestion(FLOOR, "eng-lin", { subject: "Question 4" })).toThrow(/3 open questions/);
+        expect(c.askQuestion(FLOOR, "eng-lin", { subject: "Question 2", choices: ["Yes", "No"] })).toBe(ids[1]);
+    });
+
+    it("stores the CLI of the Floor Manager of each floor", async () => {
+        const b = createMockBackend();
+        expect(await b.invoke("floor_manager_cli_get", { path: FLOOR })).toBeNull();
+        expect(await b.invoke("floor_manager_cli_set", { path: FLOOR, cli: "codex" })).toBe("codex");
+        expect(await b.invoke("floor_manager_cli_get", { path: FLOOR })).toBe("codex");
+        expect(await rejected(b.invoke("floor_manager_cli_set", { path: FLOOR, cli: "vim" }))).toMatch(/^BAD_ARGS: /);
+    });
+
+    it("gives a new session the CLI, the model and the account tools that the app gave it", async () => {
+        const b = createMockBackend();
+        const view = (await b.invoke("floor_open", { path: FLOOR })) as FloorView;
+        const emp = view.employees.find((e) => e.slug === "ceo");
+        expect(emp?.accountTools).toBe(false);
+        expect(emp?.staff).toBe(false);
+        const session = (await b.invoke("session_start", { path: FLOOR, slug: "ceo", firstMessage: null, rows: 24, cols: 80 })) as SessionView;
+        expect(session.cli).toBe(emp?.cli);
+        expect(session.accountTools).toBe(false);
+        expect(session.reportedModel).toBeNull();
+        expect(session.messageInInputBox).toBe(false);
     });
 });
