@@ -41,6 +41,11 @@ export function noticePlan(kind: string): NoticePlan {
             // `exchange_stopped`: the app refused a message of an employee (8 messages between two employees in
             // 5 minutes). The toast has the button "Open" for the tab of that employee (the store adds it).
             return { tone: "error", stay: true };
+        case "loop_suspected":
+            // W note 1.5: a possible loop between two employees. Every message was delivered. The toast stays until a
+            // click or `×`, with the rank of an information toast (it never pushes a question toast out), and the
+            // button "Open" for the tab of the employee that went over the limit (the store adds it).
+            return { tone: "info", stay: true };
         case "sandbox_auto_off":
             // An information toast that stays: with "Automatic" the app started Codex with full access, and the
             // operator should know it. The toast has the button "Open Settings" (the store adds it).
@@ -52,6 +57,33 @@ export function noticePlan(kind: string): NoticePlan {
             // "floor_back" and a kind that the UI does not know (also `permissions_restored`: the app removed it).
             return { tone: "info", stay: false };
     }
+}
+
+/** What the wait text of a message needs from the session of the receiver (`SessionView`). */
+export interface WaitState {
+    status: string;
+    cli?: string | null;
+    draft: boolean;
+    messageInInputBox?: boolean;
+}
+
+/**
+ * Why a message waits for a session, as the tooltip of the `msg` mark of the tab says it (W note 1.2). `name` is the
+ * name of the employee. The first case that applies gives the text:
+ * - a paste that the prompt gate stopped is in the input box (it also sets the draft flag);
+ * - a working Claude: the message goes in at its next tool call (the hook path; a draft does not hold it);
+ * - a draft of the operator;
+ * - a CLI with no paste during a turn works (OpenCode, probe P8 not run);
+ * - a prompt of the CLI, or a start.
+ */
+export function messageWaitText(state: WaitState, name: string): string {
+    if (state.messageInInputBox) return "A message is in the input box; it was not sent.";
+    if (state.status === "working" && state.cli === "claude") return "Waits for its next tool call.";
+    if (state.draft) return "Waits: you have unsent text here.";
+    if (state.status === "working" && state.cli === "opencode") return "Waits for the end of the turn.";
+    if (state.status === "question") return `Waits: ${name} shows a dialog.`;
+    if (state.status === "starting") return `Waits: ${name} is starting.`;
+    return "A message waits.";
 }
 
 /** Where an error comes from, so that the toast can offer a button for it. */

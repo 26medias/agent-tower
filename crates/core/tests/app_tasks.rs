@@ -566,7 +566,7 @@ fn the_task_messages_of_one_pair_over_their_limit_go_out_and_the_operator_gets_o
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, kind, _, _)| kind == "exchange_stopped")
+            .filter(|(_, kind, _, _)| kind == "loop_suspected")
             .map(|(_, _, text, _)| text.clone())
             .collect()
     };
@@ -590,9 +590,8 @@ fn the_task_messages_of_one_pair_over_their_limit_go_out_and_the_operator_gets_o
     let seen = notices(&rig);
     assert_eq!(seen.len(), 1, "{seen:?}");
     assert!(
-        seen[0].starts_with("Possible loop: ")
-            && seen[0].contains("sent more than 60 task messages to")
-            && seen[0].ends_with("The app delivered all of them. Check the task board."),
+        seen[0].contains(" sent 61 task messages to ")
+            && seen[0].ends_with(" is on the task board."),
         "{}",
         seen[0]
     );

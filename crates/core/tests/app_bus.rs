@@ -1273,28 +1273,31 @@ fn the_31st_message_of_one_pair_in_an_hour_goes_out_and_the_operator_gets_one_no
     assert_eq!(
         limit_notices(&rig),
         [(
-            "Possible loop: ENG sent more than 30 messages to QA in one hour. The app delivered all of them. Check the two sessions.".to_owned(),
+            "ENG sent 31 messages to QA in 60 minutes. The check task T-1 is on the task board."
+                .to_owned(),
             "eng".to_owned()
         )]
     );
 }
 
-/// The notices `exchange_stopped` (the signal of the limits): the text and the slug of the sender.
+/// The notices `loop_suspected` (the signal of the limits, W spec A.8): the text and the slug of
+/// the sender.
 fn limit_notices(rig: &Rig) -> Vec<(String, String)> {
     rig.events
         .employee_notices
         .lock()
         .unwrap()
         .iter()
-        .filter(|(_, kind, _, _)| kind == "exchange_stopped")
+        .filter(|(_, kind, _, _)| kind == "loop_suspected")
         .map(|(_, _, text, slug)| (text.clone(), slug.clone()))
         .collect()
 }
 
-/// The notice of the exchange limit for the pair `a`, `b` (names).
-fn exchange_notice(a: &str, b: &str) -> String {
+/// The notice of the exchange limit for the pair `a`, `b` (names), at the 9th message, with
+/// the check task `task` (the team has no Efficiency Officer).
+fn exchange_notice(a: &str, b: &str, task: i64) -> String {
     format!(
-        "{a} and {b} sent each other more than 8 messages in 5 minutes. The app delivered all of them. Open their tabs and check that this exchange is useful work."
+        "{a} and {b} exchanged 9 messages in 5 minutes. The check task T-{task} is on the task board."
     )
 }
 
@@ -1388,7 +1391,7 @@ fn the_9th_message_of_an_exchange_is_delivered_and_the_operator_gets_one_notice(
     // ONE notice for the pair, whichever side went over.
     assert_eq!(
         limit_notices(&rig),
-        [(exchange_notice("Ada", "ENG"), "ceo".to_owned())]
+        [(exchange_notice("Ada", "ENG", 1), "ceo".to_owned())]
     );
 }
 
@@ -1500,7 +1503,10 @@ fn the_operator_gets_one_notice_for_each_pair_and_window() {
     // test can move that clock. So this test sleeps for one window. The messages are dated in
     // the future (`fill` with a negative age): they count however slow the machine is.
     const WINDOW: Duration = Duration::from_millis(4000);
-    let rig = Rig::with(|config| config.exchange_window = WINDOW);
+    let rig = Rig::with(|config| {
+        config.exchange_window = WINDOW;
+        config.loop_notice_window = WINDOW;
+    });
     rig.create_floor();
     rig.add_employee("eng", Some("ceo"));
     rig.start("ceo");
@@ -1529,8 +1535,8 @@ fn the_operator_gets_one_notice_for_each_pair_and_window() {
     assert_eq!(first.len(), 1, "{first:?}");
     let (path, kind, text, slug) = &first[0];
     assert_eq!(path, &rig.cwd);
-    assert_eq!(kind, "exchange_stopped");
-    assert_eq!(text, &exchange_notice("Ada", "ENG"));
+    assert_eq!(kind, "loop_suspected");
+    assert_eq!(text, &exchange_notice("Ada", "ENG", 1));
     assert_eq!(
         slug, "ceo",
         "the button goes to the tab of the employee that went over the limit"
@@ -1542,7 +1548,7 @@ fn the_operator_gets_one_notice_for_each_pair_and_window() {
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, kind, _)| kind == "exchange_stopped")
+            .filter(|(_, kind, _)| kind == "loop_suspected")
             .count(),
         1
     );
@@ -1557,7 +1563,7 @@ fn the_operator_gets_one_notice_for_each_pair_and_window() {
     let second = rig.events.employee_notices.lock().unwrap().clone();
     assert_eq!(second.len(), 2, "{second:?}");
     assert_eq!(second[1].3, "eng");
-    assert_eq!(second[1].2, exchange_notice("ENG", "Ada"));
+    assert_eq!(second[1].2, exchange_notice("ENG", "Ada", 2));
 }
 
 fn tower_core_now_ms() -> i64 {
@@ -3110,4 +3116,235 @@ fn the_real_hook_delivers_at_the_end_of_the_turn_and_the_status_never_flashes_id
     assert!(delivered_at <= last_at, "{delivered_at} <= {last_at}");
     let working_at = events.iter().find(|(s, _)| s == "working").unwrap().1;
     assert!(delivered_at >= working_at);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The hook path of a working Claude (W spec A.4, W1.11)
+// ---------------------------------------------------------------------------------------------
+
+/// The `additionalContext` of a `PostToolUse` answer.
+fn context_of(answer: &serde_json::Value) -> String {
+    answer["additionalContext"]
+        .as_str()
+        .expect("an additionalContext answer")
+        .to_owned()
+}
+
+/// G-5: a message for a working Claude waits (no paste), and the next `PostToolUse` gives it
+/// into the turn. The row is delivered, the mark ends, the status stays `working`, and nothing
+/// was written into the terminal.
+#[test]
+fn g5_a_message_for_a_working_claude_goes_in_at_its_next_tool_call_and_is_never_pasted() {
+    let (rig, eng) = rig_with_raw("eng");
+    raw_work(&rig, &eng);
+    let sent = rig.tool(
+        "ceo",
+        "send",
+        json!({"to": "eng", "text": "use the blue one"}),
+    );
+    assert!(!sent.is_error, "{sent:?}");
+    std::thread::sleep(QUIET);
+    assert!(
+        !echoed(&rig, &eng).contains("blue"),
+        "no paste into a working Claude"
+    );
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 1);
+
+    let answer = rig.post_tool_request(&eng).expect("an answer");
+    assert_eq!(
+        context_of(&answer),
+        stop_reason(&[delivered("Ada", "CEO", "ceo", "use the blue one")])
+    );
+    assert_eq!(answer.as_object().unwrap().len(), 1, "{answer}");
+    wait_for("the row is delivered", || {
+        rig.db().count_pending_messages("eng").unwrap() == 0
+    });
+    rig.events.wait("the mark ends", |e| {
+        !e.latest(&eng).unwrap().message_waiting
+    });
+    assert_eq!(rig.events.latest(&eng).unwrap().status, Status::Working);
+    assert!(!echoed(&rig, &eng).contains("blue"), "never a paste");
+    // The next tool call has nothing to give.
+    assert!(rig.post_tool_request(&eng).is_none());
+}
+
+/// G-5 with a draft of the operator: the hook path does not write into the input box, so the
+/// draft does not hold it. The draft stays.
+#[test]
+fn g5_a_draft_does_not_hold_the_hook_path_of_a_working_claude() {
+    let (rig, eng) = rig_with_raw("eng");
+    raw_work(&rig, &eng);
+    type_draft(&rig, &eng);
+    rig.tool(
+        "ceo",
+        "send",
+        json!({"to": "eng", "text": "use the blue one"}),
+    );
+    let answer = rig.post_tool_request(&eng).expect("an answer");
+    assert!(context_of(&answer).contains("> use the blue one"));
+    wait_for("the row is delivered", || {
+        rig.db().count_pending_messages("eng").unwrap() == 0
+    });
+    assert!(rig.events.latest(&eng).unwrap().draft, "the draft stays");
+    assert!(!echoed(&rig, &eng).contains("blue"), "never a paste");
+}
+
+/// D-7 in the app: a Codex `PostToolUse` that asks for an answer (an old or a wrong hook) gets
+/// none. Its message waits for the paste or the `Stop` block.
+#[test]
+fn a_codex_post_tool_use_gets_no_answer() {
+    let (rig, eng) = rig_with_raw_codex();
+    type_draft(&rig, &eng);
+    rig.tool(
+        "ceo",
+        "send",
+        json!({"to": "eng", "text": "use the blue one"}),
+    );
+    assert!(rig.post_tool_request(&eng).is_none());
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 1);
+}
+
+/// D-3: one answer has at most 8,000 characters with its header. The cut keeps the order and
+/// never splits a message: the rest goes at the next tool call. A message longer than the limit
+/// goes alone.
+#[test]
+fn d3_the_hook_path_cuts_at_8000_characters_and_never_splits_a_message() {
+    let (rig, eng) = rig_with_raw("eng");
+    raw_work(&rig, &eng);
+    let texts: Vec<String> = ["a", "b", "c"].iter().map(|c| c.repeat(3000)).collect();
+    for text in &texts {
+        rig.tool("ceo", "send", json!({"to": "eng", "text": text}));
+    }
+    let long = "d".repeat(9000);
+    rig.tool("ceo", "send", json!({"to": "eng", "text": long}));
+    let body = |text: &str| delivered("Ada", "CEO", "ceo", text);
+
+    let first = context_of(&rig.post_tool_request(&eng).expect("an answer"));
+    assert!(first.chars().count() <= tower_core::app::HOOK_CONTEXT_MAX_CHARS);
+    assert_eq!(first, stop_reason(&[body(&texts[0]), body(&texts[1])]));
+    let second = context_of(&rig.post_tool_request(&eng).expect("an answer"));
+    assert_eq!(second, stop_reason(&[body(&texts[2])]));
+    let third = context_of(&rig.post_tool_request(&eng).expect("an answer"));
+    assert_eq!(
+        third,
+        stop_reason(&[body(&long)]),
+        "a long message goes alone"
+    );
+    wait_for("all rows are delivered", || {
+        rig.db().count_pending_messages("eng").unwrap() == 0
+    });
+}
+
+/// D-4: the hook program is gone before the answer: the write fails, and no row is marked
+/// delivered. The next tool call gives the message.
+#[test]
+fn d4_a_failed_write_of_the_hook_answer_marks_nothing() {
+    let (rig, eng) = rig_with_raw("eng");
+    raw_work(&rig, &eng);
+    rig.tool(
+        "ceo",
+        "send",
+        json!({"to": "eng", "text": "use the blue one"}),
+    );
+    rig.post_tool_request_and_leave(&eng);
+    std::thread::sleep(QUIET);
+    assert_eq!(rig.db().count_pending_messages("eng").unwrap(), 1);
+    assert!(rig.events.delivered_events().is_empty());
+    let answer = rig.post_tool_request(&eng).expect("an answer");
+    assert!(context_of(&answer).contains("> use the blue one"));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The loop signal (W spec A.8, W1.11)
+// ---------------------------------------------------------------------------------------------
+
+/// M-2: a pair over the limits gives ONE notice `loop_suspected` and ONE check task in the hour,
+/// also when it goes over the exchange limit and the loop limit with many messages. The team has
+/// an Efficiency Officer, so the task goes to it.
+#[test]
+fn m2_a_loop_gives_one_notice_and_one_check_task_for_each_pair_and_hour() {
+    let rig = Rig::new();
+    rig.create_floor();
+    rig.add_employee("eng", Some("ceo"));
+    rig.add_employee(tower_core::app::EFFICIENCY_OFFICER, Some("ceo"));
+    rig.start("ceo");
+    rig.start("eng");
+    rig.live_idle("ceo");
+    rig.live_idle("eng");
+    fill(&rig, "ceo", "eng", 4, -600_000);
+    fill(&rig, "eng", "ceo", 4, -600_000);
+    for _ in 0..3 {
+        for (from, to) in [("ceo", "eng"), ("eng", "ceo")] {
+            let result = rig.tool(from, "send", json!({"to": to, "text": "again"}));
+            assert!(!result.is_error, "{result:?}");
+        }
+    }
+    // Over the loop limit of the hour too.
+    fill(&rig, "ceo", "eng", 30, -600_000);
+    let result = rig.tool("ceo", "send", json!({"to": "eng", "text": "again"}));
+    assert!(!result.is_error, "{result:?}");
+
+    assert_eq!(
+        limit_notices(&rig),
+        [(
+            "Ada and ENG exchanged 9 messages in 5 minutes. The Efficiency Officer checks it."
+                .to_owned(),
+            "ceo".to_owned()
+        )]
+    );
+    let checks: Vec<_> = rig
+        .db()
+        .list_tasks(None, None)
+        .unwrap()
+        .into_iter()
+        .filter(|task| task.title.starts_with("Check a possible loop"))
+        .collect();
+    assert_eq!(checks.len(), 1, "{checks:?}");
+    assert_eq!(checks[0].title, "Check a possible loop: Ada and ENG");
+    assert_eq!(
+        checks[0].assignee.as_deref(),
+        Some(tower_core::app::EFFICIENCY_OFFICER)
+    );
+    assert!(
+        checks[0].description.starts_with(
+            "Ada and ENG exchanged 9 messages in 5 minutes. The app delivered all of them."
+        ),
+        "{}",
+        checks[0].description
+    );
+}
+
+/// M-5: `employee_remove` of an employee with waiting messages is refused, and the answer lists
+/// them. The employee and the messages stay. With no waiting message, the removal works.
+#[test]
+fn m5_employee_remove_with_waiting_messages_is_refused_and_lists_them() {
+    let (rig, _, _) = rig_with_two();
+    rig.add_employee("qa", Some("ceo"));
+    // `eng` may not start `qa`: the messages wait for a session.
+    for text in ["first one", "second\none"] {
+        let result = rig.tool("eng", "send", json!({"to": "qa", "text": text}));
+        assert!(!result.is_error, "{result:?}");
+    }
+    let error = rig
+        .tower
+        .employee_remove(&rig.cwd, "qa")
+        .expect_err("refused")
+        .to_string();
+    assert_eq!(
+        error,
+        "REFUSED: QA has 2 waiting message(s). Removing QA would lose them. Start QA so that it gets them, then remove it:\n- from ENG: first one\n- from ENG: second one"
+    );
+    assert_eq!(rig.db().count_pending_messages("qa").unwrap(), 2);
+    let view = rig.tower.floor_open(&rig.cwd).unwrap();
+    assert!(view.employees.iter().any(|e| e.slug == "qa"), "qa stays");
+
+    let ids: Vec<i64> = rig
+        .db()
+        .pending_messages("qa")
+        .unwrap()
+        .iter()
+        .map(|m| m.id)
+        .collect();
+    rig.db().mark_messages_delivered(&ids, 1).unwrap();
+    rig.tower.employee_remove(&rig.cwd, "qa").expect("removed");
 }

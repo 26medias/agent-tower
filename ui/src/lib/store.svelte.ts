@@ -474,12 +474,21 @@ class Store {
             const button = slug === undefined ? undefined : { label: "Open", run: () => void this.openEmployeeTab(payload.path, slug) };
             this.toast(payload.text, undefined, false, button, taskId === null ? undefined : { path: payload.path, id: taskId });
         } else {
-            // The notice of "Automatic" with a sandbox that does not work has a button for the section in Settings.
-            const button = payload.kind === "sandbox_auto_off" ? this.actionFor("settings-sandbox") : undefined;
+            // The notice of "Automatic" with a sandbox that does not work has a button for the section in Settings. The
+            // loop notice (W note 1.5) has "Open" for the tab of the employee that went over the limit.
+            const loopSlug = payload.kind === "loop_suspected" ? payload.slug : undefined;
+            const button =
+                payload.kind === "sandbox_auto_off"
+                    ? this.actionFor("settings-sandbox")
+                    : loopSlug === undefined
+                      ? undefined
+                      : { label: "Open", run: () => void this.openEmployeeTab(payload.path, loopSlug) };
             this.toast(payload.text, "info", plan.stay, button);
         }
         // The Team activity list gets one row for it. A click on the row goes to the same tab.
-        if (payload.kind === "exchange_stopped") this.addActivity([exchangeDraft(payload.path, payload.text, payload.slug)]);
+        if (payload.kind === "exchange_stopped" || payload.kind === "loop_suspected") {
+            this.addActivity([exchangeDraft(payload.path, payload.text, payload.slug)]);
+        }
         if (payload.kind === "floor_gone" || payload.kind === "floor_back") {
             void this.loadFloors();
             if (payload.path === this.openPath) void this.reloadFloor();

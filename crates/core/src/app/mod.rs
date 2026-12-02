@@ -91,8 +91,8 @@ pub use attention::{
     closed_text, request_body, talk_text,
 };
 pub use bus::{
-    EXCHANGE_LIMIT, EXCHANGE_NOTE_AT, EXCHANGE_WINDOW, START_LIMIT, START_WINDOW, STOP_HOOK_HEADER,
-    TestHooks,
+    EFFICIENCY_OFFICER, EXCHANGE_LIMIT, EXCHANGE_NOTE_AT, EXCHANGE_WINDOW, HOOK_CONTEXT_MAX_CHARS,
+    LOOP_WINDOW_MS, START_LIMIT, START_WINDOW, STOP_HOOK_HEADER, TestHooks,
 };
 pub use live::{SCROLLBACK_LIMIT, STOP_BLOCK_LIMIT};
 pub use mcp::{FIRST_BYTE_TIMEOUT, MAX_CONNECTIONS, McpLimits, REQUEST_DEADLINE};
@@ -132,6 +132,38 @@ pub const FLOOR_WATCH_PAUSE: Duration = Duration::from_secs(3);
 
 /// How long `shutdown` waits for the processes to end before it uses `SIGKILL`.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
+
+/// The refusal of `employee_remove` for an employee with waiting messages: one line for each
+/// message, with the sender and the start of the text.
+fn waiting_list_text(
+    slug: &str,
+    waiting: &[crate::store::MessageRecord],
+    team: &[Employee],
+) -> String {
+    let name = |slug: &str| {
+        team.iter()
+            .find(|e| e.slug == slug)
+            .map_or_else(|| slug.to_owned(), |e| e.name.clone())
+    };
+    let lines: Vec<String> = waiting
+        .iter()
+        .map(|m| {
+            format!(
+                "- from {}: {}",
+                name(&m.from_slug),
+                bus::message_preview(&m.text)
+            )
+        })
+        .collect();
+    format!(
+        "{} has {} waiting message(s). Removing {} would lose them. Start {} so that it gets them, then remove it:\n{}",
+        name(slug),
+        waiting.len(),
+        name(slug),
+        name(slug),
+        lines.join("\n")
+    )
+}
 
 /// How long `session_stop` waits for the process to end before it uses `SIGKILL`.
 const STOP_GRACE: Duration = Duration::from_secs(3);
@@ -250,6 +282,8 @@ pub struct SessionView {
     /// The model that the CLI reported in a hook event (Claude `SessionStart`, Codex each event).
     /// `None`: none yet, or no live session.
     pub reported_model: Option<String>,
+    /// A paste that the prompt gate stopped is in the input box, not sent (W spec A.5 step 5).
+    pub message_in_input_box: bool,
 }
 
 /// One session that an employee started with the tools of the app (`employee_start`, or `send`
@@ -468,6 +502,9 @@ pub struct TowerConfig {
     /// between two `exchange_stopped` notices of one pair. `TowerConfig::new` gives
     /// `EXCHANGE_WINDOW` (5 minutes). Tests give a short time. `Duration::ZERO` turns the limit off.
     pub exchange_window: Duration,
+    /// The time between two `loop_suspected` notices (and check tasks) of one pair (W spec A.8:
+    /// one for each pair and hour). `TowerConfig::new` gives one hour. Tests give a short time.
+    pub loop_notice_window: Duration,
     /// The pause between two checks of the open floors for a folder that is gone or back. `None`
     /// turns the watcher off. `TowerConfig::new` gives 3 seconds. Tests give a short pause, or
     /// `None`.
@@ -494,6 +531,7 @@ impl TowerConfig {
             resume_pause: resume::RESUME_PAUSE,
             sandbox_window: SANDBOX_WINDOW,
             exchange_window: EXCHANGE_WINDOW,
+            loop_notice_window: Duration::from_millis(LOOP_WINDOW_MS as u64),
             floor_watch: Some(FLOOR_WATCH_PAUSE),
         }
     }
@@ -639,6 +677,7 @@ pub struct TowerCore {
     resume_pause: Duration,
     sandbox_window: Duration,
     exchange_window: Duration,
+    loop_notice_window: Duration,
     sandbox_gate: Mutex<SandboxGate>,
     /// The home folder, for `~` in a typed path. From `HOME` of the parent environment.
     home: Option<PathBuf>,
@@ -742,6 +781,7 @@ impl Tower {
             resume_pause: config.resume_pause,
             sandbox_window: config.sandbox_window,
             exchange_window: config.exchange_window,
+            loop_notice_window: config.loop_notice_window,
             sandbox_gate: Mutex::new(SandboxGate::default()),
             home,
             watcher: Mutex::new(None),
@@ -906,13 +946,28 @@ impl TowerCore {
         self.floor_view(&floor)
     }
 
-    /// Remove an employee. Refused while the employee has a live session.
+    /// Remove an employee. Refused while the employee has a live session, and while messages
+    /// wait for it (W spec A.8, M-5): the answer lists them, so no message is lost in silence.
     pub fn employee_remove(&self, path: &Path, slug: &str) -> Result<FloorView> {
         let floor = self.floor_handle(path)?;
         if locked(&self.registry).is_busy(&floor.path, slug) {
             return Err(TowerError::HasLiveSession {
                 slug: slug.to_owned(),
             });
+        }
+        let (waiting, team) = {
+            let store = locked(&floor.store);
+            let waiting = store.db().pending_messages(slug)?;
+            let team = store
+                .read_employees()
+                .map(|loaded| loaded.employees)
+                .unwrap_or_default();
+            (waiting, team)
+        };
+        if !waiting.is_empty() {
+            return Err(TowerError::Refused(waiting_list_text(
+                slug, &waiting, &team,
+            )));
         }
         locked(&floor.store).remove_employee(slug)?;
         self.notifier.floor_changed(&floor.path);
@@ -1153,6 +1208,7 @@ impl TowerCore {
                         model: record.model,
                         effort: record.effort,
                         reported_model: None,
+                        message_in_input_box: false,
                     });
                 }
             }
@@ -1184,6 +1240,7 @@ impl TowerCore {
                     model: record.model,
                     effort: record.effort,
                     reported_model: None,
+                    message_in_input_box: false,
                 });
             }
         }
@@ -1870,10 +1927,11 @@ impl TowerCore {
             effort: non_empty(employee.effort.as_deref()),
             on_question: Some(self.question_hook(&floor, setup_cli.is_some())),
             // The Stop hook delivers messages to Claude and Codex employees (spec 4.5, item N14,
-            // closed). The setup session has no token, so it has no hook.
-            on_stop: token_guard
+            // closed), and the `PostToolUse` hook to a working Claude (W spec A.4). The setup
+            // session has no token, so it has no hook.
+            on_reply: token_guard
                 .is_some()
-                .then(|| self.stop_hook(&floor.path, slug)),
+                .then(|| self.reply_hook(&floor.path, slug)),
         });
         locked(&self.registry)
             .live

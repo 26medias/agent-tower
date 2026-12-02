@@ -34,7 +34,7 @@ The new fields are optional in TypeScript so that older test data stays valid. T
 |---|---|
 | `SessionView.cli`, `model`, `effort`, `reportedModel`; the `org_chart` fields | W1.5 |
 | `SessionView.accountTools`, `Employee.accountTools` | W1.4 |
-| `SessionView.messageInInputBox` | W1.9 |
+| `SessionView.messageInInputBox` | W1.11 (the flag of W1.9) |
 | `Employee.staff` | W1.14 |
 
 ## 2. The question queue (W spec C.3, W note 1)
@@ -94,6 +94,6 @@ Built in: W1.15.
 
 A new kind of the event `notice` (`docs/ipc-final.md`), with the same payload as `exchange_stopped`: `{ path, kind: "loop_suspected", text, slug }`. `slug` is the employee that sent the message over the limit. One notice for each pair and hour. The UI shows a toast that stays, with "Open" for the tab of `slug`, and one row in "Team activity".
 
-Today (T-28) the app sends the kind `exchange_stopped` for this signal. W1.11 sends `loop_suspected` in its place, and the UI treats the two kinds the same.
+Since W1.11 the app sends `loop_suspected` in place of the kind `exchange_stopped` of T-28, and the UI treats the two kinds the same. The text and the check task: `docs/ipc-final.md`, "The notice `loop_suspected`".
 
 Built in: W1.11.

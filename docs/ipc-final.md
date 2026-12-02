@@ -82,13 +82,14 @@ change, not for each check.
 
 The app sends `floor-changed` first and then the notice.
 
-### The notice `exchange_stopped` (2026-11-21, changed by T-28)
+### The notice `loop_suspected` (2026-11-21 as `exchange_stopped`, changed by T-28 and W1.11)
 
 No limit refuses or holds a message (T-28, rule of the tech lead). Each message goes out at once,
 and the tool answer is not an error. A limit is a signal to the operator: when a message goes over
-a limit, the app sends this notice (`signal_limits` in `crates/core/src/app/bus.rs`). The kind stays
-`exchange_stopped`, so the UI is the same. The `notice` payload has one optional field: `slug`, the
-slug of the employee that sent the message over the limit. Only this kind has it. The payload of
+a limit, the app sends this notice (`signal_limits` in `crates/core/src/app/bus.rs`). Since W1.11
+the kind is `loop_suspected` (`docs/ipc-w1.md` section 4); the UI still reads the old kind
+`exchange_stopped` in the same way. The `notice` payload has one optional field: `slug`, the slug
+of the employee that sent the message over the limit. Only these kinds have it. The payload of
 every other notice is the same as before.
 
 ```ts
@@ -97,15 +98,15 @@ interface NoticePayload { path: string; kind: string; text: string; slug?: strin
 
 | Kind | When | Text | UI |
 |---|---|---|---|
-| `exchange_stopped` | The FIRST message over a limit, for a pair of employees, a kind of limit and a window. ONE notice for each pair, kind and window, not one for each message. A later message over the same limit in the same window sends none. After the window, a new message over the limit sends a new notice. The message itself is delivered in each case. | See the three texts below. `<Sender>` is the name of the employee of `slug`. | Error toast that stays until the operator closes it, with the button "Open" for the tab of `slug`. One row in "Team activity" (kind `exchange`) with the same text. A click on the row goes to the same tab. |
+| `loop_suspected` | The FIRST message of a pair of employees over a limit. ONE notice for each pair and hour (`TowerConfig::loop_notice_window`), whatever the limit, not one for each message. A later message of the same pair in that hour sends none. The message itself is delivered in each case. With the notice, the app makes ONE check task for the pair (W spec A.8). | The first sentence (below), then the tail: `The Efficiency Officer checks it.` when the team has `efficiency-officer` (the task goes to it); else `The check task T-<id> is on the task board.`; `Open their tabs and check the two sessions.` if the store refused the task. `<Sender>` is the name of the employee of `slug`. | Information toast that stays until the operator closes it, with the button "Open" for the tab of `slug`. One row in "Team activity" (kind `exchange`) with the same text. A click on the row goes to the same tab. |
 
-The three texts (`limit_notice_text` in `crates/core/src/app/bus.rs`):
+The first sentence (`loop_text` in `crates/core/src/app/bus.rs`; `<n>` is the count that went over):
 
 | Limit | Text |
 |---|---|
-| `EXCHANGE_LIMIT`: plain messages between two employees, both directions together, in `EXCHANGE_WINDOW` | `<Sender> and <Other> sent each other more than 8 messages in 5 minutes. The app delivered all of them. Open their tabs and check that this exchange is useful work.` |
-| `LOOP_LIMIT`: plain messages of one employee to one other, in a rolling hour | `Possible loop: <Sender> sent more than 30 messages to <Other> in one hour. The app delivered all of them. Check the two sessions.` |
-| `TASK_MESSAGE_LIMIT` (`crates/core/src/store.rs`): task messages of one employee to one other, in a rolling hour | `Possible loop: <Sender> sent more than 60 task messages to <Other> in one hour. The app delivered all of them. Check the task board.` |
+| `EXCHANGE_LIMIT`: plain messages between two employees, both directions together, in `EXCHANGE_WINDOW` | `<Sender> and <Other> exchanged <n> messages in 5 minutes.` |
+| `LOOP_LIMIT`: plain messages of one employee to one other, in a rolling hour | `<Sender> sent <n> messages to <Other> in 60 minutes.` |
+| `TASK_MESSAGE_LIMIT` (`crates/core/src/store.rs`): task messages of one employee to one other, in a rolling hour | `<Sender> sent <n> task messages to <Other> in 60 minutes.` |
 
 The messages of the operator are never counted. The window of `EXCHANGE_LIMIT` is 5 minutes
 (`EXCHANGE_WINDOW`) and the limit is 8.
@@ -171,7 +172,8 @@ This is the wire between the hook program and the app. It is not a Tauri command
   that is not empty prints
   `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"<text>"}}`. Each
   other answer, a close, or a late answer prints nothing. Codex and OpenCode get no variable.
-  Until W1.11 the app closes this connection at once.
+  The app answers with the waiting messages of a working Claude (W1.11, `docs/spec.md` 4.5 "The
+  hook path of a working Claude"), and closes the connection with no answer in each other case.
 - The Codex hook definitions have no `timeout` key: the default of Codex is more than 90 s
   (PROBED in P8), and the longest wait of the program is 20 s.
 - The answer line is `{"decision":"block","reason":"<text>"}`. The program prints exactly

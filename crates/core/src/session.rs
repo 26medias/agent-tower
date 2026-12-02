@@ -608,6 +608,9 @@ struct State {
     /// again.
     draft_typed: bool,
     message_waiting: bool,
+    /// A paste that the prompt gate stopped left its text in the input box, not sent (W spec A.5
+    /// step 5). It ends with the draft flag.
+    message_in_input_box: bool,
     /// The time of the last write of a paste (a part, or the end of a stopped paste). See
     /// `Session::settle_left`.
     last_paste_at: Option<Millis>,
@@ -665,6 +668,7 @@ impl Session {
             draft: false,
             draft_typed: false,
             message_waiting: false,
+            message_in_input_box: false,
             last_paste_at: None,
             exited: false,
             last_time: now,
@@ -737,6 +741,14 @@ impl Session {
         let mut state = locked(&self.inner.state);
         state.draft = false;
         state.message_waiting = false;
+        state.message_in_input_box = false;
+    }
+
+    /// A paste that the prompt gate stopped is in the input box, not sent (W spec A.5 step 5).
+    /// The tab shows "A message is in the input box; it was not sent."
+    pub fn message_in_input_box(&self) -> bool {
+        let state = locked(&self.inner.state);
+        state.message_in_input_box && state.draft
     }
 
     /// A paste was refused (or failed), and no later paste has worked.
@@ -778,6 +790,7 @@ impl Session {
         self.inner.hook_pause_point();
         if clears_draft {
             state.draft = false;
+            state.message_in_input_box = false;
         }
         let now = self.inner.stamp(&mut state, None);
         let changed = self.inner.apply(&mut state, Input::Hook(event), now);
@@ -883,6 +896,7 @@ impl Session {
             // Ctrl+C at the prompt emptied a box of typed text (T-38).
             state.draft = false;
             state.draft_typed = false;
+            state.message_in_input_box = false;
         } else if class.sets_draft {
             draft_on = !state.draft;
             state.draft_typed = class.edit_only && (draft_on || state.draft_typed);
@@ -989,6 +1003,7 @@ impl Session {
                     state.draft = true;
                     state.draft_typed = false;
                     state.message_waiting = true;
+                    state.message_in_input_box = true;
                     return Err(PasteRefused::Interrupted);
                 }
                 PartEnd::Failed(error) => {
@@ -2602,6 +2617,9 @@ mod tests {
         setter.join().unwrap();
         assert!(session.draft());
         assert!(session.message_waiting());
+        // The tab says why (W1.11): the text is in the input box, not sent. The flag ends with
+        // the draft.
+        assert!(session.message_in_input_box());
         assert_eq!(session.paste("again"), Err(PasteRefused::Gate));
         // The gate hook takes the lock, and the status is `question`.
         session.on_hook(&permission_request());
@@ -2618,6 +2636,9 @@ mod tests {
         assert!(writes[0].starts_with(PASTE_START));
         assert_eq!(writes[1], PASTE_END);
         assert!(!recorder.all_bytes().contains(&b'\r'));
+        // The click of the operator on the mark ends it.
+        session.clear_draft();
+        assert!(!session.message_in_input_box());
     }
 
     /// A part that is not written in `PASTE_PART_LIMIT` stops the paste in the same way, with no

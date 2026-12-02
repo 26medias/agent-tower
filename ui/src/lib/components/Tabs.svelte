@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { messageWaitText } from "$lib/messages";
     import { CLI_NAMES, sessionLine } from "$lib/models";
     import { store } from "$lib/store.svelte";
     import { SETUP_SLUG } from "$lib/types";
@@ -76,8 +77,9 @@
                 <button
                     type="button"
                     class="mark waiting"
-                    title="A message waits. Click to clear your draft flag so it can be delivered."
-                    aria-label="Message waiting. Clear the draft flag."
+                    data-testid="tab-waiting"
+                    title={messageWaitText(tab, nameOf(tab.slug))}
+                    aria-label="Message waiting: {messageWaitText(tab, nameOf(tab.slug))} Click to clear the draft flag."
                     onclick={() => store.clearDraft(tab.sessionId)}
                 >
                     msg

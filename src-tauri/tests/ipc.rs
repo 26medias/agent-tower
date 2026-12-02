@@ -799,20 +799,20 @@ fn an_exchange_that_the_app_stops_comes_as_one_notice_with_the_slug_of_the_refus
         );
         assert_eq!(over["result"]["isError"], false, "{over}");
     }
-    app.wait_named("notice", "the notice exchange_stopped", |n| {
-        n["kind"] == "exchange_stopped"
+    app.wait_named("notice", "the notice loop_suspected", |n| {
+        n["kind"] == "loop_suspected"
     });
     let notices: Vec<Value> = app
         .events_named("notice")
         .into_iter()
-        .filter(|n| n["kind"] == "exchange_stopped")
+        .filter(|n| n["kind"] == "loop_suspected")
         .collect();
     assert_eq!(
         notices,
         [json!({
             "path": path,
-            "kind": "exchange_stopped",
-            "text": "Ada and Maya sent each other more than 8 messages in 5 minutes. The app delivered all of them. Open their tabs and check that this exchange is useful work.",
+            "kind": "loop_suspected",
+            "text": "Ada and Maya exchanged 9 messages in 5 minutes. The check task T-1 is on the task board.",
             "slug": "ceo",
         })]
     );

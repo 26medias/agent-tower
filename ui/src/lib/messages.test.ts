@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockedTaskId, describeError, isFloorGone, isPathError, noticePlan, programProblem, sandboxDown, splitFileError, tidyError } from "./messages";
+import { blockedTaskId, describeError, isFloorGone, isPathError, messageWaitText, noticePlan, programProblem, sandboxDown, splitFileError, tidyError } from "./messages";
 
 describe("tidyError", () => {
     it("removes the code prefix and starts with a capital letter", () => {
@@ -137,5 +137,28 @@ describe("blockedTaskId", () => {
         expect(blockedTaskId("Some notice.")).toBeNull();
         expect(blockedTaskId("Could not resume eng: T-3 is blocked")).toBeNull();
         expect(blockedTaskId("Task T-3 is blockedness")).toBeNull();
+    });
+});
+
+describe("messageWaitText (W note 1.2, W1.11)", () => {
+    const base = { status: "idle", cli: "claude", draft: false, messageInInputBox: false };
+    it("says that a stopped paste is in the input box, before the draft text", () => {
+        expect(messageWaitText({ ...base, draft: true, messageInInputBox: true }, "Ada")).toBe("A message is in the input box; it was not sent.");
+    });
+    it("says that a working Claude gets it at its next tool call, also with a draft", () => {
+        expect(messageWaitText({ ...base, status: "working" }, "Ada")).toBe("Waits for its next tool call.");
+        expect(messageWaitText({ ...base, status: "working", draft: true }, "Ada")).toBe("Waits for its next tool call.");
+    });
+    it("gives the one draft text for the other cases with a draft", () => {
+        expect(messageWaitText({ ...base, draft: true }, "Ada")).toBe("Waits: you have unsent text here.");
+        expect(messageWaitText({ ...base, cli: "codex", status: "working", draft: true }, "Ada")).toBe("Waits: you have unsent text here.");
+    });
+    it("names the end of the turn for OpenCode, a dialog and a start", () => {
+        expect(messageWaitText({ ...base, cli: "opencode", status: "working" }, "Ada")).toBe("Waits for the end of the turn.");
+        expect(messageWaitText({ ...base, status: "question" }, "Ada")).toBe("Waits: Ada shows a dialog.");
+        expect(messageWaitText({ ...base, status: "starting" }, "Ada")).toBe("Waits: Ada is starting.");
+    });
+    it("shows loop_suspected as an information toast that stays", () => {
+        expect(noticePlan("loop_suspected")).toEqual({ tone: "info", stay: true });
     });
 });

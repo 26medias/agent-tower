@@ -199,9 +199,12 @@ pub(crate) struct Live {
     effort: Option<String>,
     /// The last `model` of a hook event (W1.5). `None` until one comes.
     reported_model: Mutex<Option<String>>,
-    /// Sessions of employees only (Claude and Codex, not the setup session). The hook thread calls it for each `Stop` event that
-    /// comes with a reply (spec 4.5). It decides if the stop is blocked to deliver messages.
-    on_stop: Option<StopHook>,
+    /// Sessions of employees only (Claude and Codex, not the setup session). The hook thread calls
+    /// it for each `Stop` event that comes with a reply (spec 4.5: it decides if the stop is
+    /// blocked to deliver messages), and for each `PostToolUse` that comes with a reply (W spec
+    /// A.4, the hook path of a working Claude: it writes the waiting messages as
+    /// `additionalContext`). It returns `true` when it wrote an answer.
+    on_reply: Option<ReplyHook>,
     /// The status thread calls it when the status changes to `question`, with the status before.
     /// It tells the observer (the desktop notification).
     on_question: Option<QuestionHook>,
@@ -235,9 +238,9 @@ impl Drop for StatusEnd<'_> {
 /// See `Live::on_status`.
 pub(crate) type StatusHook = Arc<dyn Fn(&Live, Status) + Send + Sync>;
 
-/// See `Live::on_stop`. It gets the session, the payload of the `Stop` event and the reply of
+/// See `Live::on_reply`. It gets the session, the payload of the `Stop` event and the reply of
 /// the hook program. It returns `true` if it blocked the stop (it wrote a `block` answer).
-pub(crate) type StopHook = Arc<dyn Fn(&Live, &Value, &HookReply) -> bool + Send + Sync>;
+pub(crate) type ReplyHook = Arc<dyn Fn(&Live, &Value, &HookReply) -> bool + Send + Sync>;
 
 /// See `Live::on_question`.
 pub(crate) type QuestionHook = Arc<dyn Fn(&Live, Status) + Send + Sync>;
@@ -313,8 +316,8 @@ pub(crate) struct LiveParts {
     pub cli: CliKind,
     pub model: Option<String>,
     pub effort: Option<String>,
-    /// See `Live::on_stop`.
-    pub on_stop: Option<StopHook>,
+    /// See `Live::on_reply`.
+    pub on_reply: Option<ReplyHook>,
     /// See `Live::on_question`.
     pub on_question: Option<QuestionHook>,
 }
@@ -349,7 +352,7 @@ impl Live {
             model: parts.model,
             effort: parts.effort,
             reported_model: Mutex::new(None),
-            on_stop: parts.on_stop,
+            on_reply: parts.on_reply,
             on_question: parts.on_question,
             stop_state: Mutex::new(StopState::default()),
             status_seen: Mutex::new(StatusSeen::default()),
@@ -396,10 +399,14 @@ impl Live {
     pub fn view(&self) -> SessionView {
         let status = *locked(&self.reported);
         let stopped = self.exited();
-        let (draft, message_waiting) = if stopped {
-            (false, false)
+        let (draft, message_waiting, message_in_input_box) = if stopped {
+            (false, false, false)
         } else {
-            (self.session.draft(), self.session.message_waiting())
+            (
+                self.session.draft(),
+                self.session.message_waiting(),
+                self.session.message_in_input_box(),
+            )
         };
         SessionView {
             session_id: self.id.clone(),
@@ -407,6 +414,7 @@ impl Live {
             status: if stopped { Status::Stopped } else { status },
             draft,
             message_waiting,
+            message_in_input_box,
             // The setup session never resumes.
             can_resume: self.slug != super::SETUP_SLUG
                 && stopped
@@ -434,12 +442,12 @@ impl Live {
 
     /// A `Stop` event came with a reply. Ask the Stop hook of the app (employees only).
     /// With no hook, the reply is dropped and the program prints nothing.
-    fn run_on_stop(&self, event: &Value, reply: &HookReply) -> bool {
-        match &self.on_stop {
+    fn run_on_reply(&self, event: &Value, reply: &HookReply, limit: Duration) -> bool {
+        match &self.on_reply {
             Some(hook) => {
                 // The hook reads `worked` and the held messages, and the status thread writes
                 // them. So the status thread must be level with the session first.
-                self.wait_for_status(super::bus::STOP_REPLY_LIMIT.saturating_sub(reply.age()));
+                self.wait_for_status(limit.saturating_sub(reply.age()));
                 hook(self, event, reply)
             }
             None => false,
@@ -596,7 +604,9 @@ fn run_hooks(live: &Live, from_router: Receiver<Routed>, mut learn_cli_session_i
         // no answer.
         let parsed = HookEvent::from_json(&event);
         let blocked = match &reply {
-            Some(reply) if parsed.kind == HookKind::Stop => live.run_on_stop(&event, reply),
+            Some(reply) if parsed.kind == HookKind::Stop => {
+                live.run_on_reply(&event, reply, super::bus::STOP_REPLY_LIMIT)
+            }
             _ => false,
         };
         if blocked {
@@ -607,8 +617,19 @@ fn run_hooks(live: &Live, from_router: Receiver<Routed>, mut learn_cli_session_i
         live.note_reported_model(&event);
         // In this thread, and not through a channel to a thread of the session: a later event
         // of this session must find the machine with this event applied.
-        // A gate event (W spec A.5): `question` under the lock, then the answer after `SETTLE`.
-        live.session.on_hook_answered(&event, reply);
+        match reply {
+            // The hook path of a working Claude (W spec A.4): the event first, so the machine is
+            // `working`, then the waiting messages go into the turn as `additionalContext`.
+            Some(reply) if parsed.kind == HookKind::PostToolUse => {
+                live.session.on_hook(&event);
+                live.run_on_reply(&event, &reply, super::bus::POST_TOOL_REPLY_LIMIT);
+            }
+            // A gate event (W spec A.5): `question` under the lock, then the answer after
+            // `SETTLE`.
+            reply => {
+                live.session.on_hook_answered(&event, reply);
+            }
+        }
         // The view has the flags now (a draft cleared by a hook). The status thread sends the
         // status of the view.
         live.refresh();
