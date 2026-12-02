@@ -602,6 +602,14 @@ impl Rig {
             .expect("write the hook line");
     }
 
+    /// Send one hook event (the JSON of the CLI) with no reply.
+    pub fn send_hook_json(&self, session_id: &str, event: serde_json::Value) {
+        use std::io::Write;
+        let line = serde_json::json!({"session": session_id, "event": event});
+        let mut stream = std::os::unix::net::UnixStream::connect(&self.socket).expect("connect");
+        writeln!(stream, "{line}").expect("write the hook line");
+    }
+
     /// Send a `Stop` event that asks for an answer, as `tower-hook` does, and return the answer
     /// line. `None` means the app closed the connection with no answer.
     pub fn stop_request(

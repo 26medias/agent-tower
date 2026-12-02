@@ -78,6 +78,15 @@ pub fn pastes_in_working(cli: CliKind) -> bool {
     cli == CliKind::Codex
 }
 
+/// How the text of a stopped paste left the input box (T-110 item 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputBoxEnd {
+    /// `UserPromptSubmit`: the operator sent the text, so the message reached the agent.
+    Sent,
+    /// The operator cleared the mark or emptied the box: the message did not reach the agent.
+    Dropped,
+}
+
 /// The shortest wait of the timer after a tick that did not remove its own deadline. It stops a
 /// busy loop if a rule ever keeps a deadline in the past.
 const TIMER_FLOOR: Duration = Duration::from_millis(50);
@@ -538,6 +547,8 @@ impl GateMark {
 /// A part of a paste waits with a time limit and looks at the gate mark while it waits.
 struct WriterThread {
     jobs: Sender<WriteJob>,
+    /// See `PtyWriter::ready_probe`.
+    probe: Option<crate::pty::WriteProbe>,
 }
 
 struct WriteJob {
@@ -547,6 +558,7 @@ struct WriteJob {
 
 impl WriterThread {
     fn start(mut writer: Box<dyn PtyWriter + Send>) -> WriterThread {
+        let probe = writer.ready_probe();
         let (jobs, queue) = mpsc::channel::<WriteJob>();
         // If the thread cannot start, `queue` is dropped and each write gives `BrokenPipe`.
         let _ = thread::Builder::new()
@@ -556,7 +568,12 @@ impl WriterThread {
                     let _ = job.done.send(writer.write_all(&job.bytes));
                 }
             });
-        WriterThread { jobs }
+        WriterThread { jobs, probe }
+    }
+
+    /// A write of one byte goes in now, with no wait. `true` when the writer cannot tell.
+    fn ready_now(&self) -> bool {
+        self.probe.as_ref().is_none_or(|probe| probe())
     }
 
     /// Give bytes to the writer thread. The receiver gets the result of the write.
@@ -611,6 +628,12 @@ struct State {
     /// A paste that the prompt gate stopped left its text in the input box, not sent (W spec A.5
     /// step 5). It ends with the draft flag.
     message_in_input_box: bool,
+    /// How the last `message_in_input_box` ended (T-110 item 7). See [`InputBoxEnd`].
+    input_box_end: Option<InputBoxEnd>,
+    /// A paste may go out in `working` (W spec A.4): the CLI passed probe P8 and the setting
+    /// `codex_paste_in_working` is on. `Session::new` gives `pastes_in_working(cli)`; the app
+    /// sets the setting with `set_paste_in_working`.
+    paste_in_working: bool,
     /// The time of the last write of a paste (a part, or the end of a stopped paste). See
     /// `Session::settle_left`.
     last_paste_at: Option<Millis>,
@@ -669,6 +692,8 @@ impl Session {
             draft_typed: false,
             message_waiting: false,
             message_in_input_box: false,
+            input_box_end: None,
+            paste_in_working: pastes_in_working(cli),
             last_paste_at: None,
             exited: false,
             last_time: now,
@@ -741,7 +766,28 @@ impl Session {
         let mut state = locked(&self.inner.state);
         state.draft = false;
         state.message_waiting = false;
+        if state.message_in_input_box {
+            state.input_box_end = Some(InputBoxEnd::Dropped);
+        }
         state.message_in_input_box = false;
+    }
+
+    /// How the text of the last stopped paste left the input box, one time: the next call gives
+    /// `None`. `None` also while the text is still there (`message_in_input_box`).
+    pub fn take_input_box_end(&self) -> Option<InputBoxEnd> {
+        locked(&self.inner.state).input_box_end.take()
+    }
+
+    /// The setting `codex_paste_in_working` (T-110 item 2c). It counts only for a CLI that
+    /// passed probe P8 (`pastes_in_working`).
+    pub fn set_paste_in_working(&self, on: bool) {
+        let mut state = locked(&self.inner.state);
+        state.paste_in_working = on && pastes_in_working(state.machine.cli());
+    }
+
+    /// A paste may go out in `working` for this session (see `set_paste_in_working`).
+    pub fn pastes_in_working(&self) -> bool {
+        locked(&self.inner.state).paste_in_working
     }
 
     /// A paste that the prompt gate stopped is in the input box, not sent (W spec A.5 step 5).
@@ -790,6 +836,10 @@ impl Session {
         self.inner.hook_pause_point();
         if clears_draft {
             state.draft = false;
+            if state.message_in_input_box {
+                // The operator sent the text of the stopped paste: the message reached the agent.
+                state.input_box_end = Some(InputBoxEnd::Sent);
+            }
             state.message_in_input_box = false;
         }
         let now = self.inner.stamp(&mut state, None);
@@ -896,6 +946,9 @@ impl Session {
             // Ctrl+C at the prompt emptied a box of typed text (T-38).
             state.draft = false;
             state.draft_typed = false;
+            if state.message_in_input_box {
+                state.input_box_end = Some(InputBoxEnd::Dropped);
+            }
             state.message_in_input_box = false;
         } else if class.sets_draft {
             draft_on = !state.draft;
@@ -925,11 +978,15 @@ impl Session {
     ///
     /// The checks and the writes are inside the lock. A paste goes out in `idle` and `done` (when
     /// the machine agrees), and in `working` for a CLI that passed probe P8
-    /// ([`pastes_in_working`]). It never goes out in `question`, `starting` or `stopped`, with a
-    /// draft, or while the gate mark is set.
+    /// ([`pastes_in_working`]) when the setting is on (`set_paste_in_working`). It never goes out
+    /// in `question`, `starting` or `stopped`, while a dialog of the CLI can be open
+    /// (`Machine::dialog_may_be_open`, also in `working`), with a draft, or while the gate mark
+    /// is set.
     ///
     /// The bytes go in parts of at most [`PASTE_PART_BYTES`], and the `\r` is the last part,
-    /// alone. Before each part, and while a part waits, the paste reads the gate mark. When the
+    /// alone. The `\r` goes only when the PTY takes it now (`PtyWriter::ready_probe`), else the
+    /// paste stops as below. Before each part, and while a part waits, the paste reads the gate
+    /// mark. When the
     /// mark is set, or a part is not written in [`PASTE_PART_LIMIT`], the paste stops: it closes
     /// the bracketed paste if needed, writes no `\r`, and sets the draft flag (the text is in the
     /// input box). It returns [`PasteRefused::Interrupted`], and the message is not delivered.
@@ -948,13 +1005,16 @@ impl Session {
         } else {
             let status = state.machine.status();
             // In `working` only after the first prompt: the turn of that prompt runs.
-            let working_paste = status == Status::Working
-                && pastes_in_working(state.machine.cli())
-                && state.machine.prompt_seen();
+            let working_paste =
+                status == Status::Working && state.paste_in_working && state.machine.prompt_seen();
             if status == Status::Stopped {
                 Err(PasteRefused::Stopped)
             } else if self.inner.gate.is_set() {
                 Err(PasteRefused::Gate)
+            } else if state.machine.dialog_may_be_open() {
+                // A dialog of the CLI can be open (T-110 item 1): also in `working`, after a
+                // `PostToolUse` of a parallel tool call.
+                Err(PasteRefused::Status(Status::Question))
             } else if !matches!(status, Status::Idle | Status::Done) && !working_paste {
                 Err(PasteRefused::Status(status))
             } else if !working_paste && !state.machine.paste_allowed() {
@@ -983,8 +1043,13 @@ impl Session {
         // The end mark is in the last part before the `\r`.
         let end_part = parts.len() - 2;
         let mut end_queued = false;
+        let last = parts.len() - 1;
         for (index, part) in parts.into_iter().enumerate() {
             let end = if self.inner.gate.is_set() {
+                PartEnd::Stopped
+            } else if index == last && !state.writer.as_ref().is_some_and(WriterThread::ready_now) {
+                // T-110 item 4: the `\r` would wait in the writer, and it could reach the CLI
+                // after a dialog shows. The text stays in the input box with no `\r`.
                 PartEnd::Stopped
             } else {
                 end_queued |= index >= end_part;
@@ -1004,6 +1069,7 @@ impl Session {
                     state.draft_typed = false;
                     state.message_waiting = true;
                     state.message_in_input_box = true;
+                    state.input_box_end = None;
                     return Err(PasteRefused::Interrupted);
                 }
                 PartEnd::Failed(error) => {
@@ -2440,10 +2506,21 @@ mod tests {
             rig.session.paste("m"),
             Err(PasteRefused::Status(Status::Question))
         );
-        // The answer: the turn goes on, and the paste goes again.
+        // The answer: the turn goes on. A `PermissionRequest` has no `tool_use_id`, so its
+        // dialog counts as open until the turn ends (T-110 item 1): no paste.
         rig.hook("PostToolUse");
         assert_eq!(rig.session.status(), Status::Working);
-        rig.session.paste("after the answer").unwrap();
+        assert_eq!(
+            rig.session.paste("m"),
+            Err(PasteRefused::Status(Status::Question))
+        );
+        assert_eq!(rig.writer.write_count(), 2);
+        // The next turn: the paste goes again.
+        rig.hook("Stop");
+        rig.session
+            .on_hook(&json!({"hook_event_name": "UserPromptSubmit", "prompt": "go"}));
+        assert_eq!(rig.session.status(), Status::Working);
+        rig.session.paste("in the next turn").unwrap();
         assert_eq!(rig.writer.write_count(), 4);
         // A draft of the operator.
         rig.session.operator_input(b"half").unwrap();
@@ -2489,14 +2566,39 @@ mod tests {
         assert_eq!(rig.session.settle_left(), Duration::ZERO);
         rig.session.paste("m").unwrap();
         rig.clock.advance(50);
-        rig.session.on_hook(&permission_request());
+        // The path of the app: `on_hook_answered` (T-110 item 5). A watcher sees `question`
+        // before the answer goes.
+        let (seen_tx, seen) = mpsc::channel();
+        let watcher = {
+            let session = rig.session.clone();
+            thread::spawn(move || {
+                let limit = Instant::now() + Duration::from_secs(5);
+                while session.status() != Status::Question && Instant::now() < limit {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                let _ = seen_tx.send(Instant::now());
+            })
+        };
+        let started = Instant::now();
+        rig.session.on_hook_answered(&permission_request(), None);
+        let answered = Instant::now();
+        watcher.join().unwrap();
         assert_eq!(rig.session.status(), Status::Question);
-        assert_eq!(
-            rig.session.settle_left(),
-            Duration::from_millis(SETTLE_MS - 50)
+        let waited = answered - started;
+        assert!(
+            waited >= Duration::from_millis(SETTLE_MS - 50 - 2),
+            "the answer did not wait for SETTLE: {waited:?}"
+        );
+        assert!(
+            seen.recv().unwrap() < answered,
+            "question before the answer"
         );
         rig.clock.advance(SETTLE_MS);
         assert_eq!(rig.session.settle_left(), Duration::ZERO);
+        // With no paste in SETTLE, the answer goes at once.
+        let started = Instant::now();
+        rig.session.on_hook_answered(&permission_request(), None);
+        assert!(started.elapsed() < Duration::from_millis(SETTLE_MS / 2));
     }
 
     /// The `PreToolUse` of a question tool holds the gate like a `PermissionRequest`: the
@@ -2590,6 +2692,122 @@ mod tests {
         session.on_hook(&hook("SessionStart"));
         session.on_hook(&json!({"hook_event_name": "UserPromptSubmit", "prompt": "go"}));
         (session, recorder, release_tx)
+    }
+
+    /// T-110 item 1: parallel tool calls. B shows its dialog; the `PostToolUse` of A gives
+    /// `working`. The paste must not go: its `\r` would answer the dialog of B.
+    #[test]
+    fn t110_no_paste_after_a_post_tool_use_of_another_tool_while_a_dialog_shows() {
+        let rig = working(CliKind::Codex);
+        rig.session.on_hook(
+            &json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "a"}),
+        );
+        rig.session.on_hook(
+            &json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "b"}),
+        );
+        rig.session.on_hook(&permission_request());
+        rig.session.on_hook(
+            &json!({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_use_id": "a"}),
+        );
+        assert_eq!(rig.session.status(), Status::Working);
+        assert_eq!(
+            rig.session.paste("m"),
+            Err(PasteRefused::Status(Status::Question))
+        );
+        assert_eq!(rig.writer.write_count(), 0);
+        assert!(rig.session.message_waiting());
+        // The turn ends: the paste goes.
+        rig.hook("Stop");
+        rig.session.paste("m").unwrap();
+        assert_eq!(rig.writer.write_count(), 2);
+    }
+
+    /// T-110 item 2c: with the setting off, a working Codex gets no paste. Claude never does.
+    #[test]
+    fn t110_the_setting_turns_the_paste_in_working_off() {
+        let rig = working(CliKind::Codex);
+        assert!(rig.session.pastes_in_working());
+        rig.session.set_paste_in_working(false);
+        assert!(!rig.session.pastes_in_working());
+        assert_eq!(
+            rig.session.paste("m"),
+            Err(PasteRefused::Status(Status::Working))
+        );
+        assert_eq!(rig.writer.write_count(), 0);
+        rig.session.set_paste_in_working(true);
+        rig.session.paste("m").unwrap();
+        let claude = working(CliKind::Claude);
+        claude.session.set_paste_in_working(true);
+        assert!(!claude.session.pastes_in_working());
+    }
+
+    /// A writer that sets the gate mark during its first write, which is fast.
+    struct MarkOnFirstWrite {
+        inner: RecordingWriter,
+        mark: Arc<Mutex<Option<GateMark>>>,
+    }
+
+    impl PtyWriter for MarkOnFirstWrite {
+        fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+            if let Some(mark) = locked(&self.mark).take() {
+                mark.set();
+            }
+            self.inner.write_all(bytes)
+        }
+    }
+
+    /// T-110 item 3: the check of the gate mark before each part. The mark comes during the
+    /// first write, and that write ends at once. The paste stops before the `\r`.
+    #[test]
+    fn t110_the_mark_set_during_a_fast_write_stops_the_paste_before_the_enter() {
+        let recorder = RecordingWriter::new();
+        let slot = Arc::new(Mutex::new(None));
+        let writer = MarkOnFirstWrite {
+            inner: recorder.clone(),
+            mark: Arc::clone(&slot),
+        };
+        let (session, _streams) =
+            Session::new(CliKind::Codex, "s1", Box::new(writer), Clock::manual());
+        session.on_hook(&hook("SessionStart"));
+        session.on_hook(&json!({"hook_event_name": "UserPromptSubmit", "prompt": "go"}));
+        *locked(&slot) = Some(session.gate_mark());
+        assert_eq!(session.paste("m"), Err(PasteRefused::Interrupted));
+        assert_eq!(recorder.write_count(), 1);
+        assert!(!recorder.all_bytes().contains(&b'\r'));
+        assert!(session.message_in_input_box());
+    }
+
+    /// T-110 item 4: the PTY does not take one more byte now. The `\r` is not queued: it could
+    /// reach the CLI later, after a dialog shows.
+    #[test]
+    fn t110_no_enter_when_the_pty_would_make_it_wait() {
+        let rig = working(CliKind::Codex);
+        rig.writer.set_full(true);
+        assert_eq!(rig.session.paste("m"), Err(PasteRefused::Interrupted));
+        assert_eq!(rig.writer.writes(), vec![exact_paste("m")[0].clone()]);
+        assert!(!rig.writer.all_bytes().contains(&b'\r'));
+        assert!(rig.session.message_in_input_box());
+        assert!(rig.session.message_waiting());
+    }
+
+    /// T-110 item 7: how the text of a stopped paste left the input box, one time.
+    #[test]
+    fn t110_the_end_of_the_input_box_is_sent_or_dropped() {
+        for (sent, end) in [(true, InputBoxEnd::Sent), (false, InputBoxEnd::Dropped)] {
+            let rig = working(CliKind::Codex);
+            rig.writer.set_full(true);
+            assert_eq!(rig.session.paste("m"), Err(PasteRefused::Interrupted));
+            rig.writer.set_full(false);
+            assert_eq!(rig.session.take_input_box_end(), None, "still in the box");
+            if sent {
+                rig.session
+                    .on_hook(&json!({"hook_event_name": "UserPromptSubmit", "prompt": "m"}));
+            } else {
+                rig.session.clear_draft();
+            }
+            assert_eq!(rig.session.take_input_box_end(), Some(end));
+            assert_eq!(rig.session.take_input_box_end(), None, "one time");
+        }
     }
 
     /// G-8 (unit form; the PTY form is in `tests/session.rs`): the gate mark comes while a part

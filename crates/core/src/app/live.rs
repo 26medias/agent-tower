@@ -210,6 +210,10 @@ pub(crate) struct Live {
     on_question: Option<QuestionHook>,
     /// What the Stop hook has done for this session (`StopState`).
     pub stop_state: Mutex<StopState>,
+    /// The IDs of the messages whose paste the prompt gate stopped: their text is in the input
+    /// box (T-110 item 7). The delivery paths hold them until the box ends
+    /// (`Session::take_input_box_end`).
+    pub in_input_box: Mutex<Vec<i64>>,
     /// How far the status thread is. See `wait_for_status`.
     status_seen: Mutex<StatusSeen>,
     status_moved: Condvar,
@@ -355,6 +359,7 @@ impl Live {
             on_reply: parts.on_reply,
             on_question: parts.on_question,
             stop_state: Mutex::new(StopState::default()),
+            in_input_box: Mutex::new(Vec::new()),
             status_seen: Mutex::new(StatusSeen::default()),
             status_moved: Condvar::new(),
         })

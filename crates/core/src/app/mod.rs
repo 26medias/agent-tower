@@ -1392,6 +1392,16 @@ impl TowerCore {
         Ok(self.settings_get())
     }
 
+    /// The setting `[codex] paste_in_working` of the app config (T-110 item 2c, default `false`):
+    /// a working Codex gets a message at once by the paste. It applies at the next start of a
+    /// session. There is no control in the UI yet: the operator edits the app config.
+    pub fn settings_set_codex_paste_in_working(&self, on: bool) -> Result<()> {
+        settings::update(&self.logo_env.config_file, |table| {
+            settings::set_codex_paste_in_working(table, on);
+        })
+        .map_err(|e| io_message("cannot write the app config", e))
+    }
+
     /// The old switch of the Codex sandbox: `true` is "Always" (`On`) and `false` is "Never"
     /// (`Off`). `None` is "no change". See `settings_set_codex_mode`.
     pub fn settings_set_codex(&self, sandbox: Option<bool>) -> Result<SettingsView> {
@@ -1898,6 +1908,8 @@ impl TowerCore {
         // A gate event sets the mark of the session in the thread of the router, before the
         // hook thread of the app gets it (W spec A.5 step 5).
         self.router.set_gate(&id, session.gate_mark());
+        // The paste in `working` (W spec A.4) only with the setting on (T-110 item 2c).
+        session.set_paste_in_working(settings::codex_paste_in_working(&self.logo_env.config_file));
         if setup_cli.is_some() {
             logo_run::remember_setup_prompt(&floor);
         }
